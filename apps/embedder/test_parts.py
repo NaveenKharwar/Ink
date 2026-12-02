@@ -1,4 +1,4 @@
-"""Checks the part splitting with BGE-M3's own tokenizer: python -m unittest test_parts"""
+"""Checks the part splitting with BGE-M3's own tokenizer: pytest -v test_parts.py"""
 import unittest
 
 import numpy as np

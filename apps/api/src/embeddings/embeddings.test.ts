@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { fakeEmbeddingProvider } from "./fake.js";
 import { textHash } from "./hash.js";
+import { httpEmbeddingProvider } from "./http.js";
 import { EMBEDDING_DIMENSIONS } from "./provider.js";
 
 const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i]!, 0);
@@ -38,4 +41,30 @@ test("private network names count only when listed in EMBEDDER_PRIVATE_HOSTS", a
   assert.throws(() => loadEnv({ ...base, EMBEDDER_URL: "http://embedder.railway.internal:8001" }), /EMBEDDER_URL/);
   assert.equal(loadEnv({ ...base, EMBEDDER_URL: "http://embedder.railway.internal:8001", EMBEDDER_PRIVATE_HOSTS: ".railway.internal" }).EMBEDDER_URL, "http://embedder.railway.internal:8001");
   assert.throws(() => loadEnv({ ...base, EMBEDDER_PRIVATE_HOSTS: "com" }), /two or more parts/);
+});
+
+test("httpEmbeddingProvider sends secret and high-priority headers when configured", async () => {
+  const seen: Array<{ secret: string | undefined; priority: string | undefined }> = [];
+  const server = createServer((req, res) => {
+    seen.push({
+      secret: req.headers["x-embedder-secret"] as string | undefined,
+      priority: req.headers["x-embedder-priority"] as string | undefined
+    });
+    res.writeHead(200, { "Content-Type": "application/json" }).end(
+      JSON.stringify({ model: "BAAI/bge-m3", vectors: [Array(EMBEDDING_DIMENSIONS).fill(0)] })
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await httpEmbeddingProvider(baseUrl, undefined, 5_000, "top-secret-value-1234", "high").embed(["search query"]);
+    await httpEmbeddingProvider(baseUrl, undefined, 5_000, "top-secret-value-1234").embed(["background piece"]);
+    assert.deepEqual(seen, [
+      { secret: "top-secret-value-1234", priority: "high" },
+      { secret: "top-secret-value-1234", priority: undefined }
+    ]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

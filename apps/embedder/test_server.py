@@ -1,0 +1,151 @@
+"""Checks Waitress HTTP routes, auth, body limits, and search-before-queue without loading BGE-M3."""
+import http.client
+import json
+import threading
+import time
+import unittest
+from unittest import mock
+import urllib.error
+import urllib.request
+
+from waitress.server import create_server
+
+import server
+
+
+class WaitressServerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = create_server(server.app, host="127.0.0.1", port=0, threads=8, max_request_body_size=server.MAX_BODY, ident=None)
+        def run_server():
+            try:
+                cls.httpd.run()
+            except OSError:
+                pass
+        cls.thread = threading.Thread(target=run_server, daemon=True)
+        cls.thread.start()
+        cls.port = cls.httpd.effective_port
+        cls.base = f"http://127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.task_dispatcher.shutdown()
+        cls.httpd.close()
+        cls.thread.join(timeout=5)
+
+    def post(self, body, headers=None, path="/embed"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        request = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json", **(headers or {})})
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as err:
+            return err.code, json.load(err)
+
+    def test_health_and_not_found(self):
+        with urllib.request.urlopen(self.base + "/health") as response:
+            self.assertEqual(json.load(response), {"ok": True, "model": server.MODEL})
+        status, body = self.post({"texts": ["a"]}, path="/other")
+        self.assertEqual(status, 404)
+        self.assertIn("error", body)
+
+    def test_bad_requests_and_secret_check(self):
+        for body in [{"texts": []}, {"texts": "one"}, {"texts": [1]}, {"words": ["a"]}, {"texts": ["a"] * 33}, b"not json"]:
+            status, answer = self.post(body)
+            self.assertEqual(status, 400, body)
+            self.assertIn("error", answer)
+
+        saved = server.SECRET
+        server.SECRET = "a-secret-of-sixteen-plus"
+        try:
+            self.assertEqual(self.post({"texts": ["a"]})[0], 401)
+            self.assertEqual(self.post({"texts": ["a"]}, {"X-Embedder-Secret": "wrong"})[0], 401)
+            with mock.patch.object(server, "embed", return_value=[[0.0, 1.0]]):
+                self.assertEqual(self.post({"texts": ["a"]}, {"X-Embedder-Secret": "a-secret-of-sixteen-plus"})[0], 200)
+        finally:
+            server.SECRET = saved
+
+    def test_oversized_body_returns_413(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.putrequest("POST", "/embed")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(server.MAX_BODY + 10))
+            conn.endheaders()
+            try:
+                conn.send(b"a" * 1024)
+            except BrokenPipeError:
+                pass
+            response = conn.getresponse()
+            self.assertEqual(response.status, 413)
+        finally:
+            conn.close()
+
+    def test_search_request_jumps_ahead_of_queued_background_requests_over_http(self):
+        order = []
+        holder_inside = threading.Event()
+        release_holder = threading.Event()
+
+        def fake_embed(texts, *, high=False):
+            with server.encode_gate.turn(high=high):
+                label = texts[0]
+                order.append(label)
+                if label == "holder":
+                    holder_inside.set()
+                    release_holder.wait(timeout=5)
+                return [[1.0]]
+
+        with mock.patch.object(server, "embed", side_effect=fake_embed):
+            threads = []
+
+            def send(label, headers=None):
+                status, _ = self.post({"texts": [label]}, headers=headers)
+                self.assertEqual(status, 200)
+
+            t_holder = threading.Thread(target=send, args=("holder",))
+            t_holder.start()
+            self.assertTrue(holder_inside.wait(timeout=5))
+
+            for label, headers in [("bg-1", None), ("bg-2", None), ("search-1", {"X-Embedder-Priority": "high"})]:
+                t = threading.Thread(target=send, args=(label, headers))
+                t.start()
+                threads.append(t)
+                time.sleep(0.03)
+
+            release_holder.set()
+            t_holder.join(timeout=5)
+            for t in threads:
+                t.join(timeout=5)
+
+        self.assertEqual(order, ["holder", "search-1", "bg-1", "bg-2"])
+
+
+class UiHelperTests(unittest.TestCase):
+    def test_format_duration(self):
+        from ui import format_duration
+        self.assertEqual(format_duration(0.84), "0.8s")
+        self.assertEqual(format_duration(59.4), "59.4s")
+        self.assertEqual(format_duration(140.1), "2m 20s")
+
+    def test_rich_download_bar_adapter(self):
+        import io
+        from rich.console import Console
+        from rich.progress import Progress
+        from ui import make_download_tqdm
+
+        progress = Progress(console=Console(file=io.StringIO()), transient=True)
+        Bar = make_download_tqdm(progress)
+        with progress:
+            with Bar(desc="model.safetensors", total=0, unit="B", unit_scale=True) as bar:
+                bar.total = 100
+                bar.update(40)
+                bar.set_postfix_str("10 MB/s", refresh=False)
+                self.assertIn("rate", bar.format_dict)
+                bar.update(60)
+                self.assertEqual(bar.n, 100)
+            items = list(Bar([1, 2, 3], desc="Fetching 3 files", total=3))
+            self.assertEqual(items, [1, 2, 3])
+
+
+if __name__ == "__main__":
+    unittest.main()
