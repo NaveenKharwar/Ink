@@ -23,6 +23,13 @@ services:
       - caddy-data:/data
     depends_on:
       - api
+    healthcheck:
+      # Caddy's admin endpoint answers whatever SITE_ADDRESS is.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   api:
@@ -32,11 +39,16 @@ services:
     env_file: ${INK_ENV_FILE:-.env}
     environment:
       PORT: "3001"
-      DATABASE_SSL_CA: /certs/database-ca.crt
+      # The database certificate itself (PEM text or base64), so no file needs mounting.
+      DATABASE_SSL_CA_PEM: ${DATABASE_SSL_CA_PEM:?set DATABASE_SSL_CA_PEM in .env (the database certificate, PEM or base64)}
       EMBEDDER_URL: http://embedder.ink.internal:8001
       EMBEDDER_PRIVATE_HOSTS: .ink.internal
-    volumes:
-      - ${DATABASE_CA_FILE:-./database-ca.crt}:/certs/database-ca.crt:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   embedder:
@@ -47,6 +59,13 @@ services:
       EMBEDDER_SECRET: ${EMBEDDER_SECRET:?set EMBEDDER_SECRET (16+ characters) in .env}
     volumes:
       - models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # The first start downloads the model (about 2 GB).
+      start_period: 600s
     networks:
       default:
         # The API only calls an embedder under a private name with a dot in it.
