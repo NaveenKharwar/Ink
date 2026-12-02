@@ -28,7 +28,7 @@ Ink keeps writers, pieces and pictures in Supabase. Pick one of these.
 | `SUPABASE_ANON_KEY` | Settings → API Keys: the publishable key (`sb_publishable_…`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Settings → API Keys: a secret key (`sb_secret_…`) |
 | `DATABASE_URL` | Connect → Session pooler, with your database password in place of `[YOUR-PASSWORD]` |
-| `DATABASE_SSL_CA` | Database settings → SSL Configuration → Download certificate, then the file's path |
+| `DATABASE_SSL_CA` | Database settings → SSL Configuration → Download certificate, then the file's path (or put the certificate itself in `DATABASE_SSL_CA_PEM`) |
 
 The session pooler works on any network. The direct connection also works where your network has IPv6.
 

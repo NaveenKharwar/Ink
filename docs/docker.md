@@ -25,7 +25,9 @@ From the Supabase dashboard (the table in [development.md](./development.md#2-ch
 - `EMBEDDER_SECRET`: any 16 or more random characters, for example from `openssl rand -hex 24`
 - `APP_URL`: the address Ink opens at, `http://localhost:8080` on your own computer
 
-Download the database certificate (Database settings → SSL Configuration → Download certificate) and save it as `database-ca.crt` in the repository folder, or set `DATABASE_CA_FILE` to its path. `compose.yaml` sets `DATABASE_SSL_CA`, `EMBEDDER_URL` and `EMBEDDER_PRIVATE_HOSTS` itself.
+- `DATABASE_SSL_CA_PEM`: the database certificate (Database settings → SSL Configuration → Download certificate), as PEM text or in base64. Make the base64 form with `base64 < prod-ca-2021.crt | tr -d '\n'` (macOS: `base64 -i prod-ca-2021.crt`).
+
+`compose.yaml` sets `EMBEDDER_URL` and `EMBEDDER_PRIVATE_HOSTS` itself.
 
 ## 3. Build and set up the database
 
@@ -38,7 +40,7 @@ The second command applies the database migrations and records each one; run it 
 
 ## 4. Set up sign-in
 
-Follow [auth-setup.md](./auth-setup.md), with `http://localhost:8080/set-password` (or your own address) as the redirect address.
+Follow [auth-setup.md](./auth-setup.md), with `http://localhost:8080/set-password` (or your own address) as the redirect address. Add your address with `/**` at the end (for example `http://localhost:8080/**`) to the Supabase redirect list too, for Google sign-in, and set the Site URL to the address Ink lives at.
 
 ## 5. Start Ink
 
@@ -60,6 +62,8 @@ docker compose down
 | `web` | Caddy serves the built web app and passes `/api` to the API, so both share one address | Port 8080 (`INK_PORT`) |
 | `api` | The API and its background queue | No |
 | `embedder` | Turns each piece into a meaning vector (BGE-M3, on the CPU) | No |
+
+Each container has a health check (`docker compose ps` shows it): the API answers `/health`, the embedder answers `/health` once its model is loaded (up to 10 minutes on the first start), and Caddy answers on its admin port.
 
 The web image carries the two public Supabase values from `.env`, so it is built again when they change: `docker compose build web`.
 

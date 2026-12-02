@@ -5,8 +5,9 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   PORT: z.coerce.number().int().positive().default(3001),
   DATABASE_URL: z.string().url(),
-  // Path to the database's CA certificate (PEM). Required in production.
+  // The database's CA certificate (PEM), as a file path or as the certificate itself (PEM text or base64). One of the two is required in production.
   DATABASE_SSL_CA: z.string().min(1).optional(),
+  DATABASE_SSL_CA_PEM: z.string().min(1).optional(),
   SUPABASE_URL: z.string().url(),
   // Lets the API (and only the API) read and write the private pictures bucket. Never sent to browsers.
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
