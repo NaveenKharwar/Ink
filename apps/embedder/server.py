@@ -4,21 +4,28 @@ POST /embed  {"texts": ["..."]}  ->  {"model": "...", "vectors": [[...1024 numbe
 
 A text longer than the model reads at once (512 tokens) is read in parts and the parts' vectors
 are averaged (see parts.py), so the whole of a long piece counts, not only its opening.
+Send X-Embedder-Priority: high for live search requests so they run ahead of the background queue.
 GET  /health                     ->  {"ok": true, "model": "..."}
 
-Listens on localhost unless EMBEDDER_HOST says otherwise (a private Tailscale or Railway address, never a
-public one). When EMBEDDER_SECRET is set, every request must carry it in the X-Embedder-Secret
-header; a non-local address without a secret refuses to start. Uses BGE-M3, run locally.
+Listens on localhost unless EMBEDDER_HOST says otherwise (a private Tailscale or internal network
+address, never a public one). When EMBEDDER_SECRET is set, every POST /embed request must carry it
+in the X-Embedder-Secret header; a non-local address without a secret refuses to start. Uses BGE-M3,
+run locally behind Waitress.
 """
 import hmac
 import json
 import os
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import time
 
+from huggingface_hub import snapshot_download
+from huggingface_hub.utils import disable_progress_bars, enable_progress_bars
 from sentence_transformers import SentenceTransformer
+from transformers.utils import logging as hf_logging
+import waitress
 
+from gate import PriorityGate
 from parts import join_vectors, split_parts
+from ui import download_progress, format_duration, log, paint, spinner
 
 MODEL = "BAAI/bge-m3"
 # The full commit, so the weights can never change under the same name. It is BAAI's model as
@@ -28,6 +35,7 @@ MODEL = "BAAI/bge-m3"
 REVISION = "9a0624b896d81da7492a910ffa53731274b6cf3d"
 HOST = os.environ.get("EMBEDDER_HOST", "127.0.0.1")
 PORT = int(os.environ.get("EMBEDDER_PORT", "8001"))
+THREADS = int(os.environ.get("EMBEDDER_THREADS", "8"))
 MAX_TEXTS = 32
 MAX_CHARS = 20000
 MAX_BODY = 1_000_000
@@ -36,19 +44,59 @@ SECRET = os.environ.get("EMBEDDER_SECRET", "")
 if HOST not in ("127.0.0.1", "localhost", "::1") and len(SECRET) < 16:
     raise SystemExit("EMBEDDER_SECRET (16+ characters) is required when listening on " + HOST)
 
-model = SentenceTransformer(MODEL, revision=REVISION, model_kwargs={"use_safetensors": True})
-model.max_seq_length = 512
-# The server answers requests on separate threads (the background queue and a search can arrive
-# together), but the model crashes the whole process when two encodes run at once on Apple's GPU.
-encode_lock = threading.Lock()
+hf_logging.disable_progress_bar()
+hf_logging.set_verbosity_error()
+disable_progress_bars()
 
 
-def embed(texts):
+def load_model():
+    """Load cached weights offline when present; download once only when missing and allowed."""
+    started = time.monotonic()
+    source = "offline"
+    try:
+        with spinner(f"Loading {MODEL} ({REVISION[:8]})..."):
+            loaded = SentenceTransformer(MODEL, revision=REVISION, local_files_only=True, model_kwargs={"use_safetensors": True})
+    except OSError:
+        if os.environ.get("HF_HUB_OFFLINE") == "1":
+            raise
+        source = "download"
+        log("INFO", "Weights not cached yet; downloading once (~2 GB)...")
+        with download_progress() as tqdm_cls:
+            if tqdm_cls is not None:
+                enable_progress_bars()
+            try:
+                snapshot_download(MODEL, revision=REVISION, tqdm_class=tqdm_cls)
+            finally:
+                disable_progress_bars()
+        with spinner(f"Loading {MODEL} ({REVISION[:8]})..."):
+            loaded = SentenceTransformer(MODEL, revision=REVISION, local_files_only=True, model_kwargs={"use_safetensors": True})
+    loaded.max_seq_length = 512
+    elapsed = format_duration(time.monotonic() - started)
+    log("INFO", f"Model ready (cache={source}, device={loaded.device}, took {elapsed})")
+    return loaded
+
+
+model = None
+# The server answers requests on worker threads (the background queue and a search can arrive
+# together), but the model runs one encode at a time so concurrent calls do not crash on Apple's
+# GPU or contend for CPU threads. Search requests jump ahead of waiting background jobs.
+encode_gate = PriorityGate()
+
+
+def get_model():
+    global model
+    if model is None:
+        model = load_model()
+    return model
+
+
+def embed(texts, *, high: bool = False):
     """One normalised vector per text; a long text is read in parts (see parts.py)."""
-    split = [split_parts(t[:MAX_CHARS], model.tokenizer) for t in texts]
+    loaded = get_model()
+    split = [split_parts(t[:MAX_CHARS], loaded.tokenizer) for t in texts]
     every_part = [part for parts, _ in split for part in parts]
-    with encode_lock:
-        vectors = model.encode(every_part, normalize_embeddings=True)
+    with encode_gate.turn(high=high):
+        vectors = loaded.encode(every_part, normalize_embeddings=True)
     out, at = [], 0
     for parts, counts in split:
         if len(parts) == 1:
@@ -59,41 +107,89 @@ def embed(texts):
     return [v.tolist() for v in out]
 
 
-class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, body):
-        data = json.dumps(body).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+STATUS_TEXT = {
+    200: "200 OK",
+    400: "400 Bad Request",
+    401: "401 Unauthorized",
+    404: "404 Not Found",
+    413: "413 Content Too Large",
+}
 
-    def do_GET(self):
-        if self.path == "/health":
-            return self._send(200, {"ok": True, "model": MODEL})
-        self._send(404, {"error": "not found"})
 
-    def do_POST(self):
-        if self.path != "/embed":
-            return self._send(404, {"error": "not found"})
-        if SECRET and not hmac.compare_digest(self.headers.get("X-Embedder-Secret", ""), SECRET):
-            return self._send(401, {"error": "unauthorized"})
+def _json_response(start_response, status, body):
+    data = json.dumps(body).encode()
+    start_response(STATUS_TEXT[status], [("Content-Type", "application/json"), ("Content-Length", str(len(data)))])
+    return [data]
+
+
+def _log_request(method, path, status, started, detail=""):
+    """Log request metadata only (method, path, status, counts, duration); never writer text."""
+    ms = int((time.monotonic() - started) * 1000)
+    level = "WARN" if status >= 400 else "INFO"
+    status_tone = "green" if status < 400 else "yellow" if status < 500 else "red"
+    suffix = f" {detail}" if detail else ""
+    log(level, f"{method} {path} {paint(str(status), status_tone)}{suffix} {paint(f'{ms}ms', 'dim')}")
+
+
+def app(environ, start_response):
+    started = time.monotonic()
+    method = environ.get("REQUEST_METHOD", "")
+    path = environ.get("PATH_INFO", "")
+
+    if method == "GET" and path == "/health":
+        return _json_response(start_response, 200, {"ok": True, "model": MODEL})
+
+    if method != "POST" or path != "/embed":
+        _log_request(method, path, 404, started)
+        return _json_response(start_response, 404, {"error": "not found"})
+
+    if SECRET and not hmac.compare_digest(environ.get("HTTP_X_EMBEDDER_SECRET", ""), SECRET):
+        _log_request(method, path, 401, started)
+        return _json_response(start_response, 401, {"error": "unauthorized"})
+
+    raw_length = environ.get("CONTENT_LENGTH") or ""
+    if raw_length:
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length > MAX_BODY:
-                return self._send(413, {"error": "too large"})
-            texts = json.loads(self.rfile.read(length))["texts"]
-            ok = isinstance(texts, list) and 0 < len(texts) <= MAX_TEXTS and all(isinstance(t, str) for t in texts)
-        except (ValueError, KeyError, TypeError):
-            ok = False
-        if not ok:
-            return self._send(400, {"error": f"send {{\"texts\": [1 to {MAX_TEXTS} strings]}}"})
-        self._send(200, {"model": MODEL, "vectors": embed(texts)})
+            length = int(raw_length)
+        except ValueError:
+            _log_request(method, path, 400, started)
+            return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'})
+        if length < 0:
+            _log_request(method, path, 400, started)
+            return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'})
+        if length > MAX_BODY:
+            _log_request(method, path, 413, started)
+            return _json_response(start_response, 413, {"error": "too large"})
+        raw = environ["wsgi.input"].read(length)
+    else:
+        raw = environ["wsgi.input"].read(MAX_BODY + 1)
+        if len(raw) > MAX_BODY:
+            _log_request(method, path, 413, started)
+            return _json_response(start_response, 413, {"error": "too large"})
 
-    def log_message(self, *args):
-        pass
+    try:
+        texts = json.loads(raw)["texts"]
+        ok = isinstance(texts, list) and 0 < len(texts) <= MAX_TEXTS and all(isinstance(t, str) for t in texts)
+    except (ValueError, KeyError, TypeError):
+        ok = False
+    if not ok:
+        _log_request(method, path, 400, started)
+        return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'})
+
+    high = environ.get("HTTP_X_EMBEDDER_PRIORITY", "").lower() == "high"
+    vectors = embed(texts, high=high)
+    priority = "high" if high else "normal"
+    _log_request(method, path, 200, started, f"priority={priority} texts={len(texts)}")
+    return _json_response(start_response, 200, {"model": MODEL, "vectors": vectors})
 
 
 if __name__ == "__main__":
-    print(f"embedder ready on http://{HOST}:{PORT}", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    get_model()
+    auth = "on" if SECRET else "off"
+    log("INFO", f"Listening on {paint(f'http://{HOST}:{PORT}', 'bold')} (threads={THREADS}, auth={auth})")
+    try:
+        waitress.serve(app, host=HOST, port=PORT, threads=THREADS, max_request_body_size=MAX_BODY, ident=None)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        log("INFO", "Embedder stopped")

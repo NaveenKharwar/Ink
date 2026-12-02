@@ -26,8 +26,8 @@ const embeddings = env.EMBEDDER_URL
   ? await startEmbeddingQueue(pool, pgEmbeddingsRepo(pool), httpEmbeddingProvider(env.EMBEDDER_URL, undefined, undefined, env.EMBEDDER_SECRET), { warn: (m) => warnings.push(m) }, env.EMBED_QUIET_SECONDS)
   : noEmbeddingQueue;
 
-// Search by meaning embeds the typed words as the writer waits, so it gives up quickly and falls back to words.
-const meaning = env.EMBEDDER_URL ? { repo: pgMeaningRepo(pool), embedder: httpEmbeddingProvider(env.EMBEDDER_URL, undefined, 5_000, env.EMBEDDER_SECRET) } : undefined;
+// Search by meaning embeds the typed words as the writer waits, so it runs ahead of the background queue and gives up quickly.
+const meaning = env.EMBEDDER_URL ? { repo: pgMeaningRepo(pool), embedder: httpEmbeddingProvider(env.EMBEDDER_URL, undefined, 5_000, env.EMBEDDER_SECRET, "high") } : undefined;
 
 const development = env.NODE_ENV === "development";
 const pictureStore = supabasePictureStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);

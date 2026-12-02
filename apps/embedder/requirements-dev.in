@@ -1,0 +1,2 @@
+# Test-only packages for the embedder, at exact versions. requirements-dev.txt is made from this with hashes.
+pytest==9.2.0

@@ -1,13 +1,14 @@
-"""Checks the embedder with the real model through its own HTTP route: python -m unittest test_model
+"""Checks the embedder with the real model through Waitress: pytest -v test_model.py
 Loads BGE-M3 at the pinned revision (about 2 GB on first run)."""
+import http.client
 import json
 import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 
 import numpy as np
+from waitress.server import create_server
 
 import server
 
@@ -15,25 +16,35 @@ import server
 class Embedder(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
-        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        server.get_model()
+        cls.httpd = create_server(server.app, host="127.0.0.1", port=0, threads=4, max_request_body_size=server.MAX_BODY, ident=None)
+        def run_server():
+            try:
+                cls.httpd.run()
+            except OSError:
+                pass
+        cls.thread = threading.Thread(target=run_server, daemon=True)
+        cls.thread.start()
+        cls.port = cls.httpd.effective_port
+        cls.base = f"http://127.0.0.1:{cls.port}"
 
     @classmethod
     def tearDownClass(cls):
-        cls.httpd.shutdown()
+        cls.httpd.task_dispatcher.shutdown()
+        cls.httpd.close()
+        cls.thread.join(timeout=5)
 
-    def post(self, body, headers=None):
+    def post(self, body, headers=None, path="/embed"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
-        request = urllib.request.Request(self.base + "/embed", data=data, headers={"Content-Type": "application/json", **(headers or {})})
+        request = urllib.request.Request(self.base + path, data=data, headers={"Content-Type": "application/json", **(headers or {})})
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status, json.load(response)
         except urllib.error.HTTPError as err:
             return err.code, json.load(err)
 
-    def embed(self, texts):
-        status, body = self.post({"texts": texts})
+    def embed(self, texts, headers=None):
+        status, body = self.post({"texts": texts}, headers=headers)
         self.assertEqual(status, 200)
         return np.asarray(body["vectors"])
 
@@ -41,12 +52,23 @@ class Embedder(unittest.TestCase):
         with urllib.request.urlopen(self.base + "/health") as response:
             self.assertEqual(json.load(response), {"ok": True, "model": "BAAI/bge-m3"})
 
+    def test_unknown_path_is_not_found(self):
+        status, body = self.post({"texts": ["a"]}, path="/other")
+        self.assertEqual(status, 404)
+        self.assertIn("error", body)
+
     def test_one_normalised_vector_of_1024_per_text_in_order(self):
         texts = ["The kettle sang while the rain kept on.", "चाय की खुशबू और बारिश की आवाज़", "a"]
         vectors = self.embed(texts)
         self.assertEqual(vectors.shape, (3, 1024))
         np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1, atol=1e-5)
         np.testing.assert_allclose(self.embed([texts[1]])[0], vectors[1], atol=1e-5)
+
+    def test_high_priority_header_returns_the_same_vector(self):
+        text = "Morning light on the river and the boats waiting."
+        normal = self.embed([text])[0]
+        high = self.embed([text], headers={"X-Embedder-Priority": "high"})[0]
+        np.testing.assert_allclose(normal, high, atol=1e-6)
 
     def test_the_same_text_gives_the_same_vector(self):
         text = "Morning light on the river and the boats waiting."
@@ -61,6 +83,22 @@ class Embedder(unittest.TestCase):
             status, answer = self.post(body)
             self.assertEqual(status, 400, body)
             self.assertIn("error", answer)
+
+    def test_oversized_body_is_refused(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.putrequest("POST", "/embed")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(server.MAX_BODY + 10))
+            conn.endheaders()
+            try:
+                conn.send(b"a" * 1024)
+            except BrokenPipeError:
+                pass
+            response = conn.getresponse()
+            self.assertEqual(response.status, 413)
+        finally:
+            conn.close()
 
     def test_a_wrong_secret_is_refused_when_one_is_set(self):
         saved = server.SECRET
@@ -89,8 +127,12 @@ STORY = OPENING + "\n\n" + ENDING
 
 
 class LongPieces(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        server.get_model()
+
     def encode(self, texts):
-        return server.model.encode(texts, normalize_embeddings=True)
+        return server.get_model().encode(texts, normalize_embeddings=True)
 
     def test_a_text_that_fits_gets_the_vector_the_model_gives_it_whole(self):
         short = ["The kettle sang while the rain kept on.", "चाय की खुशबू और बारिश की आवाज़"]
