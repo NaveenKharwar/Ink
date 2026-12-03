@@ -9,7 +9,7 @@ The `api-checks` job in `.github/workflows/ci.yml`:
 1. Starts a local Supabase (database, sign-in and storage) with the Supabase CLI.
 2. Runs `apps/api/ci/prepare.sh`: applies the migrations with `pnpm db:migrate` (twice, to prove a repeat changes nothing) and creates two confirmed writers with throwaway passwords.
 3. Runs the database tests (`pnpm --filter @ink/api test:db`, `apps/api/src/db-tests`): the real repository code against this database, each test with its own throwaway writers. They check at the database level that one writer never reaches another's pieces, search results, Echoes, meaning search, pictures or sign-in sessions, that a deleted piece stays deleted, and that a vector can only be saved under its piece's writer.
-4. Makes an expired token (`apps/api/ci/mint-expired-token.mjs`), starts a stand-in embedder (`apps/api/ci/fake-embedder.ts`: same words, same vector) and the real API.
+4. Makes an expired token (`apps/api/ci/mint-expired-token.mjs`), starts a stand-in embedder (`apps/api/ci/fake-embedder.ts`: same words, same vector) and the real API from its Docker image.
 5. Runs this whole collection with the Bruno CLI. A request fails the job when its `assert` or `tests` block fails.
 6. Checks that meaning vectors were really made, then posts one short comment on the PR (edited on every run). The full list of checks is on the run page.
 
@@ -24,7 +24,7 @@ Checked outside CI:
 - How good the real embedder's answers are (floors, ranking, mixed scripts). CI uses a stand-in.
 - The hosted Supabase: real token lifetimes and signing keys, connection pooling, storage settings. CI uses the local stack, and the API runs in development mode there.
 - The embedder's own security checks (private address, shared secret, size cap).
-- The web app. This collection only covers the API.
+- The web app's product behaviour. The browser tests in the same job cover its container, runtime configuration and main screens.
 
 ## New endpoints need a privacy request
 
@@ -99,6 +99,6 @@ CI runs everything on each PR against a real database, including the second-user
 
 ## Browser tests
 
-After the Bruno collection, the same job builds the web app against the local Supabase, serves it (`vite preview`, port 4173, `/api` sent to the API) and runs the Playwright tests in `apps/web/e2e` in Chromium. They sign in through the real screens as the second writer (email, then "Use your password instead"), so the job keeps Supabase's test mail server running. Every test fails on a Content-Security-Policy block or an uncaught page error. They cover the sign-in page and the colour scheme script under the policy, signing in, writing and deleting a piece, pictures and picture space, link cards, the page addresses, the piece dates and the style filter, one file per area in `apps/web/e2e`.
+After the Bruno collection, the same job starts the web app from its Docker image with the local Supabase runtime configuration and runs the Playwright tests in `apps/web/e2e` in Chromium. Caddy serves it on port 4173 and passes `/api` to the API. The tests sign in through the real screens as the second writer (email, then "Use your password instead"), so the job keeps Supabase's test mail server running. Every test fails on a Content-Security-Policy block or an uncaught page error. They cover the sign-in page and the colour scheme script under the policy, signing in, writing and deleting a piece, pictures and picture space, link cards, the page addresses, the piece dates and the style filter, one file per area in `apps/web/e2e`.
 
 To run them on your own machine against a running preview and API: `pnpm --filter @ink/web e2e`. Without `E2E_EMAIL` and `E2E_PASSWORD` (a throwaway writer) only the signed-out tests run. On failure, CI keeps the Playwright report and traces in the `api-check-logs` artifact.
