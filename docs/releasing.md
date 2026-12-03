@@ -61,18 +61,38 @@ Merging the release pull request changes `version.txt` on `main`. The same Relea
 
 A normal push to `main` updates the release pull request and publishes nothing. Candidate tags are not deployment versions. A failed candidate build promotes nothing and creates no tag or GitHub Release. A rerun for an earlier version cannot move rolling tags behind a published release.
 
-After the first publication, each GHCR package has Public visibility in GitHub package settings. Public visibility lets Docker hosts pull the images without credentials.
+Each GHCR package has Public visibility in GitHub package settings. Public visibility lets Docker hosts pull the images without credentials.
 
 ## Deploy
 
-Set `INK_VERSION` to the exact version in `.env`, pull the images, run the migrations when the release notes require them, and start the containers:
+Read the release notes for migrations, required configuration and rollback limits. Production pins all three images to one exact `INK_VERSION`, such as `0.1.0`.
+
+### Your Supabase project
+
+For a Supabase project managed by Ink's repository migrator, set `INK_VERSION` in `.env` and pull the images:
 
 ```bash
 docker compose pull
+```
+
+When the release notes require migrations, run:
+
+```bash
 docker compose run --rm api node dist/scripts/migrate.js
+```
+
+Start the containers:
+
+```bash
 docker compose up -d
 ```
 
-Ink's hosted Supabase database follows the hosted migration procedure in the release notes and does not run the repository migration command.
+The migrator applies only to a project set up with Ink's migration records. See [Docker setup](./docker.md).
 
-Production pins an exact version. A rollback sets `INK_VERSION` to an earlier exact version and repeats the deployment commands. Database migrations may limit rollback when a release documents an incompatible migration.
+### Live Coolify deployment
+
+The live `app.withink.app` deployment reads `compose.yaml` from `main`. In Coolify, reload the Compose definition, set the resource's `INK_VERSION` environment variable to the exact release, and redeploy. Check the deployment log, confirm that `web`, `api` and `embedder` run the same image tag and report healthy, then check the public sign-in and writer flows.
+
+The live hosted Supabase database does **not** run `docker compose run --rm api node dist/scripts/migrate.js` or `pnpm db:migrate`. Apply any required hosted migrations through the procedure specified in the release notes before switching the live images.
+
+For a rollback, pin the previous exact version and redeploy. The release notes state any database compatibility limits; a rollback does not reverse migrations automatically.

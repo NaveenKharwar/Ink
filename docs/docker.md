@@ -29,14 +29,16 @@ From the Supabase dashboard (the table in [development.md](./development.md#2-ch
 
 `compose.yaml` sets `EMBEDDER_URL` and `EMBEDDER_PRIVATE_HOSTS` itself.
 
-## 3. Pull the release and set up the database
+## 3. Pull the release and set up your database
+
+These commands apply to your Supabase project managed by Ink's repository migrator. Ink's live hosted Supabase database follows the procedure in [releasing.md](./releasing.md#live-coolify-deployment) and does not run the repository migrator.
 
 ```bash
 docker compose pull
 docker compose run --rm api node dist/scripts/migrate.js
 ```
 
-The second command applies the database migrations and records each one; run it again after every version change. A database that already has Ink's tables but no record of the migrations (set up by hand) is left alone.
+The second command applies the database migrations and records each one; run it after a version change when the release notes require migrations. A database that already has Ink's tables but no record of the migrations (set up by hand) is left alone.
 
 ## 4. Set up sign-in
 
@@ -69,15 +71,14 @@ The web container reads the two public Supabase values when it starts. The same 
 
 ## Update or roll back
 
-Set `INK_VERSION` to the exact target version, then run:
+Set `INK_VERSION` to the exact target version, read the release notes, then run:
 
 ```bash
 docker compose pull
-docker compose run --rm api node dist/scripts/migrate.js
 docker compose up -d
 ```
 
-Release notes state whether a migration or manual action affects rollback.
+For your Supabase project managed by Ink's repository migrator, run `docker compose run --rm api node dist/scripts/migrate.js` before `docker compose up -d` when the release notes require migrations. Release notes state whether a migration or manual action affects rollback.
 
 ## On a server
 
