@@ -218,3 +218,11 @@ jobs:
           else
             gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md
           fi
+
+      - name: Mark the release pull request published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: .github/mark-release.sh
