@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { pieceAddress } from "../lib/route";
 import { ScreenLoader } from "../ui/Loader";
 import { NotHere, QuietPage } from "./NotHere";
 import { Page } from "./Page";
@@ -16,7 +17,10 @@ type Props = PageProps & {
 
 // A piece: the page once it is loaded, or a quiet note while it loads or if it cannot be opened.
 export function PieceView({ open, onWrite, onMissing, ...page }: Props) {
-  const load = usePieceLoad(page.userId, open ? page.pieceId : null);
+  // The first words give a blank page its address. A page mounted at that address loads
+  // the piece, including when the layout crosses the phone/desktop breakpoint.
+  const [loadOnMount] = useState(() => open || window.location.pathname === pieceAddress(page.pieceId));
+  const load = usePieceLoad(page.userId, loadOnMount ? page.pieceId : null);
   const missing = load.status === "missing";
   useEffect(() => {
     if (missing) onMissing(page.pieceId);

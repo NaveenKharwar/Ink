@@ -48,6 +48,10 @@ test("the link card follows web and mail links, and shows any other address as p
   await cursorIn("web");
   await expect(card.getByRole("link")).toHaveAttribute("href", "https://withink.app");
   await expect(card.getByRole("link")).toHaveAttribute("target", "_blank");
+  await cursorIn("test");
+  await expect(card).toHaveCount(0);
+  await page.locator(".ProseMirror a", { hasText: "web" }).click();
+  await expect(card.getByRole("link")).toHaveAttribute("href", "https://withink.app");
 
   await cursorIn("mail");
   await expect(card.getByRole("link")).toHaveAttribute("href", "mailto:hello@withink.app");

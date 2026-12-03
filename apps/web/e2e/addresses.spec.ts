@@ -38,8 +38,11 @@ test("All writing keeps its narrowing in the address through refresh and Back", 
   // Drafts from the menu, then Notes on the page: the address says both.
   await page.goto("/all");
   const menu = page.getByRole("button", { name: "Open menu" });
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole("button", { name: /^Drafts/ }).click();
+  await expect(menu).toBeVisible();
+  await menu.click();
+  const drafts = page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Drafts/ });
+  await expect(drafts).toBeInViewport();
+  await drafts.click();
   await expect(page).toHaveURL(/\/all\?filter=draft$/);
   await page.getByRole("group", { name: "Writing style" }).getByRole("button", { name: /^Notes/ }).click();
   await expect(page).toHaveURL(/\/all\?filter=draft&style=notes$/);

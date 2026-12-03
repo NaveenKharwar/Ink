@@ -1,5 +1,7 @@
 import { docToPlainText, META_FIELD, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
+import { getMarkRange } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
@@ -100,7 +102,26 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       Collaboration.configure({ document: ydoc })
     ],
     autofocus: "end",
-    editorProps: { attributes: EDITOR_ATTRIBUTES },
+    editorProps: {
+      attributes: EDITOR_ATTRIBUTES,
+      handleClickOn: (view, pos, _node, _nodePos, event) => {
+        const target = event.target;
+        if (!(target instanceof Element) || !target.closest("a[href]")) return false;
+        const link = view.state.schema.marks.link;
+        const range = link && getMarkRange(view.state.doc.resolve(pos), link);
+        if (!range) return false;
+        event.preventDefault();
+        view.dispatch(
+          view.state.tr.setSelection(
+            range.to - range.from > 1
+              ? TextSelection.create(view.state.doc, range.from + 1)
+              : TextSelection.create(view.state.doc, range.from, range.to)
+          )
+        );
+        view.focus();
+        return true;
+      }
+    },
     onCreate: ({ editor: e }) => refresh(e.getJSON() as EditorDoc, false),
     onUpdate: ({ editor: e }) => refresh(e.getJSON() as EditorDoc, true)
   });
@@ -128,8 +149,10 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
   // Phone keyboard: the app screen shrinks to the part still showing (see WritingScreen), so the
   // writing ends where the keyboard begins; bring the cursor back into view when it opens.
   const keyboard = useVisibleArea(!wide)?.keyboard ?? 0;
+  const previousKeyboard = useRef(0);
   useEffect(() => {
-    if (keyboard && editor.isFocused) editor.commands.scrollIntoView();
+    if (keyboard && !previousKeyboard.current && editor.isFocused) editor.commands.scrollIntoView();
+    previousKeyboard.current = keyboard;
   }, [editor, keyboard]);
 
   // The tool bar: under the top bar on phones (clear of the keyboard), floating at the bottom of
@@ -169,7 +192,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
         note={note}
       />
       {!wide && toolbar}
-      <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow ${wide ? "pb-[110px]" : showCards ? "pb-3" : "pb-12"}`}>
+      <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${wide ? "pb-[110px]" : showCards ? "pb-3" : "pb-12"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} wide={wide} />
         <div className={`px-[var(--page-gutter)] ${cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>

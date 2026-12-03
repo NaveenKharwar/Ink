@@ -549,9 +549,9 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     // off its sheets. A clipped box can't scroll at all; only the slide moves it.
     <div
       className="fixed inset-x-0 top-0 h-dvh touch-pan-y overflow-clip bg-surface"
-      // Sized and placed to the part of the screen the phone shows, so the keyboard (and the
-      // browser's own bars) never cover the top bar, the tool bar or the line being typed.
-      style={visible ? { top: visible.top, height: visible.height } : undefined}
+      // The browser's dynamic viewport sizes the screen while scrolling. With the keyboard open,
+      // the visual viewport places it above the keys and keeps the writing in view.
+      style={visible?.keyboard ? { top: visible.top, height: visible.height } : undefined}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
     >
