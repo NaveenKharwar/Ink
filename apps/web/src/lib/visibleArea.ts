@@ -5,13 +5,22 @@ const MIN_KEYBOARD_PX = 80;
 
 export type VisibleArea = { top: number; height: number; keyboard: number };
 
+export function visibleAreaFor(windowHeight: number, viewport: { height: number; offsetTop: number }, editing: boolean): VisibleArea {
+  const covered = Math.round(windowHeight - viewport.height - viewport.offsetTop);
+  const keyboard = editing && covered >= MIN_KEYBOARD_PX ? covered : 0;
+  return {
+    top: keyboard ? Math.round(viewport.offsetTop) : 0,
+    height: keyboard ? Math.round(viewport.height) : 0,
+    keyboard
+  };
+}
+
 /**
  * The part of the screen the phone actually shows. Phones don't shrink the page for the
  * keyboard: they slide it over the page and may pan the page up a little. The visual viewport
- * is what's left in view, so an app screen sized and placed to it always keeps its top bar and
- * tool bar visible, and its writing ends right where the keyboard (or the browser's own bar)
- * begins. `keyboard` is how much the keyboard covers (0 when closed). Null where it doesn't
- * apply (desktop).
+ * places the app above the keyboard while a field is focused. Without the keyboard, CSS's
+ * dynamic viewport handles the browser bars. `keyboard` is how much the keyboard covers
+ * (0 when closed). Null where it doesn't apply (desktop).
  */
 export function useVisibleArea(enabled: boolean): VisibleArea | null {
   const [area, setArea] = useState<VisibleArea | null>(null);
@@ -23,12 +32,16 @@ export function useVisibleArea(enabled: boolean): VisibleArea | null {
       return;
     }
     const update = () => {
-      const covered = Math.round(window.innerHeight - viewport.height - viewport.offsetTop);
-      setArea({
-        top: Math.round(viewport.offsetTop),
-        height: Math.round(viewport.height),
-        keyboard: covered >= MIN_KEYBOARD_PX ? covered : 0
-      });
+      const focused = document.activeElement;
+      const editing =
+        focused instanceof HTMLElement &&
+        (focused.isContentEditable || focused.matches("input, textarea, select"));
+      const { top, height, keyboard } = visibleAreaFor(window.innerHeight, viewport, editing);
+      setArea((previous) =>
+        previous?.top === top && previous.height === height && previous.keyboard === keyboard
+          ? previous
+          : { top, height, keyboard }
+      );
     };
     update();
     viewport.addEventListener("resize", update);

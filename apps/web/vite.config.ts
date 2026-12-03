@@ -1,8 +1,9 @@
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 
-const rootDir = new URL("../..", import.meta.url).pathname;
+const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 
 export default defineConfig(({ mode }) => {
   // The shared .env at the repo root also holds server secrets, so only the two

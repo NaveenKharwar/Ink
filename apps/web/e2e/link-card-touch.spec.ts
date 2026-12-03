@@ -17,6 +17,13 @@ test("on a touch screen the link card's link, Edit and Remove are 44px to tap", 
 
   const card = page.getByRole("group", { name: "Link" });
   await expect(card).toBeVisible();
+  await page.evaluate(() => {
+    const editor = (document.querySelector(".ProseMirror") as unknown as { editor: any }).editor;
+    editor.chain().focus().setTextSelection(2).run();
+  });
+  await expect(card).toHaveCount(0);
+  await page.locator(".ProseMirror a", { hasText: "web" }).tap();
+  await expect(card.getByRole("link")).toHaveAttribute("href", "https://withink.app");
   const hitAreas = await card.evaluate((el) =>
     [...el.querySelectorAll("a, button")].map((control) => {
       const area = getComputedStyle(control, "::before");
