@@ -1,0 +1,22 @@
+name: Pull request title
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a Conventional Commit title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|refactor|perf|docs|test|build|ci|style|chore|revert)(\([a-z0-9._/-]+\))?!?: .+[^.]$'
+          if ! [[ "$TITLE" =~ $pattern ]]; then
+            echo "::error::Use a Conventional Commit title without a trailing period, such as feat(release): publish versioned images"
+            exit 1
+          fi

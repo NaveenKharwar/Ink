@@ -83,6 +83,7 @@ The full steps are in [docs/development.md](./docs/development.md): where each `
 To run Ink in containers instead (the web app, the API and the embedder, with a Supabase project), see [docs/docker.md](./docs/docker.md):
 
 ```bash
+docker compose pull
 docker compose up -d
 ```
 

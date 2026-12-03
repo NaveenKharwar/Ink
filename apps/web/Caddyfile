@@ -24,6 +24,7 @@ handle {
 }
 
 header {
+	Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' {$SUPABASE_URL}; object-src 'none'; base-uri 'self'; form-action 'self'"
 	X-Content-Type-Options nosniff
 	Referrer-Policy strict-origin-when-cross-origin
 	-Server

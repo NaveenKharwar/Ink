@@ -1,0 +1,220 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the release token
+        env:
+          RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_PLEASE_TOKEN" ]; then
+            echo "::error::The RELEASE_PLEASE_TOKEN repository secret is missing."
+            exit 1
+          fi
+
+      - uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  prepare:
+    needs: release-please
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+      major: ${{ steps.version.outputs.major }}
+      minor: ${{ steps.version.outputs.minor }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read a merged release pull request
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          if git diff --quiet "$BEFORE" "$SHA" -- version.txt; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          version=$(tr -d '[:space:]' < version.txt)
+          if [ "$version" = "0.0.0" ]; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::version.txt must contain MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+
+          .github/release-notes.sh "$version" > release-notes.md
+          {
+            echo "release=true"
+            echo "version=$version"
+            echo "major=${BASH_REMATCH[1]}"
+            echo "minor=${BASH_REMATCH[2]}"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.release == 'true'
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 1
+
+  candidate-images:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: web
+            file: apps/web/Dockerfile
+          - name: api
+            file: apps/api/Dockerfile
+          - name: embedder
+            file: apps/embedder/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build candidate ${{ matrix.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: ${{ matrix.name == 'web' && format('INK_VERSION={0}', needs.prepare.outputs.version) || '' }}
+          tags: ghcr.io/naveenkharwar/ink-${{ matrix.name }}:candidate-${{ needs.prepare.outputs.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
+          cache-from: type=gha,scope=release-${{ matrix.name }}
+          cache-to: type=gha,scope=release-${{ matrix.name }},mode=max
+
+  promote:
+    needs: [prepare, candidate-images]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify every candidate
+        env:
+          CANDIDATE: candidate-${{ needs.prepare.outputs.sha }}
+        run: |
+          for name in web api embedder; do
+            docker buildx imagetools inspect "ghcr.io/naveenkharwar/ink-$name:$CANDIDATE"
+          done
+
+      - name: Keep rolling tags moving forward
+        env:
+          EXACT: ${{ needs.prepare.outputs.version }}
+        run: |
+          latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+          if [ -n "$latest" ] && [ "$(printf '%s\n' "${latest#v}" "$EXACT" | sort -V | tail -1)" != "$EXACT" ]; then
+            echo "::error::v$EXACT is older than the published $latest release."
+            exit 1
+          fi
+
+      - name: Publish the release tags
+        env:
+          CANDIDATE: candidate-${{ needs.prepare.outputs.sha }}
+          EXACT: ${{ needs.prepare.outputs.version }}
+          MINOR: ${{ needs.prepare.outputs.major }}.${{ needs.prepare.outputs.minor }}
+        run: |
+          for name in web api embedder; do
+            image="ghcr.io/naveenkharwar/ink-$name"
+            docker buildx imagetools create \
+              --tag "$image:$EXACT" \
+              --tag "$image:$MINOR" \
+              --tag "$image:latest" \
+              "$image:$CANDIDATE"
+          done
+
+  publish-release:
+    needs: [prepare, promote]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+
+      - name: Create the tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          git config user.name "Naveen Kharwar"
+          git config user.email "naveen919827@gmail.com"
+          git fetch --tags origin
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            [ "$(git rev-list -n 1 "$TAG")" = "$SHA" ] || {
+              echo "::error::$TAG points to another commit."
+              exit 1
+            }
+          else
+            git tag -a "$TAG" "$SHA" -m "$TAG"
+            git push origin "$TAG"
+          fi
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file release-notes.md --draft=false
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md
+          fi

@@ -33,6 +33,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check release-note extraction
+        run: |
+          fixture=$(mktemp)
+          cat > "$fixture" <<'EOF'
+          # Changelog
+
+          ## [1.2.3](https://example.com/releases/tag/v1.2.3) (2026-12-02)
+
+          ### Features
+
+          * Add the release process.
+
+          ## [1.2.2](https://example.com/releases/tag/v1.2.2) (2026-12-01)
+
+          * An earlier note.
+          EOF
+          expected=$'### Features\n\n* Add the release process.'
+          [ "$(.github/release-notes.sh 1.2.3 "$fixture")" = "$expected" ]
+          ! .github/release-notes.sh 9.9.9 "$fixture" > /dev/null 2>&1
+
+      - name: Check release ordering
+        run: |
+          advances() {
+            latest=$1
+            exact=$2
+            [ -z "$latest" ] || [ "$(printf '%s\n' "${latest#v}" "$exact" | sort -V | tail -1)" = "$exact" ]
+          }
+          advances '' 0.1.0
+          advances v0.1.0 0.1.0
+          advances v0.1.0 0.1.1
+          advances v0.2.0 1.0.0
+          ! advances v1.0.0 0.2.0
+
       - uses: pnpm/action-setup@v4
         with:
           version: 12.6.0
@@ -119,9 +152,7 @@ jobs:
           file: apps/web/Dockerfile
           tags: ink-web:ci
           load: true
-          build-args: |
-            SUPABASE_URL=${{ env.SUPABASE_URL }}
-            SUPABASE_ANON_KEY=${{ env.SUPABASE_ANON_KEY }}
+          build-args: INK_VERSION=ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 
@@ -134,7 +165,7 @@ jobs:
             -e NODE_ENV=development -e EMBEDDER_URL=http://127.0.0.1:8001 -e EMBED_QUIET_SECONDS=1 \
             -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY -e DATABASE_URL \
             ink-api:ci
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             curl -sf http://localhost:3001/health > /dev/null && exit 0
             sleep 1
           done
@@ -144,14 +175,19 @@ jobs:
         run: npx --yes @usebruno/cli@4.2.1 run --env Local --reporter-json "$GITHUB_WORKSPACE/bruno-results.json"
         working-directory: apps/api/bruno
 
-      # The browser tests: the web image (built against this local Supabase, served by Caddy, /api
+      # The browser tests: the web image (started with this local Supabase, served by Caddy, /api
       # passed to the API) in Chromium, signed in through the real screens as the second writer.
       # A security-policy block or page error fails them.
       - name: Serve the web app
         run: |
-          docker run -d --name web --network host -e SITE_ADDRESS=:4173 -e API_UPSTREAM=localhost:3001 ink-web:ci
-          for i in $(seq 1 30); do
+          docker run -d --name web --network host -e SITE_ADDRESS=:4173 -e API_UPSTREAM=localhost:3001 \
+            -e SUPABASE_URL -e SUPABASE_ANON_KEY ink-web:ci
+          for _ in $(seq 1 30); do
             if curl -sf http://localhost:4173/ > /dev/null; then
+              curl -sf http://localhost:4173/config.js | grep -Fq "$SUPABASE_URL" || { echo "Runtime config has no Supabase URL"; exit 1; }
+              curl -sf http://localhost:4173/config.js | grep -Fq "$SUPABASE_ANON_KEY" || { echo "Runtime config has no Supabase key"; exit 1; }
+              curl -sf http://localhost:4173/config.js | grep -Fq 'version: "ci"' || { echo "Runtime config has no Ink version"; exit 1; }
+              curl -sI http://localhost:4173/ | grep -Fi "content-security-policy:" | grep -Fq "$SUPABASE_URL" || { echo "The security policy has no Supabase URL"; exit 1; }
               # An address that is not a file gets the app, and /api reaches the API.
               curl -sf http://localhost:4173/all | grep -q '<div id="root"' || { echo "/all did not get the app"; exit 1; }
               code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/api/pieces)

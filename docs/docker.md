@@ -22,21 +22,21 @@ From the Supabase dashboard (the table in [development.md](./development.md#2-ch
 
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
 - `DATABASE_URL`: the session pooler
+- `DATABASE_SSL_CA_PEM`: the database certificate (Database settings → SSL Configuration → Download certificate), as PEM text or in base64. Make the base64 form with `base64 < prod-ca-2021.crt | tr -d '\n'` (macOS: `base64 -i prod-ca-2021.crt`).
 - `EMBEDDER_SECRET`: any 16 or more random characters, for example from `openssl rand -hex 24`
 - `APP_URL`: the address Ink opens at, `http://localhost:8080` on your own computer
-
-- `DATABASE_SSL_CA_PEM`: the database certificate (Database settings → SSL Configuration → Download certificate), as PEM text or in base64. Make the base64 form with `base64 < prod-ca-2021.crt | tr -d '\n'` (macOS: `base64 -i prod-ca-2021.crt`).
+- `INK_VERSION`: the exact release to run, such as `0.1.0`
 
 `compose.yaml` sets `EMBEDDER_URL` and `EMBEDDER_PRIVATE_HOSTS` itself.
 
-## 3. Build and set up the database
+## 3. Pull the release and set up the database
 
 ```bash
-docker compose build
+docker compose pull
 docker compose run --rm api node dist/scripts/migrate.js
 ```
 
-The second command applies the database migrations and records each one; run it again after every pull and build. A database that already has Ink's tables but no record of the migrations (set up by hand) is left alone.
+The second command applies the database migrations and records each one; run it again after every version change. A database that already has Ink's tables but no record of the migrations (set up by hand) is left alone.
 
 ## 4. Set up sign-in
 
@@ -65,7 +65,19 @@ docker compose down
 
 Each container has a health check (`docker compose ps` shows it): the API answers `/health`, the embedder answers `/health` once its model is loaded (up to 10 minutes on the first start), and Caddy answers on its admin port.
 
-The web image carries the two public Supabase values from `.env`, so it is built again when they change: `docker compose build web`.
+The web container reads the two public Supabase values when it starts. The same published web image therefore works with every Supabase project.
+
+## Update or roll back
+
+Set `INK_VERSION` to the exact target version, then run:
+
+```bash
+docker compose pull
+docker compose run --rm api node dist/scripts/migrate.js
+docker compose up -d
+```
+
+Release notes state whether a migration or manual action affects rollback.
 
 ## On a server
 

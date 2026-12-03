@@ -1,19 +1,17 @@
 # Ink in three containers: the web app (with /api passed to the API), the API, and the embedder.
 # The database is a Supabase project. Setup: docs/docker.md.
-#   docker compose up --build
+#   docker compose pull
+#   docker compose up -d
 #   docker compose run --rm api node dist/scripts/migrate.js
 
 services:
   web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-      args:
-        SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
-        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set SUPABASE_ANON_KEY in .env}
+    image: ghcr.io/naveenkharwar/ink-web:${INK_VERSION:-latest}
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
       API_UPSTREAM: api:3001
+      SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set SUPABASE_ANON_KEY in .env}
     ports:
       - "${INK_PORT:-8080}:8080"
       # With SITE_ADDRESS set to a domain name, Caddy serves HTTPS: publish these two in place of the line above.
@@ -33,9 +31,7 @@ services:
     restart: unless-stopped
 
   api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+    image: ghcr.io/naveenkharwar/ink-api:${INK_VERSION:-latest}
     env_file: ${INK_ENV_FILE:-.env}
     environment:
       PORT: "3001"
@@ -52,9 +48,7 @@ services:
     restart: unless-stopped
 
   embedder:
-    build:
-      context: .
-      dockerfile: apps/embedder/Dockerfile
+    image: ghcr.io/naveenkharwar/ink-embedder:${INK_VERSION:-latest}
     environment:
       EMBEDDER_SECRET: ${EMBEDDER_SECRET:?set EMBEDDER_SECRET (16+ characters) in .env}
     volumes:
