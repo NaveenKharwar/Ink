@@ -84,10 +84,20 @@ gh release view v<version>
 git ls-remote --tags origin "v<version>^{}"
 ```
 
-Compare the peeled tag SHA (`^{}`) with the release pull request's merge commit. Check that the workflow published all three images and the GitHub Release. If a published release retains a pending label, the maintainer corrects it after verification:
+Compare the peeled tag SHA (`^{}`) with the release pull request's merge commit. Check that the workflow published all three images and the GitHub Release. If a published release retains a pending label, the maintainer checks that `autorelease: tagged` exists in the repository and creates it if it is absent:
 
 ```bash
-gh pr edit <release-pr> --remove-label 'autorelease: pending' --add-label 'autorelease: tagged'
+gh label list --limit 1000 --json name --jq '.[].name'
+gh label create 'autorelease: tagged' --color '0E8A16' --description 'Published release'
+```
+
+Run the `gh label create` command only when the list lacks that label. Add the published label first, verify it, then remove the pending label and verify the final state:
+
+```bash
+gh pr edit <release-pr> --add-label 'autorelease: tagged'
+gh pr view <release-pr> --json labels --jq '[.labels[].name]'
+gh pr edit <release-pr> --remove-label 'autorelease: pending'
+gh pr view <release-pr> --json labels --jq '[.labels[].name]'
 ```
 
 If the Release Please job logs `There are untagged, merged release PRs outstanding - aborting`, inspect the pending merged pull requests and the release artifacts. A workflow marked successful does not prove a release pull request exists. After correcting a verified release label, a subsequent Release workflow run evaluates the commits after that release and creates or updates the next release pull request. Do not move a published tag or manually bump `version.txt` to clear a pending label.
