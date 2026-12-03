@@ -34,13 +34,17 @@ Release Please uses this token so its release pull request receives the required
 
 Every pull request title uses Conventional Commit form and states the user-facing or operator-facing effect. Release Please collects those commits after they reach `main`.
 
-On each push to `main`, Release Please creates or updates its release pull request. That pull request contains:
+Before a code pull request opens, check its title, test results and release impact. The title determines whether Release Please selects a patch, minor or major version. The pull request describes migrations, required configuration, compatibility and rollback limits. Required CI checks pass before the maintainer merges it.
+
+After a code pull request merges, inspect the Release workflow run on `main`, the open pull requests, `version.txt` and the latest GitHub Release. A successful workflow run can publish nothing: the `prepare` job only enables image publication when that push changes `version.txt`. The code merge does not itself change the live deployment.
+
+On a push to `main` without a pending release blocker, Release Please creates or updates its release pull request. That pull request contains:
 
 - The next version in `version.txt` and `.release-please-manifest.json`
 - The generated section in `CHANGELOG.md`
 - The complete release notes for review
 
-The maintainer reviews the version, wording, migrations, environment variables, compatibility, manual actions and rollback limits. Required CI checks pass before the release pull request merges.
+The maintainer reviews the version, wording, migrations, environment variables, compatibility, manual actions and rollback limits. Required CI checks pass before the release pull request merges. Release Please owns these generated files; a code pull request does not bump `version.txt` or edit the changelog by hand.
 
 ## Publish
 
@@ -62,6 +66,30 @@ Merging the release pull request changes `version.txt` on `main`. The same Relea
 A normal push to `main` updates the release pull request and publishes nothing. Candidate tags are not deployment versions. A failed candidate build promotes nothing and creates no tag or GitHub Release. A rerun for an earlier version cannot move rolling tags behind a published release.
 
 Each GHCR package has Public visibility in GitHub package settings. Public visibility lets Docker hosts pull the images without credentials.
+
+## Verify a release
+
+Check the Release workflow jobs, the exact GitHub Release and tag, and all three GHCR image tags before calling a version published. The tag resolves to the release pull request's merge commit. `version.txt` and `.release-please-manifest.json` agree on the published version. A published version is separate from the version running in Coolify.
+
+Release Please marks an open release pull request `autorelease: pending`. This repository sets `skip-github-release: true` because the Release workflow creates the images, tag and GitHub Release. Release Please leaves the merged pull request marked `autorelease: pending`; the maintainer verifies publication and changes that label to `autorelease: tagged`. A merged release pull request with the pending label blocks the next release pull request, even when the tag and GitHub Release exist.
+
+Use read-only checks before correcting release state:
+
+```bash
+gh run list --workflow release.yml --limit 5
+gh pr list --state merged --label 'autorelease: pending'
+gh pr view <release-pr> --json labels,mergeCommit,files
+gh release view v<version>
+git ls-remote --tags origin "v<version>^{}"
+```
+
+Compare the peeled tag SHA (`^{}`) with the release pull request's merge commit. Check that the workflow published all three images and the GitHub Release. Only a confirmed, published release receives the label change:
+
+```bash
+gh pr edit <release-pr> --remove-label 'autorelease: pending' --add-label 'autorelease: tagged'
+```
+
+If the Release Please job logs `There are untagged, merged release PRs outstanding - aborting`, inspect the pending merged pull requests and the release artifacts. A workflow marked successful does not prove a release pull request exists. After correcting a verified release label, a subsequent Release workflow run evaluates the commits after that release and creates or updates the next release pull request. Do not move a published tag or manually bump `version.txt` to clear a pending label.
 
 ## Deploy
 
