@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/NaveenKharwar/Ink/compare/v0.1.0...v0.1.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **editor:** stabilize mobile scroll and links ([#76](https://github.com/NaveenKharwar/Ink/issues/76)) ([d29ab17](https://github.com/NaveenKharwar/Ink/commit/d29ab17bb8d8f8c6844a1e7751bcc90ee214ffef))
+* **release:** mark published PRs tagged ([#78](https://github.com/NaveenKharwar/Ink/issues/78)) ([ef12f6d](https://github.com/NaveenKharwar/Ink/commit/ef12f6ddf66624a6950815a9142b402f7390ecc4))
+
 ## 0.1.0 (2026-12-03)
 
 
