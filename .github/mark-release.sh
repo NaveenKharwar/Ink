@@ -28,7 +28,20 @@ if ! jq -e 'index("autorelease: pending") != null' <<< "$labels" > /dev/null; th
   exit 1
 fi
 
-gh pr edit "$pr" --remove-label 'autorelease: pending' --add-label 'autorelease: tagged'
+if ! gh label list --limit 1000 --json name --jq '.[].name' | grep -Fxq 'autorelease: tagged'; then
+  gh label create 'autorelease: tagged' --color '0E8A16' --description 'Published release'
+fi
+
+if ! jq -e 'index("autorelease: tagged") != null' <<< "$labels" > /dev/null; then
+  gh pr edit "$pr" --add-label 'autorelease: tagged'
+fi
+labels=$(gh pr view "$pr" --json labels --jq '[.labels[].name]')
+if ! jq -e 'index("autorelease: tagged") != null' <<< "$labels" > /dev/null; then
+  echo "::error::Release pull request #$pr has no published label."
+  exit 1
+fi
+
+gh pr edit "$pr" --remove-label 'autorelease: pending'
 labels=$(gh pr view "$pr" --json labels --jq '[.labels[].name]')
 if ! jq -e 'index("autorelease: tagged") != null and index("autorelease: pending") == null' <<< "$labels" > /dev/null; then
   echo "::error::Release pull request #$pr is not marked published."
