@@ -62,6 +62,7 @@ Merging the release pull request changes `version.txt` on `main`. The same Relea
    - `latest` follows the most recently published release.
 5. Creates the annotated `v0.1.0` tag on the reviewed commit.
 6. Creates the GitHub Release from the generated changelog section.
+7. Verifies the tag and published GitHub Release, then changes the merged release pull request's label from `autorelease: pending` to `autorelease: tagged`.
 
 A normal push to `main` updates the release pull request and publishes nothing. Candidate tags are not deployment versions. A failed candidate build promotes nothing and creates no tag or GitHub Release. A rerun for an earlier version cannot move rolling tags behind a published release.
 
@@ -71,7 +72,7 @@ Each GHCR package has Public visibility in GitHub package settings. Public visib
 
 Check the Release workflow jobs, the exact GitHub Release and tag, and all three GHCR image tags before calling a version published. The tag resolves to the release pull request's merge commit. `version.txt` and `.release-please-manifest.json` agree on the published version. A published version is separate from the version running in Coolify.
 
-Release Please marks an open release pull request `autorelease: pending`. This repository sets `skip-github-release: true` because the Release workflow creates the images, tag and GitHub Release. Release Please leaves the merged pull request marked `autorelease: pending`; the maintainer verifies publication and changes that label to `autorelease: tagged`. A merged release pull request with the pending label blocks the next release pull request, even when the tag and GitHub Release exist.
+Release Please marks an open release pull request `autorelease: pending`. This repository sets `skip-github-release: true` because the Release workflow creates the images, tag and GitHub Release. The `publish-release` job marks the merged pull request `autorelease: tagged` after publication succeeds. A merged release pull request with the pending label blocks the next release pull request, even when the tag and GitHub Release exist.
 
 Use read-only checks before correcting release state:
 
@@ -83,7 +84,7 @@ gh release view v<version>
 git ls-remote --tags origin "v<version>^{}"
 ```
 
-Compare the peeled tag SHA (`^{}`) with the release pull request's merge commit. Check that the workflow published all three images and the GitHub Release. Only a confirmed, published release receives the label change:
+Compare the peeled tag SHA (`^{}`) with the release pull request's merge commit. Check that the workflow published all three images and the GitHub Release. If a published release retains a pending label, the maintainer corrects it after verification:
 
 ```bash
 gh pr edit <release-pr> --remove-label 'autorelease: pending' --add-label 'autorelease: tagged'

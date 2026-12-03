@@ -66,6 +66,9 @@ jobs:
           advances v0.2.0 1.0.0
           ! advances v1.0.0 0.2.0
 
+      - name: Check release label handoff
+        run: bash .github/test-mark-release.sh
+
       - uses: pnpm/action-setup@v4
         with:
           version: 12.6.0
