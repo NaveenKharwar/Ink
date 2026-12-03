@@ -51,6 +51,6 @@ Ink uses Semantic Versioning. A release tag has the form `vMAJOR.MINOR.PATCH`, s
 - MINOR releases contain backwards-compatible features, optional environment variables and additive database migrations.
 - MAJOR releases contain breaking operator changes, manual migration steps or incompatible database changes. The public launch milestone is `v1.0.0`.
 
-Release Please keeps a release pull request up to date. Merging that pull request starts image publication. The workflow creates the version tag after every image is ready. [The release guide](./docs/releasing.md) describes the complete process.
+Release Please keeps a release pull request up to date. A merged code pull request is not a published release. Merging the release pull request changes `version.txt` and starts image publication; the workflow creates the version tag after every image is ready. The live deployment uses a separately pinned exact version. [The release guide](./docs/releasing.md) covers verification, the release pull request label, and deployment.
 
 If you find a security issue, please report it privately rather than opening a public issue.
