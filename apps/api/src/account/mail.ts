@@ -1,6 +1,6 @@
 export type Mail = { to: string; subject: string; text: string; html: string };
 
-/** Sends one email. Ink sends only two: the delete-account link and the note that it is done. */
+/** Sends account and operator emails. */
 export interface Mailer {
   send(mail: Mail): Promise<void>;
 }

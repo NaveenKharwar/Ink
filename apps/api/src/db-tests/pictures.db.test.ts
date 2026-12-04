@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { pgPicturesRepo } from "../pictures/repo.js";
+import { pictureBacklog } from "../pictures/backlog.js";
 import { memoryPictureStore, supabasePictureStore } from "../pictures/store.js";
 import { pgPiecesRepo } from "../pieces/repo.js";
 import { db, piece, writer } from "./setup.js";
@@ -324,4 +325,31 @@ test("small-copy quota fails closed when an active object is missing", async () 
   await pictures.add(user, next, meta);
   assert.equal(await pictures.save(user, missing, "small", meta, async () => {}), "saved");
   await assert.rejects(pictures.save(user, next, "small", meta, async () => {}), /Picture size is unavailable/);
+});
+
+test("backlog counts retired storage without counting the active picture", async (t) => {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    t.skip("Local storage configuration is required");
+    return;
+  }
+  const user = await writer();
+  const id = randomUUID();
+  const store = supabasePictureStore(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+  const meta = { type: "image/jpeg" as const, bytes: bytes.length, preview: null };
+  const save = () => pictures.save(user, id, "full", meta, (key) => store.put(user, key, { type: meta.type, bytes }));
+  try {
+    const before = await pictureBacklog(db);
+    assert.equal(await save(), "saved");
+    assert.equal((await pictureBacklog(db)).files, before.files);
+    assert.equal(await save(), "saved");
+    const queued = await pictureBacklog(db);
+    assert.equal(queued.files, before.files + 1);
+    assert.equal(queued.bytes, before.bytes + bytes.length);
+    await pictures.cleanup(store, new Date(Date.now() + 1000));
+    assert.ok((await pictureBacklog(db)).files <= before.files);
+    assert.deepEqual((await store.get(user, (await pictures.key(user, id, "full"))!))?.bytes, bytes);
+  } finally {
+    await store.deleteAll(user);
+  }
 });

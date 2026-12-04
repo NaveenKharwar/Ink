@@ -25,7 +25,8 @@ const envSchema = z.object({
   // Where the web app lives ("https://app.example"), for the link in the delete-account email. Development defaults to http://localhost:5173.
   APP_URL: z.string().url().optional(),
   // Sends the delete-account emails (Resend, the same sender as the sign-in emails). Development without it prints them in the terminal.
-  RESEND_API_KEY: z.string().min(1).optional()
+  RESEND_API_KEY: z.string().min(1).optional(),
+  OPERATOR_ALERT_EMAIL: z.string().email().optional()
 });
 
 export function privateHostEntries(list: string | undefined): string[] {

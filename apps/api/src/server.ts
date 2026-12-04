@@ -15,6 +15,7 @@ import { pgRateLimits } from "./rate-limit.js";
 import { pgRelatedRepo } from "./related/repo.js";
 import { pgMeaningRepo } from "./search/meaning.js";
 import { supabasePictureStore } from "./pictures/store.js";
+import { backlogAlert, pictureBacklog } from "./pictures/backlog.js";
 
 const env = loadEnv();
 const logFile = env.LOG_FILE ?? (env.NODE_ENV === "development" ? "logs/api.log" : undefined);
@@ -55,9 +56,27 @@ const app = await buildApp({
   exports: pgExportRepo(pool)
 });
 for (const message of warnings) app.log.warn(message);
+if (env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
 
+const alertBacklog = env.OPERATOR_ALERT_EMAIL && env.RESEND_API_KEY ? backlogAlert(mailer, env.OPERATOR_ALERT_EMAIL) : null;
+let sweeping = false;
 const pictureSweep = setInterval(() => {
-  void pictureRepo.cleanup(pictureStore).catch((err: unknown) => app.log.error({ err }, "Picture cleanup failed"));
+  if (sweeping) return;
+  sweeping = true;
+  void (async () => {
+    try {
+      await pictureRepo.cleanup(pictureStore);
+    } catch (err) {
+      app.log.error({ err }, "Picture cleanup failed");
+    }
+    if (alertBacklog) {
+      try {
+        await alertBacklog(await pictureBacklog(pool));
+      } catch (err) {
+        app.log.error({ err }, "Picture backlog check failed");
+      }
+    }
+  })().finally(() => { sweeping = false; });
 }, 5 * 60_000);
 pictureSweep.unref();
 
