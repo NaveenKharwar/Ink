@@ -7,6 +7,10 @@ import { buildApp } from "../app.js";
 import { memoryPicturesRepo } from "../pictures/repo.js";
 import { memoryRelatedRepo } from "../related/repo.js";
 import { memoryPictureStore } from "../pictures/store.js";
+import { memoryAccountRepo } from "../account/repo.js";
+import { memoryMailer } from "../account/mail.js";
+import { memoryExportRepo } from "../export/repo.js";
+import { openApiDocument } from "../docs.js";
 import type { VerifyToken } from "../auth.js";
 import { fakeEmbeddingProvider } from "../embeddings/fake.js";
 import type { EmbeddingProvider } from "../embeddings/provider.js";
@@ -482,6 +486,39 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
     "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"
   ]);
   assert.ok(doc.paths["/api/pieces/{id}/sync"].post.requestBody.content["application/json"].schema.properties.stateVector);
+});
+
+test("the OpenAPI document covers every registered API operation", async () => {
+  const repo = memoryRepo();
+  const store = memoryPictureStore();
+  const routes: string[] = [];
+  const app = await buildApp({
+    repo,
+    related: memoryRelatedRepo(repo),
+    pictures: { store, repo: memoryPicturesRepo() },
+    verify,
+    account: {
+      repo: memoryAccountRepo({}),
+      auth: { async deleteUser() {} },
+      pictures: store,
+      mailer: memoryMailer(),
+      appUrl: "https://app.example"
+    },
+    exports: memoryExportRepo([]),
+    onRoute(method, url) {
+      for (const item of Array.isArray(method) ? method : [method]) {
+        if ((url.startsWith("/api/") || url === "/health") && item !== "HEAD" && item !== "OPTIONS") {
+          routes.push(`${item} ${url.replace(/:([^/]+)/g, "{$1}")}`);
+        }
+      }
+    }
+  });
+  await app.ready();
+  const documented = Object.entries(openApiDocument.paths).flatMap(([path, operations]) =>
+    Object.keys(operations).map((method) => `${method.toUpperCase()} ${path}`)
+  );
+  assert.deepEqual(routes.sort(), documented.sort());
+  await app.close();
 });
 
 test("the library lists every piece's first two lines, newest first, only the writer's own", async () => {

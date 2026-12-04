@@ -36,11 +36,14 @@ export type AppDeps = {
   account?: AccountDeps;
   /** "Download all my writing". Without it that route doesn't exist. */
   exports?: ExportRepo;
+  /** Receives registered routes when checking the API contract. */
+  onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, exports }: AppDeps) {
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, exports, onRoute }: AppDeps) {
   // Every request gets its own id (not a counter that restarts), so one failure can be found across log lines.
   const app = Fastify({ logger: loggerOptions(logger), genReqId: () => randomUUID() });
+  if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
   app.addHook("onSend", async (request, reply) => void reply.header("x-request-id", request.id));
   app.decorateRequest("userId", "");
   registerErrorHandling(app);
