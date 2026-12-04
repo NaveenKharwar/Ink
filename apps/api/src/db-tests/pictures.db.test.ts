@@ -268,3 +268,27 @@ test("the private storage accepts immutable keys and cleanup removes only retire
   assert.deepEqual((await store.get(user, active))?.bytes, bytes);
   await store.deleteAll(user);
 });
+
+test("small-copy quota counts stored files across concurrent API instances", async (t) => {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    t.skip("Local storage configuration is required");
+    return;
+  }
+  const user = await writer();
+  const store = supabasePictureStore(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  const firstRepo = pgPicturesRepo(db, 12);
+  const secondRepo = pgPicturesRepo(db, 12);
+  const meta = { type: "image/jpeg" as const, bytes: 5, preview: null };
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+  try {
+    for (const id of [first, second, third]) await pictures.add(user, id, meta);
+    const save = (repo: typeof firstRepo, id: string) =>
+      repo.save(user, id, "small", meta, (key) => store.put(user, key, { type: meta.type, bytes }));
+    assert.equal(await save(firstRepo, first), "saved");
+    assert.deepEqual((await Promise.all([save(firstRepo, second), save(secondRepo, third)])).sort(), ["full", "saved"]);
+    assert.equal(await save(firstRepo, first), "saved");
+  } finally {
+    await store.deleteAll(user);
+  }
+});

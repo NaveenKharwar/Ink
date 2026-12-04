@@ -5,7 +5,7 @@ import { buildApp } from "../app.js";
 import type { VerifyToken } from "../auth.js";
 import type { PiecesRepo } from "../pieces/repo.js";
 import { PICTURE_MAX_BYTES, PICTURE_SPACE_BYTES, SMALL_MAX_BYTES, sniffPicture } from "./routes.js";
-import { memoryPicturesRepo, type PictureUse } from "./repo.js";
+import { memoryPicturesRepo, SMALL_SPACE_BYTES, type PictureUse } from "./repo.js";
 import { memoryRelatedRepo } from "../related/repo.js";
 import { memoryPictureStore } from "./store.js";
 
@@ -178,6 +178,30 @@ test("a small copy is never large", async () => {
   await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers: as(ASHA), payload: JPEG });
   const big = await app.inject({ method: "PUT", url: `/api/pictures/${id}?size=small`, headers: as(ASHA), payload: Buffer.concat([JPEG, Buffer.alloc(SMALL_MAX_BYTES)]) });
   assert.equal(big.statusCode, 413);
+});
+
+test("small picture space is separate and protected against concurrent uploads", async () => {
+  const pictures = memoryPicturesRepo();
+  const store = memoryPictureStore();
+  const fixed = randomUUID();
+  const first = randomUUID();
+  const second = randomUUID();
+  const picture = { type: "image/jpeg" as const, bytes: 1, preview: null };
+  await pictures.add(ASHA, fixed, picture);
+  await pictures.add(ASHA, first, picture);
+  await pictures.add(ASHA, second, picture);
+  assert.equal(await pictures.save(ASHA, fixed, "small", { ...picture, bytes: SMALL_SPACE_BYTES - JPEG.length }, async () => {}), "saved");
+  const app = await buildApp({ repo: noPieces, related: memoryRelatedRepo(noPieces), pictures: { store, repo: pictures }, verify });
+  const headers = { authorization: `Bearer token-${ASHA}`, "content-type": "image/jpeg" };
+  try {
+    const answers = await Promise.all([first, second].map((id) =>
+      app.inject({ method: "PUT", url: `/api/pictures/${id}?size=small`, headers, payload: JPEG })
+    ));
+    assert.deepEqual(answers.map((response) => response.statusCode).sort(), [204, 413]);
+    assert.equal(answers.find((response) => response.statusCode === 413)?.json().error, "picture_space_full");
+  } finally {
+    await app.close();
+  }
 });
 
 test("a writer's pictures fit in their space; replacing one counts it once", async () => {
