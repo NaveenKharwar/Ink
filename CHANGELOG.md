@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/NaveenKharwar/Ink/compare/v0.1.1...v0.1.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **api:** reject malformed sync data ([#80](https://github.com/NaveenKharwar/Ink/issues/80)) ([2369aa8](https://github.com/NaveenKharwar/Ink/commit/2369aa830af08c8fb0d5c5abcacee8ec74659d68))
+
 ## [0.1.1](https://github.com/NaveenKharwar/Ink/compare/v0.1.0...v0.1.1) (2026-12-03)
 
 
