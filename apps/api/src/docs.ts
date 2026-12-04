@@ -60,8 +60,8 @@ export const openApiDocument = {
     title: "Ink API",
     version: "0.1.0",
     description:
-      "Every /api route needs a Supabase access token: click Authorize and paste it. " +
-      "Pieces are always limited to the signed-in writer: someone else's piece answers 404."
+      "Writer routes need a Supabase access token: click Authorize and paste it. " +
+      "Account deletion links use their own token. Pieces are limited to the signed-in writer: someone else's piece answers 404."
   },
   components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT" } } },
   security: [{ bearer: [] }],
@@ -86,14 +86,14 @@ export const openApiDocument = {
       post: {
         summary: "Check an account deletion link", security: [],
         requestBody: { required: true, content: { "application/json": { schema: toSchema(deletionTokenInput) } } },
-        responses: { "200": json(z.object({ email: z.string(), pieces: z.number(), pictures: z.number() }), "Account details."), "404": missing, "415": json(errorBody, "Unsupported content type."), ...errors }
+        responses: { "200": json(z.object({ email: z.string(), pieces: z.number(), pictures: z.number() }), "Account details."), "400": json(errorBody, "Invalid JSON."), "404": missing, "415": json(errorBody, "Unsupported content type."), ...errors }
       }
     },
     "/api/account/deletion": {
       post: {
         summary: "Delete an account with its link", security: [],
         requestBody: { required: true, content: { "application/json": { schema: toSchema(deletionTokenInput) } } },
-        responses: { "204": empty, "404": missing, "415": json(errorBody, "Unsupported content type."), ...errors }
+        responses: { "204": empty, "400": json(errorBody, "Invalid JSON."), "404": missing, "415": json(errorBody, "Unsupported content type."), ...errors }
       }
     },
     "/api/noticed": {
@@ -147,7 +147,7 @@ export const openApiDocument = {
           "Title and language are in the Yjs data too (its `meta` map), so they merge like the words. " +
           "The answer holds what the client is missing. Merging is safe to repeat, so a retry changes nothing.",
         parameters: [idParam],
-        requestBody: { required: true, content: { "application/json": { schema: toSchema(syncPieceInput) } } },
+        requestBody: { required: true, content: { "application/json": { schema: toSchema(syncPieceInput), example: { stateVector: "AA==" } } } },
         responses: {
           "200": json(syncPieceOutput, "Merged. `update` holds what the client is missing."),
           "400": json(z.union([validationBody, errorBody]), "The body or the Yjs data is not valid."),
@@ -172,10 +172,10 @@ export const openApiDocument = {
         summary: "Update a piece",
         description: "Send only the fields that change. The words, title and language are not written here (see sync).",
         parameters: [idParam],
-        requestBody: { required: true, content: { "application/json": { schema: toSchema(updatePieceInput) } } },
+        requestBody: { required: true, content: { "application/json": { schema: { ...toSchema(updatePieceInput), minProperties: 1 }, example: { status: "draft" } } } },
         responses: {
           "200": json(piece, "Updated."),
-          "400": json(validationBody, "The body is not valid, or empty."),
+          "400": json(z.union([validationBody, errorBody]), "The body is not valid, or empty."),
           "415": json(errorBody, "Unsupported content type."),
           "404": json(errorBody, "No such piece for you."),
           ...errors
@@ -194,7 +194,7 @@ export const openApiDocument = {
         summary: "Which of your pieces use a picture",
         description: "Pieces with it as their cover or in their text, newest first. Another writer's picture id gives an empty list.",
         parameters: [idParam],
-        responses: { "200": json(pictureUsesResponse, "The pieces, possibly none."), ...errors }
+        responses: { "200": json(pictureUsesResponse, "The pieces, possibly none."), "404": missing, ...errors }
       }
     },
     "/api/pictures/{id}": {

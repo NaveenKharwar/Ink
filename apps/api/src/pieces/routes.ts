@@ -64,11 +64,20 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     const body = syncPieceInput.safeParse(request.body);
     if (!body.success) return invalid(reply, body.error);
 
+    let update: Uint8Array | null;
+    let stateVector: Uint8Array;
+    try {
+      update = body.data.update ? fromBase64(body.data.update) : null;
+      stateVector = fromBase64(body.data.stateVector);
+    } catch {
+      return reply.code(400).send({ error: "invalid_request", message: "The update is not valid." });
+    }
+
     let outcome;
     try {
       outcome = await repo.sync(request.userId, params.data.id, {
-        update: body.data.update ? fromBase64(body.data.update) : null,
-        stateVector: fromBase64(body.data.stateVector)
+        update,
+        stateVector
       });
     } catch (err) {
       if (err instanceof InvalidUpdateError) {

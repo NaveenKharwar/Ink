@@ -1,0 +1,45 @@
+[auth.openapi.bearer]
+bearer = "${CONTRACT_TOKEN}"
+
+[dictionaries.deletion_check]
+values = ["${CONTRACT_CHECK_TOKEN}"]
+
+[dictionaries.deletion_confirm]
+values = ["${CONTRACT_CONFIRM_TOKEN}"]
+
+[dictionaries.sync_vector]
+values = ["AA=="]
+
+[dictionaries.sync_update]
+values = ["${CONTRACT_SYNC_UPDATE}"]
+
+[[operations]]
+include-path-regex = "^/api/(pieces|pictures)/\\{id\\}(/(sync|related|uses))?$"
+exclude-method = "DELETE"
+parameters."path.id" = "${CONTRACT_ID}"
+
+[[operations]]
+include-path = "/api/pieces/{id}/related/{otherId}/dismissed"
+parameters."path.id" = "${CONTRACT_ID}"
+parameters."path.otherId" = "${CONTRACT_OTHER_ID}"
+
+[[operations]]
+include-name = "POST /api/pieces/{id}/sync"
+parameters."body.stateVector" = { dictionary = "sync_vector" }
+parameters."body.update" = { dictionary = "sync_update" }
+
+[[operations]]
+include-name = "DELETE /api/pieces/{id}"
+parameters."path.id" = "${CONTRACT_DELETE_ID}"
+
+[[operations]]
+include-name = "DELETE /api/pictures/{id}"
+parameters."path.id" = "${CONTRACT_DELETE_ID}"
+
+[[operations]]
+include-name = "POST /api/account/deletion/check"
+parameters."body.token" = { dictionary = "deletion_check" }
+
+[[operations]]
+include-name = "POST /api/account/deletion"
+parameters."body.token" = { dictionary = "deletion_confirm" }

@@ -317,6 +317,11 @@ test("bytes that are not a Yjs update are a 400", async () => {
   assert.equal(res.statusCode, 400);
   const notBase64 = await ctx.app.inject({ method: "POST", url: `/api/pieces/${randomUUID()}/sync`, headers: ctx.as(ASHA), payload: { update: "***", stateVector: "AA==" } });
   assert.equal(notBase64.statusCode, 400);
+  for (const payload of [{ update: "hHW=", stateVector: "X=" }, { update: "X=", stateVector: "AA==" }]) {
+    const malformed = await ctx.app.inject({ method: "POST", url: `/api/pieces/${randomUUID()}/sync`, headers: ctx.as(ASHA), payload });
+    assert.equal(malformed.statusCode, 400);
+    assert.equal(malformed.json().error, "invalid_request");
+  }
   const badId = await ctx.app.inject({ method: "POST", url: "/api/pieces/not-a-uuid/sync", headers: ctx.as(ASHA), payload: { stateVector: "AA==" } });
   assert.equal(badId.statusCode, 404);
 });
