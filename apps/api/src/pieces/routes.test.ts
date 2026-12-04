@@ -14,6 +14,7 @@ import { openApiDocument } from "../docs.js";
 import type { VerifyToken } from "../auth.js";
 import { fakeEmbeddingProvider } from "../embeddings/fake.js";
 import type { EmbeddingProvider } from "../embeddings/provider.js";
+import type { EmbeddingQueue } from "../embeddings/queue.js";
 import { memoryMeaningRepo } from "../search/meaning.js";
 import { isLoose, searchText, searchWords } from "./fold.js";
 import { mergeYdoc } from "./merge.js";
@@ -159,9 +160,9 @@ function device() {
 }
 type Device = ReturnType<typeof device>;
 
-async function setup(repo: PiecesRepo = memoryRepo(), embedder: EmbeddingProvider = fakeEmbeddingProvider()) {
+async function setup(repo: PiecesRepo = memoryRepo(), embedder: EmbeddingProvider = fakeEmbeddingProvider(), queue?: EmbeddingQueue) {
   const queued: string[] = [];
-  const embeddings = { enqueue: async (id: string) => void queued.push(id), stop: async () => {} };
+  const embeddings = queue ?? { enqueue: async (id: string) => void queued.push(id), stop: async () => {} };
   const meaning = { repo: memoryMeaningRepo(repo, embedder), embedder };
   const app = await buildApp({ repo, related: memoryRelatedRepo(repo), pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() }, verify, embeddings, meaning });
   const as = (userId: string) => ({ authorization: `Bearer token-${userId}` });
@@ -230,6 +231,52 @@ test("the first sync creates the piece and derives plain text", async () => {
 
   const got = await ctx.app.inject({ method: "GET", url: `/api/pieces/${id}`, headers: ctx.as(ASHA) });
   assert.deepEqual(got.json().content.content[0].content.map((n: { type: string }) => n.type), ["text", "hardBreak", "text"]);
+});
+
+test("a stalled embedding queue does not block saving or reading", async () => {
+  let queued = false;
+  const queue: EmbeddingQueue = {
+    enqueue: async () => { queued = true; await new Promise<void>(() => {}); },
+    stop: async () => {}
+  };
+  const ctx = await setup(memoryRepo(), fakeEmbeddingProvider(), queue);
+  const id = randomUUID();
+  const d = device();
+  d.write(["A synthetic line"]);
+  try {
+    const { res } = await syncFrom(ctx, ASHA, id, d, null);
+    assert.equal(res.statusCode, 200);
+    assert.equal(queued, true);
+    const got = await ctx.app.inject({ method: "GET", url: `/api/pieces/${id}`, headers: ctx.as(ASHA) });
+    assert.equal(got.statusCode, 200);
+    assert.equal(got.json().text, "A synthetic line");
+  } finally {
+    await ctx.app.close();
+  }
+});
+
+test("word search stays available when the embedder rejects work", async () => {
+  const embedder: EmbeddingProvider = {
+    model: "unavailable",
+    embed: async () => { throw new Error("synthetic capacity failure"); }
+  };
+  const ctx = await setup(memoryRepo(), embedder);
+  const id = randomUUID();
+  const d = device();
+  d.write(["A synthetic river at dusk"]);
+  try {
+    assert.equal((await syncFrom(ctx, ASHA, id, d, null)).res.statusCode, 200);
+    const result = await ctx.app.inject({ method: "GET", url: "/api/search?q=river", headers: ctx.as(ASHA) });
+    assert.equal(result.statusCode, 200);
+    assert.deepEqual(result.json().items.map((item: { id: string }) => item.id), [id]);
+    assert.deepEqual(result.json().close, []);
+    const other = await ctx.app.inject({ method: "GET", url: "/api/search?q=river", headers: ctx.as(RAVI) });
+    assert.equal(other.statusCode, 200);
+    assert.deepEqual(other.json().items, []);
+    assert.deepEqual(other.json().close, []);
+  } finally {
+    await ctx.app.close();
+  }
 });
 
 test("two devices that both wrote keep both, nothing is overwritten", async () => {

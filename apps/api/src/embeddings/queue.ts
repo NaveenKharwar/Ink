@@ -3,8 +3,8 @@ import type pg from "pg";
 import { embedPiece } from "./embed-piece.js";
 import type { EmbeddingProvider } from "./provider.js";
 import type { EmbeddingsRepo } from "./repo.js";
+import { admitEmbedding, boundedAdmissions, embeddingJobDatabase, withEmbeddingWorker, EMBEDDING_QUEUE as QUEUE } from "./admission.js";
 
-const QUEUE = "embed-piece";
 // A piece is embedded once it has been quiet this long, so a burst of saves makes one job.
 const QUIET_SECONDS = 30;
 
@@ -24,6 +24,16 @@ export async function sweepStale(repo: EmbeddingsRepo, enqueue: (pieceId: string
   return ids.length;
 }
 
+/** Runs at most one sweep per process at a time. */
+export function singleSweep(sweep: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  return () => {
+    if (running) return running;
+    running = Promise.resolve().then(sweep).finally(() => { running = null; });
+    return running;
+  };
+}
+
 export const noEmbeddingQueue: EmbeddingQueue = { enqueue: async () => {}, stop: async () => {} };
 
 export async function startEmbeddingQueue(
@@ -33,22 +43,27 @@ export async function startEmbeddingQueue(
   log: { warn: (message: string) => void },
   quietSeconds = QUIET_SECONDS
 ): Promise<EmbeddingQueue> {
-  const boss = new PgBoss({ db: { executeSql: (text, values) => pool.query(text, values as unknown[]) } });
+  const database = embeddingJobDatabase(pool);
+  const boss = new PgBoss({ db: database.db });
   boss.on("error", (err) => log.warn(`Embedding queue: ${err.message}`));
   await boss.start();
   await boss.createQueue(QUEUE, { retryLimit: 8, retryDelay: 30, retryBackoff: true, retryDelayMax: 900 });
-  await boss.work<{ pieceId: string }>(QUEUE, async (jobs) => {
-    for (const job of jobs) await embedPiece(repo, provider, job.data.pieceId);
+  await boss.work<{ pieceId: string }>(QUEUE, { batchSize: 1, localConcurrency: 1 }, async (jobs) => {
+    for (const job of jobs) await withEmbeddingWorker(pool, () => embedPiece(repo, provider, job.data.pieceId));
   });
-  const enqueue = async (pieceId: string) => {
+  const enqueue = boundedAdmissions(async (pieceId: string) => {
     try {
-      await boss.sendDebounced(QUEUE, { pieceId }, null, quietSeconds, pieceId);
+      await admitEmbedding(pool, pieceId, (client) => database.withClient(client, () =>
+        boss.sendDebounced(QUEUE, { pieceId }, {
+          db: { executeSql: (text, values) => client.query(text, values as unknown[]) }
+        }, quietSeconds, pieceId)
+      ));
     } catch (err) {
       log.warn(`Could not queue embedding: ${(err as Error).message}`);
     }
-  };
+  });
   // Every so often, pick up pieces whose job was dropped. Quiet when nothing is missing.
-  const sweep = () => sweepStale(repo, enqueue).catch((err) => log.warn(`Embedding sweep: ${(err as Error).message}`));
+  const sweep = singleSweep(() => sweepStale(repo, enqueue).then(() => {}).catch((err) => log.warn(`Embedding sweep: ${(err as Error).message}`)));
   const timer = setInterval(() => void sweep(), SWEEP_EVERY_MS);
   timer.unref();
   void sweep();
