@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalClientIp } from "./client-ip.js";
 
 const envSchema = z.object({
   // Unset means production: certificate checks and no API docs. `pnpm dev` sets development.
@@ -26,7 +27,10 @@ const envSchema = z.object({
   APP_URL: z.string().url().optional(),
   // Sends the delete-account emails (Resend, the same sender as the sign-in emails). Development without it prints them in the terminal.
   RESEND_API_KEY: z.string().min(1).optional(),
-  OPERATOR_ALERT_EMAIL: z.string().email().optional()
+  OPERATOR_ALERT_EMAIL: z.string().email().optional(),
+  // Both values opt into deletion-token protection behind a verified immediate proxy.
+  DELETION_PROXY_IP: z.string().refine((value) => canonicalClientIp(value) !== null, "must be one plain IP address").optional(),
+  DELETION_IP_MAX_CLIENTS: z.coerce.number().int().positive().max(100_000).optional()
 });
 
 export function privateHostEntries(list: string | undefined): string[] {
@@ -51,6 +55,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment. ${problems.join("; ")}`);
   }
   const { EMBEDDER_URL, EMBEDDER_PRIVATE_HOSTS } = result.data;
+  if (Boolean(result.data.DELETION_PROXY_IP) !== Boolean(result.data.DELETION_IP_MAX_CLIENTS)) {
+    throw new Error("Invalid environment. DELETION_PROXY_IP and DELETION_IP_MAX_CLIENTS must be set together");
+  }
   const privateHosts = privateHostEntries(EMBEDDER_PRIVATE_HOSTS);
   const tooBroad = privateHosts.filter((entry) => !entry.includes("."));
   if (tooBroad.length > 0) throw new Error(`Invalid environment. EMBEDDER_PRIVATE_HOSTS: ${tooBroad.join(", ")} needs two or more parts (like .railway.internal)`);

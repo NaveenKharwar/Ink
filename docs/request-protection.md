@@ -1,0 +1,23 @@
+# Request protection
+
+Authenticated requests use Postgres-backed per-writer windows. Sync permits 120 requests per minute; other authenticated API requests permit 300 per minute in a separate bucket. Search, Echoes, uploads, delete-link emails and export also use their narrower allowances. Temporary refusals return 429 with retry guidance and do not suspend accounts.
+
+## Deletion-token endpoints
+
+`DELETION_PROXY_IP` and `DELETION_IP_MAX_CLIENTS` together enable an additional check on `POST /api/account/deletion/check` and `POST /api/account/deletion`. Leaving both unset disables this check. Setting only one prevents startup.
+
+The proxy address is the exact immediate Caddy peer seen by the API socket. The API does not enable general forwarding-header trust. It accepts exactly one valid `X-Ink-Visitor-IP` header from that peer and normalizes equivalent IPv6 and IPv4-mapped IPv6 spellings. Missing, duplicate, invalid or untrusted identity returns 503 before body parsing or account lookup. Client-supplied forwarding headers do not establish identity.
+
+The verified address has one shared allowance of 30 deletion-token requests per minute across both endpoints. All attempts count, including invalid tokens. Exceeding the allowance returns 429 with `Retry-After: 60`; a refused request does not consume the deletion link.
+
+Counts live in bounded process memory under randomly keyed address digests. Raw visitor addresses are not stored in this limiter or added to request logs. `DELETION_IP_MAX_CLIENTS` explicitly sets the maximum distinct windows held by each process. At capacity, an untracked visitor receives 429; live entries are not evicted to admit another visitor. Expired entries are periodically pruned during requests. Shared-IP visitors share an allowance. Restarting the API clears its counts; multiple API processes have separate allowances. These are not globally persistent counters.
+
+## Deployment trust requirements
+
+The settings alone do not authenticate Cloudflare or secure an origin. Caddy accepts visitor identity only on a verified tunnel path, overwrites `X-Ink-Visitor-IP`, and strips untrusted forwarding headers. The Caddy-to-API hop is isolated with a stable peer address. Unrelated containers cannot share that trusted address or reach an ingress that accepts forged identity. Host and Docker administrators remain trusted.
+
+The default Caddy configuration does not establish this tunnel-only path. Enabling the API settings requires a separately verified ingress configuration, spoofing tests, container-recreation checks and a staged deployment with rollback. Health checks and authenticated routes remain independent of this optional deletion-token guard.
+
+## Authentication and edge coverage
+
+Browser authentication talks directly to Supabase. App-hostname Cloudflare rules do not cover Supabase Auth endpoints. Supabase Auth rate limits, SMTP sending limits and optional CAPTCHA protection are separate settings. Their documented defaults do not establish a project's actual settings.

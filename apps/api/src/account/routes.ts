@@ -7,6 +7,7 @@ import { tooMany, type RateLimits } from "../rate-limit.js";
 import { deletedEmail, deleteLinkEmail } from "./emails.js";
 import type { Mailer } from "./mail.js";
 import type { AccountAuth, AccountRepo } from "./repo.js";
+import { protectDeletion, type DeletionProtection } from "../visitor-limit.js";
 
 /** How long the emailed link works. */
 export const DELETE_LINK_MINUTES = 60;
@@ -57,8 +58,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps, l
  * Not signed in: the page the link opens works on any device. The link's token is the proof: it
  * reached the writer's own email. Opening the page only reads; deleting needs the second call.
  */
-export function registerAccountDeletionRoutes(app: FastifyInstance, deps: AccountDeps) {
-  app.post("/api/account/deletion/check", async (request, reply) => {
+export function registerAccountDeletionRoutes(app: FastifyInstance, deps: AccountDeps, protection?: DeletionProtection) {
+  const options = protection ? { onRequest: protectDeletion(protection) } : {};
+  app.post("/api/account/deletion/check", options, async (request, reply) => {
     const body = deletionTokenInput.safeParse(request.body);
     if (!body.success) return linkExpired(reply);
     const pending = await deps.repo.findDeletion(hashToken(body.data.token));
@@ -67,7 +69,7 @@ export function registerAccountDeletionRoutes(app: FastifyInstance, deps: Accoun
     return response;
   });
 
-  app.post("/api/account/deletion", async (request, reply) => {
+  app.post("/api/account/deletion", options, async (request, reply) => {
     const body = deletionTokenInput.safeParse(request.body);
     if (!body.success) return linkExpired(reply);
     const pending = await deps.repo.findDeletion(hashToken(body.data.token));

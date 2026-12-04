@@ -18,6 +18,7 @@ import type { RelatedRepo } from "./related/repo.js";
 import { registerRelatedRoutes } from "./related/routes.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import type { Meaning } from "./search/meaning.js";
+import type { DeletionProtection } from "./visitor-limit.js";
 
 export type AppDeps = {
   repo: PiecesRepo;
@@ -34,13 +35,15 @@ export type AppDeps = {
   docs?: boolean;
   /** Deleting the account by an emailed link. Without it those routes don't exist. */
   account?: AccountDeps;
+  /** Opt-in verified proxy identity and a shared allowance for deletion-token routes. */
+  deletionProtection?: DeletionProtection;
   /** "Download all my writing". Without it that route doesn't exist. */
   exports?: ExportRepo;
   /** Receives registered routes when checking the API contract. */
   onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, exports, onRoute }: AppDeps) {
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, onRoute }: AppDeps) {
   // Every request gets its own id (not a counter that restarts), so one failure can be found across log lines.
   const app = Fastify({ logger: loggerOptions(logger), genReqId: () => randomUUID() });
   if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
@@ -51,7 +54,7 @@ export async function buildApp({ repo, related, pictures, verify, limits = memor
   if (docs) await registerDocs(app);
   registerHealthRoutes(app);
   // The page the delete link opens works without signing in: the link itself is the proof.
-  if (account) registerAccountDeletionRoutes(app, account);
+  if (account) registerAccountDeletionRoutes(app, account, deletionProtection);
 
   await app.register(async (api) => {
     api.addHook("preHandler", requireUser(verify));

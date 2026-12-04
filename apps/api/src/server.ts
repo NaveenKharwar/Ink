@@ -16,6 +16,7 @@ import { pgRelatedRepo } from "./related/repo.js";
 import { pgMeaningRepo } from "./search/meaning.js";
 import { supabasePictureStore } from "./pictures/store.js";
 import { backlogAlert, pictureBacklog } from "./pictures/backlog.js";
+import { memoryVisitorLimits } from "./visitor-limit.js";
 
 const env = loadEnv();
 const logFile = env.LOG_FILE ?? (env.NODE_ENV === "development" ? "logs/api.log" : undefined);
@@ -40,6 +41,9 @@ const app = await buildApp({
   related: pgRelatedRepo(pool),
   pictures: { store: pictureStore, repo: pictureRepo },
   limits: pgRateLimits(pool),
+  deletionProtection: env.DELETION_PROXY_IP && env.DELETION_IP_MAX_CLIENTS
+    ? { proxyIp: env.DELETION_PROXY_IP, limits: memoryVisitorLimits(env.DELETION_IP_MAX_CLIENTS) }
+    : undefined,
   verify: withLiveSession(supabaseTokenVerifier(env.SUPABASE_URL), pgSessionCheck(pool)),
   embeddings,
   meaning,

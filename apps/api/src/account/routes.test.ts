@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { buildApp } from "../app.js";
 import type { VerifyToken } from "../auth.js";
 import { memoryExportRepo } from "../export/repo.js";
@@ -11,6 +13,7 @@ import { memoryRelatedRepo } from "../related/repo.js";
 import { memoryMailer, noMailer, type Mailer } from "./mail.js";
 import { memoryAccountRepo } from "./repo.js";
 import { hashToken } from "./routes.js";
+import { memoryVisitorLimits, type DeletionProtection } from "../visitor-limit.js";
 
 const ASHA = "11111111-1111-4111-8111-111111111111";
 const RAVI = "22222222-2222-4222-8222-222222222222";
@@ -21,7 +24,7 @@ const verify: VerifyToken = async (token) => {
 };
 const noPieces = {} as PiecesRepo;
 
-async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.example" as string | null } = {}) {
+async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.example" as string | null, deletionProtection = undefined as DeletionProtection | undefined, logLines = undefined as string[] | undefined } = {}) {
   const repo = memoryAccountRepo({ [ASHA]: "asha@example.com", [RAVI]: "ravi@example.com" });
   const store = memoryPictureStore();
   const deleted: string[] = [];
@@ -42,6 +45,8 @@ async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.
     verify,
     limits: memoryRateLimits(),
     account: { repo, auth, pictures: store, pictureRepo: memoryPicturesRepo(), mailer, appUrl },
+    deletionProtection,
+    logger: logLines ? { write: (line) => { logLines.push(line); } } : false,
     exports
   });
   const as = (userId: string) => ({ authorization: `Bearer token-${userId}` });
@@ -49,6 +54,119 @@ async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.
 }
 
 const tokenIn = (text: string) => /#t=([A-Za-z0-9_-]{43})/.exec(text)?.[1] ?? "";
+
+test("deletion endpoints share the verified visitor limit and recover without consuming the link", async () => {
+  let time = 0;
+  const ctx = await setup({ deletionProtection: { proxyIp: "127.0.0.1", limits: memoryVisitorLimits(10, () => time) } });
+  const { app, as, mailer, deleted } = ctx;
+  try {
+    await app.inject({ method: "POST", url: "/api/account/delete-link", headers: as(ASHA) });
+    const token = tokenIn((mailer as ReturnType<typeof memoryMailer>).sent[0]!.text);
+    for (let i = 0; i < 30; i++) {
+      const result = await app.inject({
+        method: "POST", url: i % 2 ? "/api/account/deletion" : "/api/account/deletion/check",
+        headers: { "x-ink-visitor-ip": "2001:db8::1" }, payload: { token: "A".repeat(43) }
+      });
+      assert.equal(result.statusCode, 404);
+    }
+    const blocked = await app.inject({
+      method: "POST", url: "/api/account/deletion", headers: { "x-ink-visitor-ip": "2001:0DB8:0:0:0:0:0:1" }, payload: { token }
+    });
+    assert.equal(blocked.statusCode, 429);
+    assert.equal(blocked.headers["retry-after"], "60");
+    assert.deepEqual(deleted, []);
+    assert.equal((await app.inject({
+      method: "POST", url: "/api/account/deletion/check", headers: { "x-ink-visitor-ip": "203.0.113.7" }, payload: { token }
+    })).statusCode, 200);
+    assert.equal((await app.inject({ method: "GET", url: "/health" })).statusCode, 200);
+    time = 60_000;
+    assert.equal((await app.inject({
+      method: "POST", url: "/api/account/deletion", headers: { "x-ink-visitor-ip": "2001:db8::1" }, payload: { token }
+    })).statusCode, 204);
+    assert.deepEqual(deleted, [ASHA]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("invalid proxy identity fails before deletion storage or body parsing", async () => {
+  const { app, repo, deleted } = await setup({ deletionProtection: { proxyIp: "127.0.0.1", limits: memoryVisitorLimits(10) } });
+  let reads = 0;
+  repo.findDeletion = async () => { reads++; return null; };
+  try {
+    for (const headers of [
+      {},
+      { "x-forwarded-for": "203.0.113.7" },
+      { "x-ink-visitor-ip": "not-an-ip" },
+      { "x-ink-visitor-ip": ["203.0.113.7", "203.0.113.8"] }
+    ]) {
+      const response = await app.inject({
+        method: "POST", url: "/api/account/deletion/check",
+        headers: { ...headers, "content-type": "application/json" }, payload: "{"
+      });
+      assert.equal(response.statusCode, 503);
+    }
+    const direct = await app.inject({
+      method: "POST", url: "/api/account/deletion", remoteAddress: "127.0.0.2",
+      headers: { "x-ink-visitor-ip": "203.0.113.7", "x-forwarded-for": "127.0.0.1" }, payload: { token: "A".repeat(43) }
+    });
+    assert.equal(direct.statusCode, 503);
+    assert.equal(reads, 0);
+    assert.deepEqual(deleted, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("duplicate visitor fields on a real HTTP connection do not reach deletion storage", async () => {
+  const { app, repo } = await setup({ deletionProtection: { proxyIp: "127.0.0.1", limits: memoryVisitorLimits(10) } });
+  let reads = 0;
+  repo.findDeletion = async () => { reads++; return null; };
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const port = (app.server.address() as AddressInfo).port;
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest({
+        host: "127.0.0.1", port, method: "POST", path: "/api/account/deletion/check",
+        headers: [
+          "Host", "localhost",
+          "Content-Type", "application/json",
+          "X-Ink-Visitor-IP", "203.0.113.7",
+          "X-Ink-Visitor-IP", "203.0.113.8"
+        ]
+      }, (response) => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode!));
+        response.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify({ token: "A".repeat(43) }));
+    });
+    assert.equal(status, 503);
+    assert.equal(reads, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("deletion protection logs neither visitor addresses nor deletion tokens", async () => {
+  const logLines: string[] = [];
+  const { app } = await setup({ logLines, deletionProtection: { proxyIp: "127.0.0.1", limits: memoryVisitorLimits(10) } });
+  const token = "B".repeat(43);
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/account/deletion/check",
+      headers: { "x-ink-visitor-ip": "203.0.113.7" }, payload: { token }
+    });
+    assert.equal(response.statusCode, 404);
+    assert.match(logLines.join(""), /\/api\/account\/deletion\/check/);
+    assert.ok(!logLines.join("").includes(token));
+    assert.ok(!logLines.join("").includes("203.0.113.7"));
+    assert.ok(!logLines.join("").includes("127.0.0.1"));
+  } finally {
+    await app.close();
+  }
+});
 
 test("asking for the link emails the writer's own address and deletes nothing", async () => {
   const { app, as, mailer, deleted } = await setup();
