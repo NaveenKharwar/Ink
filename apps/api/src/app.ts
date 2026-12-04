@@ -8,7 +8,7 @@ import { requireUser, type VerifyToken } from "./auth.js";
 import { registerDocs } from "./docs.js";
 import { registerErrorHandling } from "./errors.js";
 import { loggerOptions, type LogStream } from "./logging.js";
-import { memoryRateLimits, type RateLimits } from "./rate-limit.js";
+import { memoryRateLimits, tooMany, type RateLimits } from "./rate-limit.js";
 import type { PiecesRepo } from "./pieces/repo.js";
 import { registerPieceRoutes } from "./pieces/routes.js";
 import { registerPictureRoutes } from "./pictures/routes.js";
@@ -55,6 +55,10 @@ export async function buildApp({ repo, related, pictures, verify, limits = memor
 
   await app.register(async (api) => {
     api.addHook("preHandler", requireUser(verify));
+    api.addHook("preHandler", async (request, reply) => {
+      const bucket = request.method === "POST" && request.routeOptions.url === "/api/pieces/:id/sync" ? "sync" : "requests";
+      if (!(await limits.allow(request.userId, bucket))) return tooMany(reply);
+    });
     // Asks nothing and answers nothing: it is the app's way to learn, before it shows the writer's
     // pages, that the sign-in is still accepted. No writer's data is read.
     api.get("/api/session", async (_request, reply) => reply.code(204).send());

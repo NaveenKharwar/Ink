@@ -3,6 +3,8 @@ import type pg from "pg";
 
 /** How many requests of each kind one writer may make in a window. */
 export const LIMITS = {
+  sync: { max: 120, windowMs: 60_000 },
+  requests: { max: 300, windowMs: 60_000 },
   // The search dialog asks twice per pause in typing (words, then meaning), so this allows brisk
   // typing but not a script hammering the embedder.
   searches: { max: 120, windowMs: 60_000 },
@@ -65,4 +67,4 @@ export function memoryRateLimits(now: () => number = Date.now, limits: Limits = 
 }
 
 export const tooMany = (reply: FastifyReply) =>
-  reply.code(429).send({ error: "too_many_requests", message: "That was a lot at once. Wait a moment and try again." });
+  reply.header("Retry-After", "60").code(429).send({ error: "too_many_requests", message: "That was a lot at once. Wait a moment and try again." });
