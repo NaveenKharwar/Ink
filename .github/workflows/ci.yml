@@ -89,7 +89,7 @@ jobs:
   api-checks:
     # A fixed Ubuntu: the browser tests need one Playwright supports (it does not support 26.04 yet).
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: write
@@ -110,9 +110,9 @@ jobs:
       - name: Build the shared schemas
         run: pnpm --filter @ink/schemas build
 
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with:
-          version: 2.120.0
+          version: 3.5.0
 
       - name: Start a local Supabase
         run: |
@@ -247,6 +247,34 @@ jobs:
           echo "Meaning vectors made during the run: $count. The privacy checks only mean something if there were some." > embeddings.md
           [ "$count" -ge 4 ]
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install the contract checker
+        run: python -m pip install schemathesis==4.34.4
+
+      - name: Check the contract checker
+        run: node apps/api/ci/test-contract-checker.mjs
+
+      - name: Check deletion-link log filtering
+        run: |
+          sample='http://localhost:5173/delete-account#t=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq'
+          filtered=$(printf '%s\n' "$sample" | sed -E 's/(#t=)[A-Za-z0-9_-]{43}/\1[filtered]/g')
+          [ "$filtered" = 'http://localhost:5173/delete-account#t=[filtered]' ]
+
+      - name: Prepare contract fixtures
+        run: node apps/api/ci/contract-fixtures.mjs
+
+      - name: Check the API contract
+        id: contract
+        run: |
+          schemathesis --config-file apps/api/ci/schemathesis.toml run http://127.0.0.1:3001/docs/json \
+            --max-examples 3 --generation-deterministic \
+            --checks not_a_server_error,status_code_conformance,content_type_conformance,response_schema_conformance \
+            --report json --report-json-path contract-results.json
+          node apps/api/ci/check-contract-report.mjs contract-results.json
+
       - name: Write the summary
         if: always()
         run: |
@@ -254,11 +282,13 @@ jobs:
             node apps/api/ci/summary.mjs bruno-results.json short
             echo
             cat embeddings.md 2>/dev/null || true
+            echo "API contract: ${{ steps.contract.outcome }}."
           } > summary.md
           {
             node apps/api/ci/summary.mjs bruno-results.json
             echo
             cat embeddings.md 2>/dev/null || true
+            echo "API contract: ${{ steps.contract.outcome }}."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # One comment per pull request, edited on every run, so the latest result is always right there.
@@ -284,7 +314,7 @@ jobs:
       - name: Logs
         if: failure()
         run: |
-          docker logs api > api.out.log 2>&1 || true
+          docker logs api 2>&1 | sed -E 's/(#t=)[A-Za-z0-9_-]{43}/\1[filtered]/g' > api.out.log || true
           docker logs web > web.out.log 2>&1 || true
           echo "--- API"; tail -n 200 api.out.log || true
           echo "--- embedder"; tail -n 50 fake-embedder.log || true
@@ -301,6 +331,7 @@ jobs:
             fake-embedder.log
             apps/api/logs/api.log
             bruno-results.json
+            contract-results.json
             web.out.log
             apps/web/playwright-report
             apps/web/test-results

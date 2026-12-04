@@ -11,9 +11,13 @@ The `api-checks` job in `.github/workflows/ci.yml`:
 3. Runs the database tests (`pnpm --filter @ink/api test:db`, `apps/api/src/db-tests`): the real repository code against this database, each test with its own throwaway writers. They check at the database level that one writer never reaches another's pieces, search results, Echoes, meaning search, pictures or sign-in sessions, that a deleted piece stays deleted, and that a vector can only be saved under its piece's writer.
 4. Makes an expired token (`apps/api/ci/mint-expired-token.mjs`), starts a stand-in embedder (`apps/api/ci/fake-embedder.ts`: same words, same vector) and the real API from its Docker image.
 5. Runs this whole collection with the Bruno CLI. A request fails the job when its `assert` or `tests` block fails.
-6. Checks that meaning vectors were really made, then posts one short comment on the PR (edited on every run). The full list of checks is on the run page.
+6. Checks that meaning vectors were really made.
+7. Creates a separate throwaway writer, pieces and pictures, then runs Schemathesis against the OpenAPI document at `/docs/json`. It tests generated requests and checks for server errors and responses that disagree with the document. Separate delete targets keep the pieces and pictures used by other requests available. The fixture controls check successful piece, picture and Echoes requests, and a valid deletion link for a separate disposable account.
+8. Posts one short comment on the PR (edited on every run). The full list of checks is on the run page.
 
 If a check fails, the job keeps the API log and the Bruno report as a download (artifact `api-check-logs`, 7 days).
+
+The contract report is kept in the same artifact on failure. Schemathesis tests all documented operations with its own writer and does not replace the two-writer privacy checks. Deletion tokens are single-use, so generated account-deletion requests can return 404; a fixture control exercises a valid link separately. Generated cursors and Yjs data can be refused. The report lists coverage limits as warnings.
 
 ## What CI proves, and what it does not
 

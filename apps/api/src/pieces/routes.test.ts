@@ -7,6 +7,10 @@ import { buildApp } from "../app.js";
 import { memoryPicturesRepo } from "../pictures/repo.js";
 import { memoryRelatedRepo } from "../related/repo.js";
 import { memoryPictureStore } from "../pictures/store.js";
+import { memoryAccountRepo } from "../account/repo.js";
+import { memoryMailer } from "../account/mail.js";
+import { memoryExportRepo } from "../export/repo.js";
+import { openApiDocument } from "../docs.js";
 import type { VerifyToken } from "../auth.js";
 import { fakeEmbeddingProvider } from "../embeddings/fake.js";
 import type { EmbeddingProvider } from "../embeddings/provider.js";
@@ -313,6 +317,11 @@ test("bytes that are not a Yjs update are a 400", async () => {
   assert.equal(res.statusCode, 400);
   const notBase64 = await ctx.app.inject({ method: "POST", url: `/api/pieces/${randomUUID()}/sync`, headers: ctx.as(ASHA), payload: { update: "***", stateVector: "AA==" } });
   assert.equal(notBase64.statusCode, 400);
+  for (const payload of [{ update: "hHW=", stateVector: "X=" }, { update: "X=", stateVector: "AA==" }]) {
+    const malformed = await ctx.app.inject({ method: "POST", url: `/api/pieces/${randomUUID()}/sync`, headers: ctx.as(ASHA), payload });
+    assert.equal(malformed.statusCode, 400);
+    assert.equal(malformed.json().error, "invalid_request");
+  }
   const badId = await ctx.app.inject({ method: "POST", url: "/api/pieces/not-a-uuid/sync", headers: ctx.as(ASHA), payload: { stateVector: "AA==" } });
   assert.equal(badId.statusCode, 404);
 });
@@ -475,8 +484,46 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
   const spec = await app.inject({ method: "GET", url: "/docs/json" });
   assert.equal(spec.statusCode, 200);
   const doc = spec.json();
-  assert.deepEqual(Object.keys(doc.paths).sort(), ["/api/library", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses", "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/sync", "/api/search", "/health"]);
+  assert.deepEqual(Object.keys(doc.paths).sort(), [
+    "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/export",
+    "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
+    "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/related",
+    "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"
+  ]);
   assert.ok(doc.paths["/api/pieces/{id}/sync"].post.requestBody.content["application/json"].schema.properties.stateVector);
+});
+
+test("the OpenAPI document covers every registered API operation", async () => {
+  const repo = memoryRepo();
+  const store = memoryPictureStore();
+  const routes: string[] = [];
+  const app = await buildApp({
+    repo,
+    related: memoryRelatedRepo(repo),
+    pictures: { store, repo: memoryPicturesRepo() },
+    verify,
+    account: {
+      repo: memoryAccountRepo({}),
+      auth: { async deleteUser() {} },
+      pictures: store,
+      mailer: memoryMailer(),
+      appUrl: "https://app.example"
+    },
+    exports: memoryExportRepo([]),
+    onRoute(method, url) {
+      for (const item of Array.isArray(method) ? method : [method]) {
+        if ((url.startsWith("/api/") || url === "/health") && item !== "HEAD" && item !== "OPTIONS") {
+          routes.push(`${item} ${url.replace(/:([^/]+)/g, "{$1}")}`);
+        }
+      }
+    }
+  });
+  await app.ready();
+  const documented = Object.entries(openApiDocument.paths).flatMap(([path, operations]) =>
+    Object.keys(operations).map((method) => `${method.toUpperCase()} ${path}`)
+  );
+  assert.deepEqual(routes.sort(), documented.sort());
+  await app.close();
 });
 
 test("the library lists every piece's first two lines, newest first, only the writer's own", async () => {

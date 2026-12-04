@@ -1,12 +1,11 @@
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { listPiecesQuery, pictureListResponse, pictureUsesResponse, piece, searchQuery, syncPieceInput, syncPieceOutput, updatePieceInput } from "@ink/schemas";
+import { deletionTokenInput, listPiecesQuery, pictureListResponse, pictureUsesResponse, piece, searchQuery, syncPieceInput, syncPieceOutput, updatePieceInput } from "@ink/schemas";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
-// The docs are generated from the same Zod schemas the routes validate with,
-// so they cannot drift from what the API accepts and returns.
+// Shared Zod schemas describe the common request and response shapes.
 const toSchema = (schema: z.ZodTypeAny) =>
   zodToJsonSchema(schema, { target: "openApi3", $refStrategy: "none", definitionPath: "components" }) as Record<string, unknown>;
 
@@ -19,14 +18,25 @@ const pieceSummary = piece.omit({ content: true });
 const listBody = z.object({ items: z.array(pieceSummary), nextCursor: z.string().nullable() });
 const libraryBody = z.object({
   items: z.array(
-    piece.pick({ id: true, title: true, language: true, isFragment: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) })
+    piece.pick({ id: true, title: true, status: true, style: true, language: true, isFragment: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) })
   )
 });
 const markedLine = z.object({ text: z.string(), marks: z.array(z.tuple([z.number().int(), z.number().int()])) });
 const searchResult = piece
-  .pick({ id: true, language: true, isFragment: true, createdAt: true, updatedAt: true })
+  .pick({ id: true, language: true, style: true, isFragment: true, createdAt: true, updatedAt: true })
   .extend({ firstLine: markedLine, match: markedLine.nullable() });
 const searchBody = z.object({ items: z.array(searchResult), close: z.array(searchResult) });
+const relatedNote = piece.pick({ id: true, title: true, language: true, style: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) });
+const relatedBody = z.object({ related: z.array(relatedNote), forgotten: z.array(relatedNote), loose: z.array(relatedNote), looked: z.boolean(), keptOut: z.boolean() });
+const noticedBody = z.object({ noticed: z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("returns"), note: relatedNote }),
+  z.object({ kind: z.literal("repeats"), note: relatedNote, dates: z.array(z.string()) }),
+  z.object({ kind: z.literal("crosses"), note: relatedNote, other: z.object({ language: z.enum(["hi", "en"]), createdAt: z.string() }) })
+]).nullable() });
+const exportBody = z.object({
+  items: z.array(piece.pick({ id: true, title: true, status: true, style: true, createdAt: true, updatedAt: true, content: true }).extend({ cover: z.string().nullable() })),
+  nextCursor: z.string().nullable()
+});
 
 const json = (schema: z.ZodTypeAny, description: string) => ({
   description,
@@ -39,6 +49,10 @@ const errors = {
 };
 
 const idParam = { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } };
+const otherIdParam = { ...idParam, name: "otherId" };
+const empty = { description: "Done." };
+const missing = json(errorBody, "Not found.");
+const limited = json(errorBody, "Too many requests.");
 
 export const openApiDocument = {
   openapi: "3.0.3",
@@ -46,14 +60,51 @@ export const openApiDocument = {
     title: "Ink API",
     version: "0.1.0",
     description:
-      "Every /api route needs a Supabase access token: click Authorize and paste it. " +
-      "Pieces are always limited to the signed-in writer: someone else's piece answers 404."
+      "Writer routes need a Supabase access token: click Authorize and paste it. " +
+      "Account deletion links use their own token. Pieces are limited to the signed-in writer: someone else's piece answers 404."
   },
   components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT" } } },
   security: [{ bearer: [] }],
   paths: {
     "/health": {
       get: { summary: "Is the API running?", security: [], responses: { "200": json(z.object({ ok: z.boolean() }), "Running.") } }
+    },
+    "/api/session": {
+      get: { summary: "Check the current session", responses: { "204": empty, ...errors } }
+    },
+    "/api/export": {
+      get: {
+        summary: "Download your writing",
+        parameters: [{ name: "cursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 200 } }],
+        responses: { "200": json(exportBody, "One page."), "400": json(errorBody, "Invalid cursor."), "429": limited, ...errors }
+      }
+    },
+    "/api/account/delete-link": {
+      post: { summary: "Request an account deletion link", responses: { "204": empty, "404": missing, "429": limited, "503": json(errorBody, "Email unavailable."), ...errors } }
+    },
+    "/api/account/deletion/check": {
+      post: {
+        summary: "Check an account deletion link", security: [],
+        requestBody: { required: true, content: { "application/json": { schema: toSchema(deletionTokenInput) } } },
+        responses: { "200": json(z.object({ email: z.string(), pieces: z.number(), pictures: z.number() }), "Account details."), "400": json(errorBody, "Invalid JSON."), "404": missing, "415": json(errorBody, "Unsupported content type."), ...errors }
+      }
+    },
+    "/api/account/deletion": {
+      post: {
+        summary: "Delete an account with its link", security: [],
+        requestBody: { required: true, content: { "application/json": { schema: toSchema(deletionTokenInput) } } },
+        responses: { "204": empty, "400": json(errorBody, "Invalid JSON."), "404": missing, "415": json(errorBody, "Unsupported content type."), ...errors }
+      }
+    },
+    "/api/noticed": {
+      get: { summary: "A note about your writing", responses: { "200": json(noticedBody, "A note or none."), "429": limited, ...errors } }
+    },
+    "/api/pieces/{id}/related": {
+      get: { summary: "Find related writing", parameters: [idParam], responses: { "200": json(relatedBody, "Echoes."), "404": missing, "429": limited, ...errors } }
+    },
+    "/api/pieces/{id}/related/{otherId}/dismissed": {
+      put: { summary: "Hide a related piece", parameters: [idParam, otherIdParam], responses: { "204": empty, "404": missing, ...errors } },
+      delete: { summary: "Restore a related piece", parameters: [idParam, otherIdParam], responses: { "204": empty, "404": missing, ...errors } }
     },
     "/api/pieces": {
       get: {
@@ -65,7 +116,7 @@ export const openApiDocument = {
           required: false,
           schema
         })),
-        responses: { "200": json(listBody, "One page."), "400": json(errorBody, "Bad limit or cursor."), ...errors }
+        responses: { "200": json(listBody, "One page."), "400": json(z.union([errorBody, validationBody]), "Bad limit or cursor."), ...errors }
       }
     },
     "/api/library": {
@@ -83,8 +134,8 @@ export const openApiDocument = {
           "Up to 20, best first. Each result has its first line and, when the words are on another line, that line; " +
           "`marks` are [start, end) offsets of the found words. `close` holds up to 5 more pieces about the same thing " +
           "without those words (by meaning, never also in `items`); it is empty when meaning search is unavailable.",
-        parameters: [{ name: "q", in: "query", required: true, schema: (toSchema(searchQuery).properties as Record<string, unknown>).q }],
-        responses: { "200": json(searchBody, "Results, possibly none."), "400": json(validationBody, "No search words."), ...errors }
+        parameters: Object.entries((toSchema(searchQuery).properties ?? {}) as Record<string, unknown>).map(([name, schema]) => ({ name, in: "query", required: name === "q", schema })),
+        responses: { "200": json(searchBody, "Results, possibly none."), "400": json(validationBody, "No search words."), "429": limited, ...errors }
       }
     },
     "/api/pieces/{id}/sync": {
@@ -96,10 +147,11 @@ export const openApiDocument = {
           "Title and language are in the Yjs data too (its `meta` map), so they merge like the words. " +
           "The answer holds what the client is missing. Merging is safe to repeat, so a retry changes nothing.",
         parameters: [idParam],
-        requestBody: { required: true, content: { "application/json": { schema: toSchema(syncPieceInput) } } },
+        requestBody: { required: true, content: { "application/json": { schema: toSchema(syncPieceInput), example: { stateVector: "AA==" } } } },
         responses: {
           "200": json(syncPieceOutput, "Merged. `update` holds what the client is missing."),
-          "400": json(validationBody, "The body or the Yjs data is not valid."),
+          "400": json(z.union([validationBody, errorBody]), "The body or the Yjs data is not valid."),
+          "415": json(errorBody, "Unsupported content type."),
           "404": json(errorBody, "No such piece for you, and nothing to create it from."),
           ...errors
         }
@@ -111,14 +163,20 @@ export const openApiDocument = {
         parameters: [idParam],
         responses: { "200": json(piece, "The piece, with `content`."), "404": json(errorBody, "No such piece for you."), ...errors }
       },
+      delete: {
+        summary: "Delete a piece",
+        parameters: [idParam],
+        responses: { "204": empty, "404": missing, ...errors }
+      },
       patch: {
         summary: "Update a piece",
         description: "Send only the fields that change. The words, title and language are not written here (see sync).",
         parameters: [idParam],
-        requestBody: { required: true, content: { "application/json": { schema: toSchema(updatePieceInput) } } },
+        requestBody: { required: true, content: { "application/json": { schema: { ...toSchema(updatePieceInput), minProperties: 1 }, example: { status: "draft" } } } },
         responses: {
           "200": json(piece, "Updated."),
-          "400": json(validationBody, "The body is not valid, or empty."),
+          "400": json(z.union([validationBody, errorBody]), "The body is not valid, or empty."),
+          "415": json(errorBody, "Unsupported content type."),
           "404": json(errorBody, "No such piece for you."),
           ...errors
         }
@@ -136,7 +194,7 @@ export const openApiDocument = {
         summary: "Which of your pieces use a picture",
         description: "Pieces with it as their cover or in their text, newest first. Another writer's picture id gives an empty list.",
         parameters: [idParam],
-        responses: { "200": json(pictureUsesResponse, "The pieces, possibly none."), ...errors }
+        responses: { "200": json(pictureUsesResponse, "The pieces, possibly none."), "404": missing, ...errors }
       }
     },
     "/api/pictures/{id}": {
@@ -155,7 +213,7 @@ export const openApiDocument = {
           "sending the same id again replaces it, so a retry is safe. Pictures go to your own private folder only. " +
           "All your pictures together take at most 200 MB. `?size=small` stores the small copy (at most 1 MB) of a picture you already stored; " +
           "for any other id it answers 404. At most 30 uploads a minute.",
-        parameters: [idParam],
+        parameters: [idParam, { name: "size", in: "query", required: false, schema: { type: "string", enum: ["small"] } }],
         requestBody: { required: true, content: { "image/webp": { schema: { type: "string", format: "binary" } }, "image/jpeg": { schema: { type: "string", format: "binary" } } } },
         responses: {
           "204": { description: "Stored." },
@@ -169,7 +227,7 @@ export const openApiDocument = {
       get: {
         summary: "Get one of your pictures",
         description: "The picture's bytes. Only ever from your own folder: someone else's picture id answers 404.",
-        parameters: [idParam],
+        parameters: [idParam, { name: "size", in: "query", required: false, schema: { type: "string", enum: ["small"] } }],
         responses: {
           "200": { description: "The picture.", content: { "image/webp": { schema: { type: "string", format: "binary" } }, "image/jpeg": { schema: { type: "string", format: "binary" } } } },
           "404": json(errorBody, "No such picture for you."),
