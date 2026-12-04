@@ -1,0 +1,9 @@
+# Picture storage
+
+The private Storage bucket keeps full pictures and small copies under immutable keys in each writer's folder. The `pictures` row names the active keys. A null `full_key` names `<picture id>`; a null `small_key` names `<picture id>-small`. These defaults keep records using fixed paths readable.
+
+An upload registers its candidate in `picture_files` before sending bytes. A transaction takes a writer-scoped advisory lock, checks the account and picture, uploads the candidate, and changes the active key and metadata together. A request with an uncertain database result leaves its candidate in the queue. Reads follow the database key. Picture deletion takes the same lock, removes references and the row in one transaction, and queues the file keys. Account deletion holds the lock while it removes the writer's folder and account. Candidate records survive account deletion so cleanup can remove a storage upload that finishes after the folder is cleared.
+
+The API sweeps up to 100 unused candidate or retired keys every five minutes. A key is eligible after 24 hours. Cleanup checks the active row under the writer lock before deleting an object; a storage failure leaves the queue entry for another sweep. Active entries remain as records of their uploads. A stopped API has no sweep, so storage cleanup resumes when it runs.
+
+Migration `0015_picture_keys.sql` adds nullable active-key columns and the private, row-level-security-enabled queue. It leaves existing files in place. The migration runs before the API version that writes immutable keys. An API version that reads fixed storage paths cannot read pictures written with keyed paths; rolling back the API alone does not restore those pictures. A rollback needs a compatible API or a separate data and object migration. Database migrations do not reverse automatically.

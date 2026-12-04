@@ -1,6 +1,6 @@
 export type PictureType = "image/jpeg" | "image/webp";
 export type Picture = { bytes: Buffer; type: PictureType };
-// Each picture is kept twice: as it is ("full") and a small copy for grids ("small").
+// Each picture has a full object and may have a small copy for grids.
 export type PictureSize = "full" | "small";
 
 /**
@@ -8,10 +8,9 @@ export type PictureSize = "full" | "small";
  * writer, and a store only ever looks inside that writer's own folder.
  */
 export interface PictureStore {
-  put(userId: string, id: string, picture: Picture, size?: PictureSize): Promise<void>;
-  get(userId: string, id: string, size?: PictureSize): Promise<Picture | null>;
-  /** Deletes both sizes. */
-  delete(userId: string, id: string): Promise<void>;
+  put(userId: string, key: string, picture: Picture): Promise<void>;
+  get(userId: string, key: string): Promise<Picture | null>;
+  deleteKey(userId: string, key: string): Promise<void>;
   /** Deletes every file in the writer's folder (their account is being deleted). */
   deleteAll(userId: string): Promise<void>;
 }
@@ -23,35 +22,33 @@ const BUCKET = "pictures";
  * service key); the bucket has no policies, so browsers cannot read it directly.
  */
 export function supabasePictureStore(supabaseUrl: string, serviceKey: string): PictureStore {
-  const path = (userId: string, id: string, size: PictureSize = "full") =>
-    `${encodeURIComponent(userId)}/${encodeURIComponent(id)}${size === "small" ? "-small" : ""}`;
-  const url = (userId: string, id: string, size?: PictureSize) =>
-    new URL(`/storage/v1/object/${BUCKET}/${path(userId, id, size)}`, supabaseUrl);
+  const path = (userId: string, key: string) => `${encodeURIComponent(userId)}/${encodeURIComponent(key)}`;
+  const url = (userId: string, key: string) =>
+    new URL(`/storage/v1/object/${BUCKET}/${path(userId, key)}`, supabaseUrl);
   const auth = { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey };
 
   return {
-    async put(userId, id, picture, size) {
-      // Upsert: a retried upload of the same picture replaces it instead of failing.
-      const res = await fetch(url(userId, id, size), {
+    async put(userId, key, picture) {
+      const res = await fetch(url(userId, key), {
         method: "POST",
-        headers: { ...auth, "Content-Type": picture.type, "x-upsert": "true", "Cache-Control": "private, max-age=31536000" },
+        headers: { ...auth, "Content-Type": picture.type, "Cache-Control": "private, max-age=31536000" },
         body: new Uint8Array(picture.bytes)
       });
       if (!res.ok) throw new Error(`Storage refused the picture (${res.status})`);
     },
-    async get(userId, id, size) {
-      const res = await fetch(url(userId, id, size), { headers: auth });
+    async get(userId, key) {
+      const res = await fetch(url(userId, key), { headers: auth });
       // Storage answers a missing object with 400 or 404.
       if (res.status === 400 || res.status === 404) return null;
       if (!res.ok) throw new Error(`Storage could not read the picture (${res.status})`);
       const type = res.headers.get("content-type");
       return { bytes: Buffer.from(await res.arrayBuffer()), type: type === "image/webp" ? "image/webp" : "image/jpeg" };
     },
-    async delete(userId, id) {
+    async deleteKey(userId, key) {
       const res = await fetch(new URL(`/storage/v1/object/${BUCKET}`, supabaseUrl), {
         method: "DELETE",
         headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({ prefixes: [path(userId, id), path(userId, id, "small")] })
+        body: JSON.stringify({ prefixes: [path(userId, key)] })
       });
       if (!res.ok) throw new Error(`Storage could not delete the picture (${res.status})`);
     },
@@ -83,15 +80,14 @@ export function supabasePictureStore(supabaseUrl: string, serviceKey: string): P
 export function memoryPictureStore(): PictureStore {
   const pictures = new Map<string, Picture>();
   return {
-    async put(userId, id, picture, size = "full") {
-      pictures.set(`${userId}/${id}/${size}`, picture);
+    async put(userId, key, picture) {
+      pictures.set(`${userId}/${key}`, picture);
     },
-    async get(userId, id, size = "full") {
-      return pictures.get(`${userId}/${id}/${size}`) ?? null;
+    async get(userId, key) {
+      return pictures.get(`${userId}/${key}`) ?? null;
     },
-    async delete(userId, id) {
-      pictures.delete(`${userId}/${id}/full`);
-      pictures.delete(`${userId}/${id}/small`);
+    async deleteKey(userId, key) {
+      pictures.delete(`${userId}/${key}`);
     },
     async deleteAll(userId) {
       for (const key of [...pictures.keys()]) if (key.startsWith(`${userId}/`)) pictures.delete(key);

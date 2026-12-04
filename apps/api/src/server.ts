@@ -31,12 +31,13 @@ const meaning = env.EMBEDDER_URL ? { repo: pgMeaningRepo(pool), embedder: httpEm
 
 const development = env.NODE_ENV === "development";
 const pictureStore = supabasePictureStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+const pictureRepo = pgPicturesRepo(pool);
 const mailer = env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY) : development ? terminalMailer() : noMailer;
 
 const app = await buildApp({
   repo: pgPiecesRepo(pool),
   related: pgRelatedRepo(pool),
-  pictures: { store: pictureStore, repo: pgPicturesRepo(pool) },
+  pictures: { store: pictureStore, repo: pictureRepo },
   limits: pgRateLimits(pool),
   verify: withLiveSession(supabaseTokenVerifier(env.SUPABASE_URL), pgSessionCheck(pool)),
   embeddings,
@@ -47,6 +48,7 @@ const app = await buildApp({
     repo: pgAccountRepo(pool),
     auth: supabaseAccountAuth(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY),
     pictures: pictureStore,
+    pictureRepo,
     mailer,
     appUrl: env.APP_URL ?? (development ? "http://localhost:5173" : null)
   },
@@ -54,7 +56,13 @@ const app = await buildApp({
 });
 for (const message of warnings) app.log.warn(message);
 
+const pictureSweep = setInterval(() => {
+  void pictureRepo.cleanup(pictureStore).catch((err: unknown) => app.log.error({ err }, "Picture cleanup failed"));
+}, 5 * 60_000);
+pictureSweep.unref();
+
 app.addHook("onClose", async () => {
+  clearInterval(pictureSweep);
   await embeddings.stop();
   await pool.end();
 });
