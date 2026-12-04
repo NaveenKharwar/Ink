@@ -75,7 +75,8 @@ export function pgPicturesRepo(db: pg.Pool, smallSpaceBytes = SMALL_SPACE_BYTES)
         } else {
           const other = await client.query<{ bytes: string; unknown: string }>(
             `select coalesce(sum(case when o.metadata->>'size' ~ '^[0-9]+$' then (o.metadata->>'size')::bigint end), 0) as bytes,
-                    count(*) filter (where o.id is not null and (o.metadata->>'size' is null or o.metadata->>'size' !~ '^[0-9]+$')) as unknown
+                    count(*) filter (where (o.id is null and p.small_key is not null) or
+                      (o.id is not null and (o.metadata->>'size' is null or o.metadata->>'size' !~ '^[0-9]+$'))) as unknown
              from pictures p left join storage.objects o
                on o.bucket_id = 'pictures' and o.name = p.user_id::text || '/' || coalesce(p.small_key, p.id::text || '-small')
              where p.user_id = $1 and p.id <> $2`, [userId, id]
