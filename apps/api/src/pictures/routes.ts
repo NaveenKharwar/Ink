@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { tooMany, type RateLimits } from "../rate-limit.js";
 import type { PicturesRepo } from "./repo.js";
+export { PICTURE_SPACE_BYTES } from "./repo.js";
 import type { PictureStore, PictureType } from "./store.js";
 
 // The web app resizes pictures before sending them (longest side 2400px), so real ones are far
@@ -10,8 +11,6 @@ import type { PictureStore, PictureType } from "./store.js";
 export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 // The small copy is 480px on its longest side, so it is far smaller than this.
 export const SMALL_MAX_BYTES = 1024 * 1024;
-// All of a writer's pictures together (the small copies are not counted).
-export const PICTURE_SPACE_BYTES = 200 * 1024 * 1024;
 
 const idParams = z.object({ id: z.string().uuid() });
 // `?size=small`: the small copy grids show. Without it, the picture as it is.
@@ -39,7 +38,7 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
     done(null, body)
   );
 
-  // The picture id is made on the device (like piece ids), so a retry uploads to the same place.
+  // The picture id is stable on the device; each upload gets a separate storage object.
   app.put("/api/pictures/:id", async (request, reply) => {
     const params = idParams.safeParse(request.params);
     if (!params.success) return notFound(reply);
@@ -51,22 +50,21 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
     const query = sizeQuery.safeParse(request.query);
     if (!query.success) return notFound(reply);
     if (!(await limits.allow(request.userId, "uploads"))) return tooMany(reply);
-    const space = await repo.space(request.userId, params.data.id);
     // The small copy is stored next to the picture, so it comes after the picture: a small copy
     // with no picture would take space that is never listed and never deleted.
     if (query.data.size === "small") {
-      if (!space.exists) return notFound(reply);
       if (bytes.length > SMALL_MAX_BYTES) return tooLarge(reply);
-      await store.put(request.userId, params.data.id, { bytes, type }, "small");
+      const result = await repo.save(request.userId, params.data.id, "small", { type, bytes: bytes.length, preview: null },
+        (key) => store.put(request.userId, key, { bytes, type }));
+      if (result === "missing") return notFound(reply);
       return reply.code(204).send();
-    }
-    if (space.otherBytes + bytes.length > PICTURE_SPACE_BYTES) {
-      return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
     }
     const header = request.headers[PREVIEW_HEADER];
     const preview = typeof header === "string" && header.length <= PREVIEW_MAX && PREVIEW.test(header) ? header : null;
-    await store.put(request.userId, params.data.id, { bytes, type });
-    await repo.add(request.userId, params.data.id, { type, bytes: bytes.length, preview });
+    const result = await repo.save(request.userId, params.data.id, "full", { type, bytes: bytes.length, preview },
+      (key) => store.put(request.userId, key, { bytes, type }));
+    if (result === "missing") return notFound(reply);
+    if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
     return reply.code(204).send();
   });
 
@@ -88,12 +86,11 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
     return response;
   });
 
-  // Deleting takes the picture out of every piece that uses it and removes the file itself, all or
-  // nothing: when the file can't be removed, the picture stays listed and the writer can try again.
+  // Deletion removes the record and its uses atomically; storage cleanup follows from the durable queue.
   app.delete("/api/pictures/:id", async (request, reply) => {
     const params = idParams.safeParse(request.params);
     if (!params.success) return notFound(reply);
-    const found = await repo.remove(request.userId, params.data.id, () => store.delete(request.userId, params.data.id));
+    const found = await repo.remove(request.userId, params.data.id);
     if (!found) return notFound(reply);
     return reply.code(204).send();
   });
@@ -104,7 +101,9 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
     if (!params.success) return notFound(reply);
     const query = sizeQuery.safeParse(request.query);
     if (!query.success) return notFound(reply);
-    const picture = await store.get(request.userId, params.data.id, query.data.size === "small" ? "small" : "full");
+    const key = await repo.key(request.userId, params.data.id, query.data.size === "small" ? "small" : "full");
+    if (!key) return notFound(reply);
+    const picture = await store.get(request.userId, key);
     if (!picture) return notFound(reply);
     return reply
       .header("Content-Type", picture.type)

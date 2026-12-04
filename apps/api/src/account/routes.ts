@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { deletionTokenInput, type PendingDeletionResponse } from "@ink/schemas";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { PictureStore } from "../pictures/store.js";
+import type { PicturesRepo } from "../pictures/repo.js";
 import { tooMany, type RateLimits } from "../rate-limit.js";
 import { deletedEmail, deleteLinkEmail } from "./emails.js";
 import type { Mailer } from "./mail.js";
@@ -16,6 +17,7 @@ export type AccountDeps = {
   repo: AccountRepo;
   auth: AccountAuth;
   pictures: PictureStore;
+  pictureRepo: PicturesRepo;
   mailer: Mailer;
   /** Where the app lives, for the link in the email ("https://app.example"). Without it no link is sent. */
   appUrl: string | null;
@@ -72,9 +74,10 @@ export function registerAccountDeletionRoutes(app: FastifyInstance, deps: Accoun
     if (!pending) return linkExpired(reply);
 
     // The picture files first: if storage fails, nothing else is gone and the same link works again.
-    await deps.pictures.deleteAll(pending.userId);
-    // Then the account: every row of the writer's goes with it, and so do their sign-ins on every device.
-    await deps.auth.deleteUser(pending.userId);
+    await deps.pictureRepo.deleteAccount(pending.userId, async () => {
+      await deps.pictures.deleteAll(pending.userId);
+      await deps.auth.deleteUser(pending.userId);
+    });
     request.log.info({ deleted: pending.userId }, "Account deleted");
     try {
       await deps.mailer.send(deletedEmail(pending.email));
