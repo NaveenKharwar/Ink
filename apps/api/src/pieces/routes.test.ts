@@ -475,7 +475,12 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
   const spec = await app.inject({ method: "GET", url: "/docs/json" });
   assert.equal(spec.statusCode, 200);
   const doc = spec.json();
-  assert.deepEqual(Object.keys(doc.paths).sort(), ["/api/library", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses", "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/sync", "/api/search", "/health"]);
+  assert.deepEqual(Object.keys(doc.paths).sort(), [
+    "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/export",
+    "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
+    "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/related",
+    "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"
+  ]);
   assert.ok(doc.paths["/api/pieces/{id}/sync"].post.requestBody.content["application/json"].schema.properties.stateVector);
 });
 
