@@ -506,6 +506,7 @@ test("the OpenAPI document covers every registered API operation", async () => {
       repo: memoryAccountRepo({}),
       auth: { async deleteUser() {} },
       pictures: store,
+      pictureRepo: memoryPicturesRepo(),
       mailer: memoryMailer(),
       appUrl: "https://app.example"
     },

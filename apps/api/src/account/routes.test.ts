@@ -41,7 +41,7 @@ async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.
     pictures: { store, repo: memoryPicturesRepo() },
     verify,
     limits: memoryRateLimits(),
-    account: { repo, auth, pictures: store, mailer, appUrl },
+    account: { repo, auth, pictures: store, pictureRepo: memoryPicturesRepo(), mailer, appUrl },
     exports
   });
   const as = (userId: string) => ({ authorization: `Bearer token-${userId}` });

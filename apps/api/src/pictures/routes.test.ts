@@ -205,7 +205,7 @@ test("uploads are limited per writer per minute", async () => {
   assert.equal((await app.inject({ method: "PUT", url: `/api/pictures/${randomUUID()}`, headers: as(RAVI), payload: JPEG })).statusCode, 204);
 });
 
-test("when the file can't be deleted, nothing changes and the picture can be deleted again", async () => {
+test("deletion hides a picture even while storage cleanup is unavailable", async () => {
   const id = randomUUID();
   const piece = randomUUID();
   const uses = new Map([[`${ASHA}/${id}`, [{ id: piece, title: null, text: "Rain on the tin roof" }]]]);
@@ -213,26 +213,113 @@ test("when the file can't be deleted, nothing changes and the picture can be del
   let storageDown = true;
   const flaky = {
     ...store,
-    delete: async (userId: string, pictureId: string) => {
+    deleteKey: async (userId: string, pictureId: string) => {
       if (storageDown) throw new Error("Storage could not delete the picture (503)");
-      await store.delete(userId, pictureId);
+      await store.deleteKey(userId, pictureId);
     }
   };
-  const app = await buildApp({ repo: noPieces, related: memoryRelatedRepo(noPieces), pictures: { store: flaky, repo: memoryPicturesRepo(uses) }, verify });
+  const pictures = memoryPicturesRepo(uses);
+  const app = await buildApp({ repo: noPieces, related: memoryRelatedRepo(noPieces), pictures: { store: flaky, repo: pictures }, verify });
   const as = (userId: string) => ({ authorization: `Bearer token-${userId}`, "content-type": "image/jpeg" });
   await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers: as(ASHA), payload: JPEG });
+  const activeKey = (await pictures.key(ASHA, id, "full"))!;
 
-  const failed = await app.inject({ method: "DELETE", url: `/api/pictures/${id}`, headers: as(ASHA) });
-  assert.equal(failed.statusCode, 500);
-  // Still listed, still readable, still used: nothing was kept from the failed delete.
-  assert.deepEqual((await app.inject({ method: "GET", url: "/api/pictures", headers: as(ASHA) })).json().items.map((p: { id: string }) => p.id), [id]);
-  assert.equal((await app.inject({ method: "GET", url: `/api/pictures/${id}`, headers: as(ASHA) })).statusCode, 200);
-  assert.equal((await app.inject({ method: "GET", url: `/api/pictures/${id}/uses`, headers: as(ASHA) })).json().items.length, 1);
+  assert.equal((await app.inject({ method: "DELETE", url: `/api/pictures/${id}`, headers: as(ASHA) })).statusCode, 204);
+  assert.deepEqual((await app.inject({ method: "GET", url: "/api/pictures", headers: as(ASHA) })).json().items, []);
+  assert.equal((await app.inject({ method: "GET", url: `/api/pictures/${id}`, headers: as(ASHA) })).statusCode, 404);
+  await assert.rejects(pictures.cleanup(flaky, new Date(Date.now() + 1000)));
+  assert.ok(await store.get(ASHA, activeKey));
 
   storageDown = false;
-  assert.equal((await app.inject({ method: "DELETE", url: `/api/pictures/${id}`, headers: as(ASHA) })).statusCode, 204);
+  assert.ok(await pictures.cleanup(flaky, new Date(Date.now() + 1000)) > 0);
   assert.equal((await app.inject({ method: "GET", url: `/api/pictures/${id}`, headers: as(ASHA) })).statusCode, 404);
   assert.deepEqual((await app.inject({ method: "GET", url: "/api/pictures", headers: as(ASHA) })).json().items, []);
+});
+
+test("a failed picture replacement leaves the active file untouched", async () => {
+  const id = randomUUID();
+  const store = memoryPictureStore();
+  const pictures = memoryPicturesRepo();
+  let fail = false;
+  const repo = {
+    ...pictures,
+    save: async (...args: Parameters<typeof pictures.save>) => {
+      if (fail) throw new Error("Database unavailable");
+      return pictures.save(...args);
+    }
+  };
+  const app = await buildApp({ repo: noPieces, related: memoryRelatedRepo(noPieces), pictures: { store, repo }, verify });
+  const headers = { authorization: `Bearer token-${ASHA}`, "content-type": "image/jpeg" };
+  try {
+    assert.equal((await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers, payload: JPEG })).statusCode, 204);
+    fail = true;
+    assert.equal((await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers, payload: WEBP })).statusCode, 500);
+    assert.deepEqual((await app.inject({ method: "GET", url: `/api/pictures/${id}`, headers })).rawPayload, JPEG);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a failed replacement preserves the original even if storage fails after the upload", async () => {
+  const id = randomUUID();
+  const storage = memoryPictureStore();
+  const pictures = memoryPicturesRepo();
+  let databaseDown = false;
+  let uploads = 0;
+  const store = {
+    ...storage,
+    put: async (...args: Parameters<typeof storage.put>) => {
+      uploads += 1;
+      if (uploads > 2) throw new Error("Storage unavailable");
+      await storage.put(...args);
+    }
+  };
+  const repo = {
+    ...pictures,
+    save: async (...args: Parameters<typeof pictures.save>) => {
+      if (databaseDown) throw new Error("Database unavailable");
+      return pictures.save(...args);
+    }
+  };
+  const app = await buildApp({ repo: noPieces, related: memoryRelatedRepo(noPieces), pictures: { store, repo }, verify });
+  const headers = { authorization: `Bearer token-${ASHA}`, "content-type": "image/jpeg" };
+  try {
+    assert.equal((await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers, payload: JPEG })).statusCode, 204);
+    databaseDown = true;
+    assert.equal((await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers, payload: WEBP })).statusCode, 500);
+    assert.deepEqual((await app.inject({ method: "GET", url: `/api/pictures/${id}`, headers })).rawPayload, JPEG);
+  } finally {
+    await app.close();
+  }
+});
+
+test("an uncertain database result never leaves picture metadata and bytes inconsistent", async () => {
+  const id = randomUUID();
+  const store = memoryPictureStore();
+  const pictures = memoryPicturesRepo();
+  let loseResponse = false;
+  const repo = {
+    ...pictures,
+    save: async (...args: Parameters<typeof pictures.save>) => {
+      const result = await pictures.save(...args);
+      if (loseResponse) throw new Error("Database response lost");
+      return result;
+    }
+  };
+  const app = await buildApp({ repo: noPieces, related: memoryRelatedRepo(noPieces), pictures: { store, repo }, verify });
+  const headers = { authorization: `Bearer token-${ASHA}`, "content-type": "image/jpeg" };
+  try {
+    assert.equal((await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers, payload: JPEG })).statusCode, 204);
+    loseResponse = true;
+    await app.inject({ method: "PUT", url: `/api/pictures/${id}`, headers, payload: WEBP });
+    const list = (await app.inject({ method: "GET", url: "/api/pictures", headers })).json();
+    const got = await app.inject({ method: "GET", url: `/api/pictures/${id}`, headers });
+    assert.equal(got.statusCode, 200);
+    assert.equal(got.headers["content-type"], list.items[0].type);
+    assert.equal(got.rawPayload.length, list.items[0].bytes);
+  } finally {
+    await app.close();
+  }
 });
 
 test("another writer's delete never touches the files", async () => {
