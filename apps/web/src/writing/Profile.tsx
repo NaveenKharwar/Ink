@@ -1,5 +1,6 @@
 import type { LibraryItem, PieceLanguage } from "@ink/schemas";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { currentAppVersion, fetchDeployedVersion } from "../lib/appVersion";
 import { PEN_NAME_MAX, savePenName, saveSeasons, sendPasswordLink, type Account } from "../lib/account";
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
@@ -54,6 +55,18 @@ export function Profile({ account, items, wide, showMenuButton, onMenu, onBack, 
   const timeZone = deviceTimeZone();
   const set = resolveSeasonSet(seasons, timeZone);
   const now = seasonPlace(new Date(), timeZone, set);
+  const [version, setVersion] = useState(currentAppVersion);
+  useEffect(() => {
+    let live = true;
+    fetchDeployedVersion()
+      .then((v) => {
+        if (live && v) setVersion(v);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   return (
     <>
@@ -99,6 +112,9 @@ export function Profile({ account, items, wide, showMenuButton, onMenu, onBack, 
           <Section>
             <SignOutButton onSignOut={onSignOut} />
             <AccountFoot email={account.email} items={items} wide={wide} timeZone={timeZone} set={set} />
+          </Section>
+          <Section>
+            <div className="text-[12px] text-ink-muted">Ink {version}</div>
           </Section>
         </div>
       </FadeScroll>
