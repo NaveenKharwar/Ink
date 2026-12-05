@@ -1,4 +1,7 @@
 {
+  "0.3.2": [
+    "The update notice now adjusts its position automatically around the tool bar."
+  ],
   "0.3.1": [
     "Update notices now stay inside the paper and show what changed reliably after reloading."
   ],
