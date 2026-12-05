@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/NaveenKharwar/Ink/compare/v0.3.2...v0.3.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **web:** read running version from version.json ([#92](https://github.com/NaveenKharwar/Ink/issues/92)) ([f806b49](https://github.com/NaveenKharwar/Ink/commit/f806b496d246623ab6ba18c903f23e57713b80da))
+
 ## [0.3.2](https://github.com/NaveenKharwar/Ink/compare/v0.3.1...v0.3.2) (2026-12-05)
 
 
