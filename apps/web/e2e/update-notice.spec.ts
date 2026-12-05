@@ -4,11 +4,19 @@ test("shows a card when a newer version is deployed, reloads into it, and shows 
   let servedVersion = "0.2.0";
   let failConfig = false;
 
-  await page.route("**/config.js", async (route) => {
+  await page.route("**/version.json*", async (route) => {
     if (failConfig) {
       await route.abort("failed");
       return;
     }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ version: servedVersion })
+    });
+  });
+
+  await page.route("**/config.js", async (route) => {
     const res = await route.fetch();
     const body = (await res.text()).replace(/version:\s*["'][^"']+["']/, `version: "${servedVersion}"`);
     await route.fulfill({ status: 200, contentType: "application/javascript", body });

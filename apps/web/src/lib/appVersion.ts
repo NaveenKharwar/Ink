@@ -20,9 +20,10 @@ export function currentAppVersion(): string {
 }
 
 export async function fetchDeployedVersion(fetchFn: typeof fetch = fetch): Promise<string | null> {
-  const res = await fetchFn("/config.js", { cache: "no-store" });
+  const res = await fetchFn(`/version.json?_=${Date.now()}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Version check failed (${res.status})`);
-  return parseConfigVersion(await res.text());
+  const data = (await res.json()) as { version?: unknown };
+  return typeof data.version === "string" && data.version.trim() ? data.version.trim() : null;
 }
 
 export async function fetchReleaseNotes(version: string, fetchFn: typeof fetch = fetch): Promise<string[]> {
