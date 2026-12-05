@@ -279,7 +279,7 @@ jobs:
           tags: ink-api:ci
           load: true
           cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=api,mode=max,ignore-error=true' || '' }}
 
       - name: Build the web image
         if: steps.gate.outputs.run_full == 'true'
@@ -291,7 +291,7 @@ jobs:
           load: true
           build-args: INK_VERSION=ci
           cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=web,mode=max,ignore-error=true' || '' }}
 
       - name: Start the stand-in embedder and the API
         if: steps.gate.outputs.run_full == 'true'
