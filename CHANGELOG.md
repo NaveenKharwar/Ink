@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/NaveenKharwar/Ink/compare/v0.1.2...v0.2.0) (2026-12-05)
+
+
+### Features
+
+* add resource safeguards ([#84](https://github.com/NaveenKharwar/Ink/issues/84)) ([74e2d77](https://github.com/NaveenKharwar/Ink/commit/74e2d773bb3633155220e310a6445ebe6cf4008c))
+* **pictures:** keep replacements safe ([#82](https://github.com/NaveenKharwar/Ink/issues/82)) ([d9bbfb6](https://github.com/NaveenKharwar/Ink/commit/d9bbfb6630b0f634dc5ca196655e5a28e0f3f1cb))
+
 ## [0.1.2](https://github.com/NaveenKharwar/Ink/compare/v0.1.1...v0.1.2) (2026-12-04)
 
 
