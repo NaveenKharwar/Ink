@@ -20,18 +20,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Check the repo
         env:
-          BASE: ${{ github.base_ref }}
-        run: .github/hygiene.sh ${BASE:+origin/$BASE}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            .github/hygiene.sh "$PR_BASE_SHA"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            .github/hygiene.sh "$BEFORE_SHA"
+          else
+            .github/hygiene.sh
+          fi
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check release-note extraction
         run: |
@@ -66,6 +79,9 @@ jobs:
           advances v0.2.0 1.0.0
           ! advances v1.0.0 0.2.0
 
+      - name: Check repo hygiene tests
+        run: bash .github/test-hygiene.sh
+
       - name: Check release label handoff
         run: bash .github/test-mark-release.sh
 
@@ -75,11 +91,11 @@ jobs:
       - name: Check writer-facing release notes
         run: node scripts/release-notes.mjs --check
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.6.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: pnpm
@@ -96,17 +112,16 @@ jobs:
     # A fixed Ubuntu: the browser tests need one Playwright supports (it does not support 26.04 yet).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.6.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
           cache: pnpm
@@ -116,16 +131,18 @@ jobs:
       - name: Build the shared schemas
         run: pnpm --filter @ink/schemas build
 
-      - uses: supabase/setup-cli@v3
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: 3.5.0
 
       - name: Start a local Supabase
+        id: supabase
         run: |
           supabase init --force
           supabase start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       - name: Apply the migrations and create two writers
+        id: prepare
         run: apps/api/ci/prepare.sh
 
       # The real repository code against this database (every migration, pgvector, pgroonga):
@@ -142,10 +159,10 @@ jobs:
 
       # The API and the web app run from their Docker images (the same ones compose.yaml starts),
       # on the runner's network so they reach the local Supabase and the stand-in embedder.
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the API image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/api/Dockerfile
@@ -155,7 +172,7 @@ jobs:
           cache-to: type=gha,scope=api,mode=max
 
       - name: Build the web image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/web/Dockerfile
@@ -181,6 +198,7 @@ jobs:
           echo "The API did not start"; docker logs api; exit 1
 
       - name: Run the Bruno collection
+        id: bruno
         run: npx --yes @usebruno/cli@4.2.1 run --env Local --reporter-json "$GITHUB_WORKSPACE/bruno-results.json"
         working-directory: apps/api/bruno
 
@@ -224,7 +242,7 @@ jobs:
 
       - name: Restore Chromium
         id: chromium
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -245,15 +263,19 @@ jobs:
         run: pnpm --filter @ink/web e2e
 
       - name: The embeddings were really made
-        if: always()
+        id: embeddings
+        if: (success() || failure()) && steps.supabase.outcome == 'success' && steps.prepare.outcome == 'success' && steps.bruno.outcome == 'success'
         run: |
           eval "$(supabase status -o env | sed 's/^/export /')"
           count=$(psql "$DB_URL" -tA -c "select count(*) from public.piece_embeddings")
           echo "embeddings: $count"
           echo "Meaning vectors made during the run: $count. The privacy checks only mean something if there were some." > embeddings.md
-          [ "$count" -ge 4 ]
+          if [ "$count" -lt 4 ]; then
+            echo "::error::Embedding regression: expected at least 4 rows in public.piece_embeddings, found $count."
+            exit 1
+          fi
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -286,39 +308,21 @@ jobs:
 
       - name: Write the summary
         if: always()
+        env:
+          EMBEDDINGS_OUTCOME: ${{ steps.embeddings.outcome }}
+          CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
         run: |
-          {
-            node apps/api/ci/summary.mjs bruno-results.json short
-            echo
-            cat embeddings.md 2>/dev/null || true
-            echo "API contract: ${{ steps.contract.outcome }}."
-          } > summary.md
           {
             node apps/api/ci/summary.mjs bruno-results.json
             echo
-            cat embeddings.md 2>/dev/null || true
-            echo "API contract: ${{ steps.contract.outcome }}."
+            if [ -f embeddings.md ]; then
+              cat embeddings.md
+            elif [ "$EMBEDDINGS_OUTCOME" = "skipped" ]; then
+              echo "Embedding verification skipped because an earlier database or API prerequisite failed."
+            fi
+            echo "Embedding check: $EMBEDDINGS_OUTCOME."
+            echo "API contract: $CONTRACT_OUTCOME."
           } >> "$GITHUB_STEP_SUMMARY"
-
-      # One comment per pull request, edited on every run, so the latest result is always right there.
-      - name: Post the summary on the pull request
-        if: always() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          {
-            echo "<!-- api-checks -->"
-            cat summary.md
-            echo
-            echo "[Every check]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) · commit ${GITHUB_SHA::7}"
-          } > comment.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate -q '.[] | select(.body | startswith("<!-- api-checks -->")) | .id' | head -1)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@comment.md > /dev/null
-          fi
 
       - name: Logs
         if: failure()
@@ -332,7 +336,7 @@ jobs:
       # The whole logs and the Bruno report, to download from the run page when a check fails.
       - name: Keep the logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-check-logs
           path: |
