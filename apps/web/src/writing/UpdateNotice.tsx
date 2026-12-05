@@ -128,7 +128,7 @@ export function UpdateNotice({ userId }: Props) {
       <aside
         role="status"
         aria-live="polite"
-        className="absolute right-4 bottom-4 left-4 z-30 rounded-panel border border-line-strong bg-surface px-3.5 py-2.5 font-sans text-ink shadow-[0_8px_24px_rgba(0,0,0,0.10)] wide:right-6 wide:bottom-24 wide:left-auto wide:min-w-[240px] wide:max-w-[min(300px,calc(100%-48px))] [[data-theme='dark']_&]:border-white/15"
+        className="absolute right-4 bottom-4 left-4 z-30 rounded-panel border border-line-strong bg-surface px-3.5 py-2.5 font-sans text-ink shadow-[0_8px_24px_rgba(0,0,0,0.10)] wide:right-6 wide:bottom-[var(--ink-toolbar-clearance,24px)] wide:left-auto wide:min-w-[240px] wide:max-w-[min(300px,calc(100%-48px))] [[data-theme='dark']_&]:border-white/15"
       >
         <div className="text-[13px] leading-5 font-medium">A newer version of Ink is ready</div>
         <div className="mt-1 flex items-center justify-between gap-4">
@@ -165,7 +165,7 @@ export function UpdateNotice({ userId }: Props) {
       <aside
         role="dialog"
         aria-label="What’s new in Ink"
-        className="absolute right-4 bottom-4 left-4 z-30 rounded-panel border border-line-strong bg-surface p-5 font-sans text-ink shadow-[0_8px_24px_rgba(0,0,0,0.10)] wide:right-6 wide:bottom-24 wide:left-auto wide:w-[340px] wide:max-w-[calc(100%-48px)] [[data-theme='dark']_&]:border-white/15"
+        className="absolute right-4 bottom-4 left-4 z-30 rounded-panel border border-line-strong bg-surface p-5 font-sans text-ink shadow-[0_8px_24px_rgba(0,0,0,0.10)] wide:right-6 wide:bottom-[var(--ink-toolbar-clearance,24px)] wide:left-auto wide:w-[340px] wide:max-w-[calc(100%-48px)] [[data-theme='dark']_&]:border-white/15"
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>

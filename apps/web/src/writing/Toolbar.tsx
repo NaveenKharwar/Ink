@@ -1,7 +1,7 @@
 import type { PieceLanguage, PieceStyle } from "@ink/schemas";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dropdown } from "./Dropdown";
 import {
   BulletListIcon,
@@ -246,6 +246,28 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       </div>
     );
   }
+
+  // Keep the paper's `--ink-toolbar-clearance` synced with the floating bar's live height
+  // so anything anchored at the bottom of the paper (like UpdateNotice) clears it automatically.
+  useEffect(() => {
+    const el = bar.current;
+    const paper = el?.closest("main");
+    if (!el || !paper || !wide || tucked) {
+      paper?.style.removeProperty("--ink-toolbar-clearance");
+      return;
+    }
+    const update = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      paper.style.setProperty("--ink-toolbar-clearance", `${h + 36}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      paper.style.removeProperty("--ink-toolbar-clearance");
+    };
+  }, [wide, tucked]);
 
   // Desktop: the floating bar at the bottom of the paper.
   return (
