@@ -1,4 +1,7 @@
 {
+  "0.3.3": [
+    "Fixed an issue where reloading for an update could require a second reload before showing what changed."
+  ],
   "0.3.2": [
     "The update notice now adjusts its position automatically around the tool bar."
   ],
