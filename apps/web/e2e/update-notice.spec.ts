@@ -36,9 +36,10 @@ test("shows a card when a newer version is deployed, reloads into it, and shows 
 
   await page.getByRole("button", { name: "Reload Ink" }).click();
 
-  await expect(page.getByRole("dialog", { name: "What’s new in Ink" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "What’s new in Ink" });
+  await expect(dialog).toBeVisible();
   await expect(page.getByText("Updated from 0.2.0 to 0.3.0")).toBeVisible();
-  await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("dialog", { name: "What’s new in Ink" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(problems).toEqual([]);
 });
