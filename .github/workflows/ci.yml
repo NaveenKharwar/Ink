@@ -72,6 +72,9 @@ jobs:
       - name: Check optional private Compose
         run: bash .github/test-private-compose.sh
 
+      - name: Check writer-facing release notes
+        run: node scripts/release-notes.mjs --check
+
       - uses: pnpm/action-setup@v4
         with:
           version: 12.6.0

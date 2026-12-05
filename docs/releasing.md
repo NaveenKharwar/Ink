@@ -44,6 +44,8 @@ On a push to `main` without a pending release blocker, Release Please creates or
 - The generated section in `CHANGELOG.md`
 - The complete release notes for review
 
+Before merging a release pull request, run `pnpm release:notes` to draft writer-facing entries in `apps/web/public/release-notes.json` and polish them into plain language (CI checks that the manifest version has an entry there).
+
 The maintainer reviews the version, wording, migrations, environment variables, compatibility, manual actions and rollback limits. Required CI checks pass before the release pull request merges. Release Please owns these generated files; a code pull request does not bump `version.txt` or edit the changelog by hand.
 
 ## Publish
