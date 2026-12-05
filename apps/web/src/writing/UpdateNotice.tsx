@@ -23,20 +23,37 @@ type Props = {
  * plain-language release notes right after reloading.
  */
 export function UpdateNotice({ userId }: Props) {
-  const currentVersion = currentAppVersion();
+  const [runningVersion, setRunningVersion] = useState<string | null>(null);
   const [nextVersion, setNextVersion] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveBlocked, setSaveBlocked] = useState(false);
 
-  const [updatedFrom, setUpdatedFrom] = useState<ReloadHandoff | null>(() =>
-    peekReloadHandoff(currentVersion, sessionStorage, import.meta.env.DEV)
-  );
+  const [updatedFrom, setUpdatedFrom] = useState<ReloadHandoff | null>(null);
   const [releaseNotes, setReleaseNotes] = useState<string[]>([]);
 
+  // Resolve the running version from uncached `/version.json` on mount so CDN
+  // caching on `/config.js` cannot leave the page reporting a stale version after reload.
   useEffect(() => {
-    if (!updatedFrom) return;
     let live = true;
-    void fetchReleaseNotes(updatedFrom.to).then((notes) => {
+    fetchDeployedVersion()
+      .then((v) => {
+        if (live) setRunningVersion(v ?? currentAppVersion());
+      })
+      .catch(() => {
+        if (live) setRunningVersion(currentAppVersion());
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!runningVersion) return;
+    const handoff = peekReloadHandoff(runningVersion, sessionStorage, import.meta.env.DEV);
+    if (!handoff) return;
+    setUpdatedFrom(handoff);
+    let live = true;
+    void fetchReleaseNotes(handoff.to).then((notes) => {
       if (!live) return;
       setReleaseNotes(notes);
       clearReloadHandoff();
@@ -44,19 +61,20 @@ export function UpdateNotice({ userId }: Props) {
     return () => {
       live = false;
     };
-  }, [updatedFrom]);
+  }, [runningVersion]);
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
+    if (!runningVersion || !import.meta.env.DEV) return;
     const simulated = new URLSearchParams(window.location.search).get("simulateUpdate");
-    if (simulated && simulated !== currentVersion) {
+    if (simulated && simulated !== runningVersion) {
       setNextVersion(simulated);
     }
-  }, [currentVersion]);
+  }, [runningVersion]);
 
   useEffect(() => {
+    if (!runningVersion) return;
     const monitor = createVersionMonitor({
-      currentVersion,
+      currentVersion: runningVersion,
       fetchVersion: () => fetchDeployedVersion(),
       isOnline: () => navigator.onLine,
       onUpdateReady: (version) => setNextVersion(version)
@@ -82,7 +100,7 @@ export function UpdateNotice({ userId }: Props) {
       }
     };
 
-    void run();
+    timer = setTimeout(() => void run(), monitor.nextDelayMs());
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("online", onWake);
 
@@ -92,10 +110,10 @@ export function UpdateNotice({ userId }: Props) {
       document.removeEventListener("visibilitychange", onWake);
       window.removeEventListener("online", onWake);
     };
-  }, [currentVersion]);
+  }, [runningVersion]);
 
   const onReload = async () => {
-    if (!nextVersion || saving) return;
+    if (!runningVersion || !nextVersion || saving) return;
     setSaveBlocked(false);
     const pending = await buffer.unsynced(userId);
     if (pending.length > 0) setSaving(true);
@@ -103,7 +121,7 @@ export function UpdateNotice({ userId }: Props) {
       userId,
       buffer,
       syncAll: (id) => sync.syncAll(id),
-      fromVersion: currentVersion,
+      fromVersion: runningVersion,
       toVersion: nextVersion,
       reload: () => {
         if (import.meta.env.DEV) {
@@ -123,7 +141,7 @@ export function UpdateNotice({ userId }: Props) {
     }
   };
 
-  if (nextVersion) {
+  if (nextVersion && runningVersion) {
     return (
       <aside
         role="status"
@@ -133,7 +151,7 @@ export function UpdateNotice({ userId }: Props) {
         <div className="text-[13px] leading-5 font-medium">A newer version of Ink is ready</div>
         <div className="mt-1 flex items-center justify-between gap-4">
           <span className="text-[12px] text-ink-muted">
-            {currentVersion} → {nextVersion}
+            {runningVersion} → {nextVersion}
           </span>
           <button
             type="button"
