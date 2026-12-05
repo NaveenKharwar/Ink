@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/NaveenKharwar/Ink/compare/v0.3.0...v0.3.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **web:** bypass config cache and anchor notice in paper ([#88](https://github.com/NaveenKharwar/Ink/issues/88)) ([524b56c](https://github.com/NaveenKharwar/Ink/commit/524b56cb5cf87c1647dc212f458a531816df471e))
+
 ## [0.3.0](https://github.com/NaveenKharwar/Ink/compare/v0.2.0...v0.3.0) (2026-12-05)
 
 

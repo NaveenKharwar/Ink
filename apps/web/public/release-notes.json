@@ -1,4 +1,7 @@
 {
+  "0.3.1": [
+    "Update notices now stay inside the paper and show what changed reliably after reloading."
+  ],
   "0.3.0": [
     "Ink lets you know when a newer version is ready, and waits until your writing is saved before reloading.",
     "You can see what changed in the new version right after reloading.",
