@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   consumeReloadHandoff,
   createVersionMonitor,
+  fetchReleaseNotes,
   flushAndReload,
   parseConfigVersion,
   saveReloadHandoff
@@ -124,4 +126,38 @@ test("flushAndReload waits until locally buffered writing is saved before reload
   // Same-version reload does not show "What's new".
   saveReloadHandoff({ from: "0.3.0", to: "0.3.0" }, storage);
   assert.equal(consumeReloadHandoff("0.3.0", storage), null);
+});
+
+test("fetchReleaseNotes consumes the repo release-notes.json for the current version.txt and handles errors", async () => {
+  const version = readFileSync(new URL("../../../../version.txt", import.meta.url), "utf8").trim();
+  const rawNotes = readFileSync(new URL("../../public/release-notes.json", import.meta.url), "utf8");
+  const expected = JSON.parse(rawNotes)[version] as string[];
+
+  const okFetch = (async () => ({
+    ok: true,
+    json: async () => JSON.parse(rawNotes)
+  })) as unknown as typeof fetch;
+
+  const loaded = await fetchReleaseNotes(version, okFetch);
+  assert.ok(loaded.length > 0, `Expected release notes for ${version}`);
+  assert.deepEqual(loaded, expected);
+
+  // Unknown version, HTTP error, and invalid JSON return an empty list safely.
+  assert.deepEqual(await fetchReleaseNotes("9.9.9", okFetch), []);
+  assert.deepEqual(
+    await fetchReleaseNotes(version, (async () => ({ ok: false })) as unknown as typeof fetch),
+    []
+  );
+  assert.deepEqual(
+    await fetchReleaseNotes(
+      version,
+      (async () => ({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError("invalid json");
+        }
+      })) as unknown as typeof fetch
+    ),
+    []
+  );
 });

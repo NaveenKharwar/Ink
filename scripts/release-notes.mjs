@@ -3,8 +3,10 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const MANIFEST_PATH = resolve(ROOT, ".release-please-manifest.json");
+const VERSION_PATH = resolve(ROOT, "version.txt");
 const CHANGELOG_PATH = resolve(ROOT, "CHANGELOG.md");
 const NOTES_PATH = resolve(ROOT, "apps/web/public/release-notes.json");
+const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -67,15 +69,24 @@ function validateNotes(notes, manifestVersion) {
 const mode = process.argv[2] ?? "--check";
 const manifest = readJson(MANIFEST_PATH);
 const manifestVersion = manifest["."];
-if (typeof manifestVersion !== "string" || !manifestVersion) {
-  throw new Error("Missing '.' version in .release-please-manifest.json.");
+if (typeof manifestVersion !== "string" || !SEMVER_RE.test(manifestVersion)) {
+  throw new Error("Missing or invalid MAJOR.MINOR.PATCH '.' version in .release-please-manifest.json.");
 }
 
 const notes = readJson(NOTES_PATH);
 
 if (mode === "--check") {
+  const versionTxt = readFileSync(VERSION_PATH, "utf8").trim();
+  if (!SEMVER_RE.test(versionTxt)) {
+    throw new Error(`version.txt must contain MAJOR.MINOR.PATCH (found "${versionTxt}").`);
+  }
+  if (versionTxt !== manifestVersion) {
+    throw new Error(
+      `Version mismatch: version.txt (${versionTxt}) does not match .release-please-manifest.json (${manifestVersion}).`
+    );
+  }
   validateNotes(notes, manifestVersion);
-  console.log(`release-notes.json OK (current manifest version ${manifestVersion} present).`);
+  console.log(`release-notes.json OK (current manifest and version.txt ${manifestVersion} present).`);
 } else if (mode === "--draft") {
   if (Array.isArray(notes[manifestVersion]) && notes[manifestVersion].length > 0) {
     console.log(`release-notes.json already has notes for ${manifestVersion}.`);
