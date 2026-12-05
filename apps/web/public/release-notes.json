@@ -1,4 +1,7 @@
 {
+  "0.4.0": [
+    "You can now see which version of Ink you are running at the bottom of Profile."
+  ],
   "0.3.3": [
     "Fixed an issue where reloading for an update could require a second reload before showing what changed."
   ],

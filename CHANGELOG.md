@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/NaveenKharwar/Ink/compare/v0.3.3...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* **web:** show current version in profile ([#94](https://github.com/NaveenKharwar/Ink/issues/94)) ([8b618ce](https://github.com/NaveenKharwar/Ink/commit/8b618ceaee785a677b280c859762caab60b9ff29))
+
 ## [0.3.3](https://github.com/NaveenKharwar/Ink/compare/v0.3.2...v0.3.3) (2026-12-05)
 
 
