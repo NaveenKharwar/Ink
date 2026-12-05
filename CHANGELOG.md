@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/NaveenKharwar/Ink/compare/v0.3.1...v0.3.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **web:** measure toolbar height for update notice ([#90](https://github.com/NaveenKharwar/Ink/issues/90)) ([5a7767d](https://github.com/NaveenKharwar/Ink/commit/5a7767d85daae3ace10235801e6a0c40b742bf8f))
+
 ## [0.3.1](https://github.com/NaveenKharwar/Ink/compare/v0.3.0...v0.3.1) (2026-12-05)
 
 
