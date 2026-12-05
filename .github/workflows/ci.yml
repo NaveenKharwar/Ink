@@ -396,10 +396,15 @@ jobs:
         if: steps.gate.outputs.run_full == 'true'
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: apps/api/ci/requirements-contract.txt
 
       - name: Install the contract checker
         if: steps.gate.outputs.run_full == 'true'
-        run: python -m pip install schemathesis==4.34.4
+        run: |
+          python -m venv "$RUNNER_TEMP/ink-contract-venv"
+          "$RUNNER_TEMP/ink-contract-venv/bin/python" -m pip install --ignore-installed --require-hashes -r apps/api/ci/requirements-contract.txt
+          echo "$RUNNER_TEMP/ink-contract-venv/bin" >> "$GITHUB_PATH"
 
       - name: Check the contract checker
         if: steps.gate.outputs.run_full == 'true'
