@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/NaveenKharwar/Ink/compare/v0.2.0...v0.3.0) (2026-12-05)
+
+
+### Features
+
+* **deploy:** add private network compose ([#85](https://github.com/NaveenKharwar/Ink/issues/85)) ([75f7ef0](https://github.com/NaveenKharwar/Ink/commit/75f7ef01aa410e89514e5f5a1c4002d2c2b771a6))
+* **web:** add update notice and release notes ([#87](https://github.com/NaveenKharwar/Ink/issues/87)) ([f25733d](https://github.com/NaveenKharwar/Ink/commit/f25733dcbabedf96268712a0ba0f419e8a804e43))
+
 ## [0.2.0](https://github.com/NaveenKharwar/Ink/compare/v0.1.2...v0.2.0) (2026-12-05)
 
 
