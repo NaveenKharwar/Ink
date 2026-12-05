@@ -104,6 +104,29 @@ gh pr view <release-pr> --json labels --jq '[.labels[].name]'
 
 If the Release Please job logs `There are untagged, merged release PRs outstanding - aborting`, inspect the pending merged pull requests and the release artifacts. A workflow marked successful does not prove a release pull request exists. After correcting a verified release label, a subsequent Release workflow run evaluates the commits after that release and creates or updates the next release pull request. Do not move a published tag or manually bump `version.txt` to clear a pending label.
 
+## Recover a failed release
+
+When a `Release` workflow run on `main` fails partway through, inspect the run, the candidate manifests, and the release tags before rerunning jobs:
+
+```bash
+gh run list --workflow release.yml --limit 5
+gh run view <run-id>
+for name in web api embedder; do
+  docker buildx imagetools inspect "ghcr.io/naveenkharwar/ink-$name:candidate-<sha>"
+done
+for name in web api embedder; do
+  docker buildx imagetools inspect "ghcr.io/naveenkharwar/ink-$name:<version>"
+done
+```
+
+GitHub's **Re-run failed jobs** action on the failed `Release` run is safe for the latest release commit in each stage:
+
+- **`candidate-images` failure:** Nothing is promoted and no tag or GitHub Release exists. Rerunning failed jobs rebuilds the missing candidate image(s), then runs `promote` and `publish-release`.
+- **`promote` failure:** Candidate images already exist in GHCR. If one or two images received release tags before a transient registry failure, rerunning failed jobs re-verifies all three `candidate-<sha>` manifests and idempotently writes `<exact>`, `<major>.<minor>`, and `latest` for all three images.
+- **`publish-release` failure:** All three release image tags already exist. Rerunning failed jobs verifies that an existing `v<version>` tag points to the release commit SHA, creates or updates the GitHub Release, and idempotently updates the merged release pull request label to `autorelease: tagged`.
+
+Do not rerun a failed `Release` workflow for an older version after a higher version is published; the rolling-tag guard rejects out-of-order promotion. Never move a published `v<version>` tag or manually edit `version.txt` to retry a release.
+
 ## Deploy
 
 Read the release notes for migrations, required configuration and rollback limits. Production pins all three images to one exact `INK_VERSION`, such as `0.1.0`.
