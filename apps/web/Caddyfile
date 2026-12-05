@@ -8,6 +8,19 @@ handle /api/* {
 	reverse_proxy {$API_UPSTREAM}
 }
 
+# Runtime config and version must never be cached by the browser or CDN.
+handle /config.js {
+	root * /srv
+	header Cache-Control "no-store, no-cache, must-revalidate"
+	file_server
+}
+
+handle /version.json {
+	root * /srv
+	header Cache-Control "no-store, no-cache, must-revalidate"
+	file_server
+}
+
 # Built files have their content's hash in the name, so they never change; a missing one is a 404.
 handle /assets/* {
 	root * /srv

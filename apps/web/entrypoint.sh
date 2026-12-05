@@ -49,4 +49,8 @@ window.__INK_CONFIG__ = Object.freeze({
 });
 EOF
 
+cat > /srv/version.json <<EOF
+{"version":"$ink_version"}
+EOF
+
 exec "$@"

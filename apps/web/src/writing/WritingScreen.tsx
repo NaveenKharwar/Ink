@@ -474,6 +474,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             style={{ width: reading ? reading.page : "var(--paper-width)", ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null) }}
           >
             {page}
+            <UpdateNotice userId={userId} />
           </main>
           {reading && (
             <div className="h-full shrink-0" style={{ marginLeft: READER_GAP, width: reading.reader }}>
@@ -523,7 +524,6 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
 
         {thread}
         {search}
-        <UpdateNotice userId={userId} />
       </div>
     );
   }
@@ -570,6 +570,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         <main className="relative flex h-full w-screen shrink-0 flex-col overflow-clip bg-surface">
           <div inert={pos !== "page"} className="flex h-full flex-col">
             {page}
+            <UpdateNotice userId={userId} />
           </div>
           {pos !== "page" && (
             <button
@@ -611,7 +612,6 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       </div>
       {thread}
       {search}
-      <UpdateNotice userId={userId} />
     </div>
   );
 }
