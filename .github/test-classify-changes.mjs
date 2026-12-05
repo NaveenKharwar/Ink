@@ -293,13 +293,13 @@ describe("safe changes fast path", () => {
     assert.equal(res.classification, "release-metadata-only");
   });
 
-  test("combined docs and release-metadata push to main skips api-checks and writes GITHUB_OUTPUT", () => {
+  test("combined docs and non-version release-metadata push to main skips api-checks and writes GITHUB_OUTPUT", () => {
     const dir = initRepo();
     const before = git(dir, "rev-parse", "HEAD");
 
     writeRepoFile(dir, "docs/guide.md", "Updated guide\n");
-    writeRepoFile(dir, "version.txt", "0.4.1\n");
-    git(dir, "commit", "-q", "-am", "docs: update guide and version");
+    writeRepoFile(dir, "CHANGELOG.md", "# Changelog\n\n* Clarify wording.\n");
+    git(dir, "commit", "-q", "-am", "docs: update guide and changelog");
     const head = git(dir, "rev-parse", "HEAD");
 
     const outFile = join(makeTempDir("ink-out-"), "github_output");
@@ -309,6 +309,7 @@ describe("safe changes fast path", () => {
       env: {
         ...process.env,
         EVENT_NAME: "push",
+        REF: "refs/heads/main",
         BEFORE_SHA: before,
         HEAD_SHA: head,
         GITHUB_OUTPUT: outFile,
@@ -319,7 +320,44 @@ describe("safe changes fast path", () => {
     assert.equal(parsed.run_api_checks, "false");
     assert.equal(parsed.classification, "docs-and-release-metadata-only");
     assert.match(parsed.changed_files, /docs\/guide\.md/);
-    assert.match(parsed.changed_files, /version\.txt/);
+    assert.match(parsed.changed_files, /CHANGELOG\.md/);
+  });
+
+  test("push to main modifying version.txt forces full api-checks validation", () => {
+    const dir = initRepo();
+    const before = git(dir, "rev-parse", "HEAD");
+
+    writeRepoFile(dir, "version.txt", "0.4.1\n");
+    writeRepoFile(dir, ".release-please-manifest.json", '{".": "0.4.1"}\n');
+    writeRepoFile(dir, "CHANGELOG.md", "# Changelog\n\n## [0.4.1]\n");
+    writeRepoFile(dir, "apps/web/public/release-notes.json", '{"0.4.1": ["Polish."], "0.4.0": ["Initial."]}\n');
+    git(dir, "commit", "-q", "-am", "chore(main): release 0.4.1");
+    const head = git(dir, "rev-parse", "HEAD");
+
+    const res = classifyChanges(
+      { EVENT_NAME: "push", REF: "refs/heads/main", BEFORE_SHA: before, HEAD_SHA: head },
+      dir
+    );
+    assert.equal(res.runApiChecks, true);
+    assert.equal(res.classification, "full");
+    assert.match(res.reason, /version\.txt/i);
+  });
+
+  test("push to main modifying docs and version.txt forces full api-checks validation", () => {
+    const dir = initRepo();
+    const before = git(dir, "rev-parse", "HEAD");
+
+    writeRepoFile(dir, "docs/guide.md", "Updated guide\n");
+    writeRepoFile(dir, "version.txt", "0.4.1\n");
+    git(dir, "commit", "-q", "-am", "chore(main): release 0.4.1 with docs");
+    const head = git(dir, "rev-parse", "HEAD");
+
+    const res = classifyChanges(
+      { EVENT_NAME: "push", REF: "refs/heads/main", BEFORE_SHA: before, HEAD_SHA: head },
+      dir
+    );
+    assert.equal(res.runApiChecks, true);
+    assert.equal(res.classification, "full");
   });
 });
 

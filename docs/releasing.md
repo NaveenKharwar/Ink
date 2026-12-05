@@ -52,19 +52,18 @@ The maintainer reviews the version, wording, migrations, environment variables, 
 
 Merging the release pull request changes `version.txt` on `main`. The same Release workflow then:
 
-1. Reads the version and its generated changelog section.
-2. Builds `linux/amd64` and `linux/arm64` candidate images for:
+1. Reads the version and checks that its changelog section exists.
+2. Builds `linux/amd64` and `linux/arm64` candidate images in parallel with full `CI` on `main` for:
    - `ghcr.io/naveenkharwar/ink-web`
    - `ghcr.io/naveenkharwar/ink-api`
    - `ghcr.io/naveenkharwar/ink-embedder`
-3. Verifies that all three candidates exist.
-4. Promotes every candidate to three tags:
+3. Waits for and verifies that full `CI` (`hygiene`, `preflight`, `build`, and all mandatory integration phases of `api-checks`) succeeds on the exact release commit.
+4. Re-verifies `CI`, checks stable semver ordering, existing tag ownership, merged Release Please pull request origin, candidate manifests, and exact-version digest immutability, then promotes every candidate to three tags:
    - `0.1.0` is the exact release.
    - `0.1` follows the highest patch release in that minor series.
    - `latest` follows the most recently published release.
-5. Creates the annotated `v0.1.0` tag on the reviewed commit.
-6. Creates the GitHub Release from the generated changelog section.
-7. Verifies the tag and published GitHub Release, then changes the merged release pull request's label from `autorelease: pending` to `autorelease: tagged`.
+5. Re-verifies `CI`, extracts the release notes from the release commit, creates the annotated `v0.1.0` tag on the reviewed commit, and creates the GitHub Release.
+6. Verifies the tag and published GitHub Release, then changes the merged release pull request's label from `autorelease: pending` to `autorelease: tagged`.
 
 A normal push to `main` updates the release pull request and publishes nothing. Candidate tags are not deployment versions. A failed candidate build promotes nothing and creates no tag or GitHub Release. A rerun for an earlier version cannot move rolling tags behind a published release.
 
@@ -121,11 +120,12 @@ done
 
 GitHub's **Re-run failed jobs** action on the failed `Release` run is safe for the latest release commit in each stage:
 
-- **`candidate-images` failure:** Nothing is promoted and no tag or GitHub Release exists. Rerunning failed jobs rebuilds the missing candidate image(s), then runs `promote` and `publish-release`.
-- **`promote` failure:** Candidate images already exist in GHCR. If one or two images received release tags before a transient registry failure, rerunning failed jobs re-verifies all three `candidate-<sha>` manifests and idempotently writes `<exact>`, `<major>.<minor>`, and `latest` for all three images.
-- **`publish-release` failure:** All three release image tags already exist. Rerunning failed jobs verifies that an existing `v<version>` tag points to the release commit SHA, creates or updates the GitHub Release, and idempotently updates the merged release pull request label to `autorelease: tagged`.
+- **`candidate-images` failure:** Nothing is promoted and no tag or GitHub Release exists. Rerunning failed jobs rebuilds the missing candidate image(s), verifies `CI`, and runs `promote` and `publish-release`.
+- **`verify-ci` failure:** Nothing is promoted and no tag or GitHub Release exists. Resolve or rerun `CI` on the release commit first, then rerun failed jobs on the `Release` run; existing candidate images are reused without rebuilding.
+- **`promote` failure:** Candidate images already exist in GHCR. Rerunning failed jobs re-verifies `CI`, release origin, tag ownership, version ordering, candidate manifests, and exact-version digest immutability before idempotently writing `<exact>`, `<major>.<minor>`, and `latest` for all three images.
+- **`publish-release` failure:** All three release image tags already exist. Rerunning failed jobs re-verifies `CI`, extracts release notes directly from the release commit, verifies that an existing `v<version>` tag points to the release commit SHA, creates or updates the GitHub Release, and idempotently updates the merged release pull request label to `autorelease: tagged`.
 
-Do not rerun a failed `Release` workflow for an older version after a higher version is published; the rolling-tag guard rejects out-of-order promotion. Never move a published `v<version>` tag or manually edit `version.txt` to retry a release.
+Do not rerun a failed `Release` workflow for an older version after a higher version is published; the rolling-tag guard rejects out-of-order promotion. Do not use **Re-run all jobs** on an already-published release; rebuilding candidates with a different digest is rejected by the exact-version immutability check. Never move a published `v<version>` tag or manually edit `version.txt` to retry a release.
 
 ## Deploy
 

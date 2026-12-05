@@ -1,0 +1,513 @@
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { fetchAllPages } from "./verify-release-ci.mjs";
+
+const SEMVER_RE = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+const STABLE_TAG_RE = /^v([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+const SHA_RE = /^[0-9a-f]{40}$/i;
+const DIGEST_RE = /^sha256:[0-9a-f]{64}$/i;
+const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const NOT_FOUND_RE = /\b(not found|manifest unknown|name unknown)\b/i;
+
+export const DEFAULT_IMAGES = ["web", "api", "embedder"];
+
+/** Parses a strict MAJOR.MINOR.PATCH version string into numeric components. */
+export function parseStableVersion(version) {
+  const match = SEMVER_RE.exec(String(version ?? "").trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    raw: `${Number(match[1])}.${Number(match[2])}.${Number(match[3])}`,
+  };
+}
+
+/** Compares two parsed semver objects: returns -1, 0, or 1. */
+export function compareVersions(a, b) {
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  return 0;
+}
+
+/** Strictly filters stable vMAJOR.MINOR.PATCH tags and returns the highest published version. */
+export function findLatestStableTag(tags) {
+  let latest = null;
+  for (const rawTag of tags) {
+    const tag = String(rawTag ?? "").trim();
+    const match = STABLE_TAG_RE.exec(tag);
+    if (!match) continue;
+    const parsed = {
+      major: Number(match[1]),
+      minor: Number(match[2]),
+      patch: Number(match[3]),
+      tag,
+    };
+    if (!latest || compareVersions(parsed, latest) > 0) {
+      latest = parsed;
+    }
+  }
+  return latest;
+}
+
+/** Verifies exact version does not move rolling tags backwards behind a higher stable tag. */
+export function verifyVersionOrdering(exactVersion, tags, sourceLabel = "published release") {
+  const exact = parseStableVersion(exactVersion);
+  if (!exact) {
+    throw new Error(`Invalid release version '${exactVersion}'. Expected MAJOR.MINOR.PATCH.`);
+  }
+  const latest = findLatestStableTag(tags);
+  if (latest && compareVersions(exact, latest) < 0) {
+    throw new Error(`v${exact.raw} is older than the ${sourceLabel} ${latest.tag}.`);
+  }
+  return { exact, latest };
+}
+
+/** Default command runner returning { ok, stdout, stderr }. */
+export function defaultExec(cmd, args, cwd) {
+  try {
+    const stdout = execFileSync(cmd, args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { ok: true, stdout, stderr: "" };
+  } catch (err) {
+    return {
+      ok: false,
+      stdout: String(err.stdout ?? ""),
+      stderr: String(err.stderr ?? err.message ?? ""),
+    };
+  }
+}
+
+/** Verifies that if refs/tags/v<version> already exists, it points to the exact release SHA. */
+export function verifyTagOwnership({ version, sha, cwd = process.cwd(), execImpl = defaultExec }) {
+  const tag = `v${version}`;
+  const exists = execImpl("git", ["show-ref", "--verify", "--quiet", `refs/tags/${tag}`], cwd);
+  if (!exists.ok) {
+    return { exists: false, tag };
+  }
+
+  const resolved = execImpl("git", ["rev-list", "-n", "1", tag], cwd);
+  if (!resolved.ok) {
+    throw new Error(`Unable to resolve existing tag ${tag}: ${resolved.stderr.trim()}`);
+  }
+  const tagSha = resolved.stdout.trim().toLowerCase();
+  if (tagSha !== sha.toLowerCase()) {
+    throw new Error(`Existing tag ${tag} points to ${tagSha}, expected ${sha}. Refusing to modify release state.`);
+  }
+  return { exists: true, tag, sha: tagSha };
+}
+
+/** Fetches published stable GitHub Release tags and verifies exact version is not older than any of them. */
+export async function verifyGithubReleaseOrdering({
+  repo,
+  token,
+  version,
+  apiUrl = "https://api.github.com",
+  fetchImpl = fetch,
+}) {
+  if (!REPO_RE.test(repo ?? "")) {
+    throw new Error(`Invalid GH_REPO '${repo ?? ""}'.`);
+  }
+  if (!token) {
+    throw new Error("Missing GH_TOKEN for GitHub Release ordering verification.");
+  }
+
+  const baseUrl = apiUrl.replace(/\/+$/, "");
+  const releasesUrl = `${baseUrl}/repos/${repo}/releases?per_page=100`;
+  const releases = await fetchAllPages(releasesUrl, null, token, fetchImpl);
+  const stableReleaseTags = releases
+    .filter((rel) => rel && typeof rel === "object" && !rel.draft && !rel.prerelease && typeof rel.tag_name === "string")
+    .map((rel) => rel.tag_name);
+
+  return verifyVersionOrdering(version, stableReleaseTags, "published GitHub Release");
+}
+
+/** Validates that the release commit originates from exactly one merged Release Please PR targeting main. */
+export async function verifyReleasePrOrigin({
+  repo,
+  token,
+  sha,
+  branch = "main",
+  apiUrl = "https://api.github.com",
+  fetchImpl = fetch,
+}) {
+  if (!REPO_RE.test(repo ?? "")) {
+    throw new Error(`Invalid GH_REPO '${repo ?? ""}'.`);
+  }
+  if (!token) {
+    throw new Error("Missing GH_TOKEN for release PR origin verification.");
+  }
+  if (!SHA_RE.test(sha ?? "")) {
+    throw new Error(`Invalid release commit SHA '${sha ?? ""}'.`);
+  }
+
+  const baseUrl = apiUrl.replace(/\/+$/, "");
+  const pullsUrl = `${baseUrl}/repos/${repo}/commits/${encodeURIComponent(sha)}/pulls?per_page=100`;
+  const pulls = await fetchAllPages(pullsUrl, null, token, fetchImpl);
+
+  const targetSha = sha.toLowerCase();
+  const matching = pulls.filter((pr) => {
+    if (!pr || typeof pr !== "object") return false;
+    if (!pr.merged_at) return false;
+    if (pr.base?.ref !== branch) return false;
+    if (typeof pr.head?.ref !== "string" || !pr.head.ref.startsWith("release-please--")) {
+      return false;
+    }
+    if (pr.merge_commit_sha && pr.merge_commit_sha.toLowerCase() !== targetSha) {
+      return false;
+    }
+    return true;
+  });
+
+  if (matching.length !== 1) {
+    throw new Error(
+      `Expected exactly one merged Release Please pull request targeting '${branch}' for ${sha}, found ${matching.length}.`
+    );
+  }
+
+  const pr = matching[0];
+  const labelNames = Array.isArray(pr.labels) ? pr.labels.map((l) => l?.name).filter(Boolean) : [];
+  const hasPending = labelNames.includes("autorelease: pending");
+  const hasTagged = labelNames.includes("autorelease: tagged");
+  if (!hasPending && !hasTagged) {
+    throw new Error(
+      `Release pull request #${pr.number} has neither 'autorelease: pending' nor 'autorelease: tagged' label.`
+    );
+  }
+
+  return { prNumber: pr.number, labels: labelNames };
+}
+
+/** Inspects a GHCR image reference and returns its manifest digest, or null when explicitly absent. */
+export function inspectImageDigest(ref, { allowNotFound = false, cwd = process.cwd(), execImpl = defaultExec } = {}) {
+  const res = execImpl(
+    "docker",
+    ["buildx", "imagetools", "inspect", "--format", "{{.Manifest.Digest}}", ref],
+    cwd
+  );
+
+  if (!res.ok) {
+    const detail = `${res.stderr}\n${res.stdout}`.trim();
+    if (allowNotFound && NOT_FOUND_RE.test(detail)) {
+      return null;
+    }
+    throw new Error(`Failed to inspect image ${ref}: ${detail || "unknown error"}`);
+  }
+
+  const digest = res.stdout.trim();
+  if (!DIGEST_RE.test(digest)) {
+    throw new Error(`Unexpected manifest digest '${digest}' for ${ref}.`);
+  }
+  return digest.toLowerCase();
+}
+
+/** Extracts stable OCI image versions from `docker buildx imagetools inspect --format '{{json .Image}}'` output. */
+export function extractImageVersionsFromJson(rawJson, ref) {
+  let parsed;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch (err) {
+    throw new Error(`Failed to parse image metadata JSON for ${ref}: ${err.message}`);
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error(`Unexpected image metadata structure for ${ref}.`);
+  }
+
+  // Handle single-platform ({ config: { Labels } }) and multi-platform ({ "linux/amd64": { config: { Labels } }, ... }).
+  const configs = parsed.config ? [parsed] : Object.values(parsed);
+  const versions = [];
+  for (const entry of configs) {
+    const label = entry?.config?.Labels?.["org.opencontainers.image.version"];
+    if (typeof label !== "string" || label.trim() === "") {
+      throw new Error(`Rolling image ${ref} is missing org.opencontainers.image.version label.`);
+    }
+    const semver = parseStableVersion(label);
+    if (!semver) {
+      throw new Error(`Rolling image ${ref} has non-semver org.opencontainers.image.version '${label}'.`);
+    }
+    versions.push(semver);
+  }
+
+  if (versions.length === 0) {
+    throw new Error(`Rolling image ${ref} returned no platform image metadata.`);
+  }
+  return versions;
+}
+
+/** Inspects a rolling GHCR tag (:latest or :<minor>) and ensures it does not already point to a higher version. */
+export function verifyRollingTagNotNewer(ref, exactVersion, { cwd = process.cwd(), execImpl = defaultExec } = {}) {
+  const exact = parseStableVersion(exactVersion);
+  if (!exact) {
+    throw new Error(`Invalid release version '${exactVersion}'. Expected MAJOR.MINOR.PATCH.`);
+  }
+
+  const res = execImpl(
+    "docker",
+    ["buildx", "imagetools", "inspect", "--format", "{{json .Image}}", ref],
+    cwd
+  );
+  if (!res.ok) {
+    const detail = `${res.stderr}\n${res.stdout}`.trim();
+    if (NOT_FOUND_RE.test(detail)) {
+      return null;
+    }
+    throw new Error(`Failed to inspect rolling tag ${ref}: ${detail || "unknown error"}`);
+  }
+
+  const versions = extractImageVersionsFromJson(res.stdout, ref);
+  for (const existing of versions) {
+    if (compareVersions(exact, existing) < 0) {
+      throw new Error(
+        `Rolling tag ${ref} already points to newer version ${existing.raw}; refusing to move it backwards to ${exact.raw}.`
+      );
+    }
+  }
+  return versions[0];
+}
+
+/**
+ * Verifies all candidates exist, ensures rolling tags (:latest, :<minor>) are not already at a newer version,
+ * and ensures no already-published exact-version image would be overwritten with a different manifest digest.
+ */
+export function verifyCandidatesAndImmutability({
+  images = DEFAULT_IMAGES,
+  imagePrefix = "ghcr.io/naveenkharwar/ink-",
+  sha,
+  version,
+  minor,
+  cwd = process.cwd(),
+  execImpl = defaultExec,
+}) {
+  const results = [];
+
+  for (const name of images) {
+    const image = `${imagePrefix}${name}`;
+    const candidateRef = `${image}:candidate-${sha}`;
+    const exactRef = `${image}:${version}`;
+    const minorRef = `${image}:${minor}`;
+    const latestRef = `${image}:latest`;
+
+    const candidateDigest = inspectImageDigest(candidateRef, {
+      allowNotFound: false,
+      cwd,
+      execImpl,
+    });
+    const existingExactDigest = inspectImageDigest(exactRef, {
+      allowNotFound: true,
+      cwd,
+      execImpl,
+    });
+
+    if (existingExactDigest !== null && existingExactDigest !== candidateDigest) {
+      throw new Error(
+        `Immutability violation for ${exactRef}: published digest ${existingExactDigest} differs from candidate digest ${candidateDigest}. Refusing to overwrite an already-published exact release image.`
+      );
+    }
+
+    // Prevent moving rolling tags backwards even if a newer promotion has not yet created its Git tag.
+    verifyRollingTagNotNewer(latestRef, version, { cwd, execImpl });
+    verifyRollingTagNotNewer(minorRef, version, { cwd, execImpl });
+
+    results.push({
+      name,
+      image,
+      candidateRef,
+      candidateDigestRef: `${image}@${candidateDigest}`,
+      exactRef,
+      minorRef,
+      latestRef,
+      candidateDigest,
+      alreadyPublishedExact: existingExactDigest !== null,
+    });
+  }
+
+  return results;
+}
+
+/** Verifies publish-release ordering against both Git tags and GitHub Releases, plus tag ownership. */
+export async function verifyPublishOrdering({
+  repo,
+  token,
+  sha,
+  version,
+  apiUrl = "https://api.github.com",
+  cwd = process.cwd(),
+  execImpl = defaultExec,
+  fetchImpl = fetch,
+  log = (msg) => console.log(msg),
+}) {
+  const parsed = parseStableVersion(version);
+  if (!parsed) {
+    throw new Error(`Invalid release version '${version}'. Expected MAJOR.MINOR.PATCH.`);
+  }
+  if (!SHA_RE.test(sha ?? "")) {
+    throw new Error(`Invalid release commit SHA '${sha ?? ""}'.`);
+  }
+
+  const tagsRes = execImpl("git", ["tag", "--list", "v*"], cwd);
+  if (!tagsRes.ok) {
+    throw new Error(`Failed to list Git tags: ${tagsRes.stderr.trim()}`);
+  }
+  const tags = tagsRes.stdout.split("\n").filter((line) => line.trim().length > 0);
+  const tagOrdering = verifyVersionOrdering(parsed.raw, tags, "published Git tag");
+  const releaseOrdering = await verifyGithubReleaseOrdering({
+    repo,
+    token,
+    version: parsed.raw,
+    apiUrl,
+    fetchImpl,
+  });
+  const tagCheck = verifyTagOwnership({ version: parsed.raw, sha, cwd, execImpl });
+
+  log(
+    `Publish ordering verified for v${parsed.raw} (latest tag: ${tagOrdering.latest?.tag ?? "none"}, latest release: ${releaseOrdering.latest?.tag ?? "none"}).`
+  );
+  return { tagOrdering, releaseOrdering, tagCheck };
+}
+
+/** Executes all pre-promotion safety checks, promotes by immutable digest, and verifies resulting digests. */
+export async function verifyAndPromoteRelease({
+  repo,
+  token,
+  sha,
+  version,
+  minor,
+  branch = "main",
+  images = DEFAULT_IMAGES,
+  imagePrefix = "ghcr.io/naveenkharwar/ink-",
+  apiUrl = "https://api.github.com",
+  cwd = process.cwd(),
+  execImpl = defaultExec,
+  fetchImpl = fetch,
+  log = (msg) => console.log(msg),
+}) {
+  const parsed = parseStableVersion(version);
+  if (!parsed) {
+    throw new Error(`Invalid release version '${version}'. Expected MAJOR.MINOR.PATCH.`);
+  }
+  const expectedMinor = `${parsed.major}.${parsed.minor}`;
+  if (minor !== expectedMinor) {
+    throw new Error(`Minor tag '${minor}' does not match version '${version}' (expected '${expectedMinor}').`);
+  }
+  if (!SHA_RE.test(sha ?? "")) {
+    throw new Error(`Invalid release commit SHA '${sha ?? ""}'.`);
+  }
+
+  // 1 & 2. Strict stable semver ordering (Git tags + GitHub Releases) and existing Git tag ownership.
+  const { tagOrdering, releaseOrdering, tagCheck } = await verifyPublishOrdering({
+    repo,
+    token,
+    sha,
+    version: parsed.raw,
+    apiUrl,
+    cwd,
+    execImpl,
+    fetchImpl,
+    log,
+  });
+
+  // 3. Release origin validation (merged Release Please PR targeting main).
+  const prOrigin = await verifyReleasePrOrigin({
+    repo,
+    token,
+    sha,
+    branch,
+    apiUrl,
+    fetchImpl,
+  });
+  log(`Release origin verified: PR #${prOrigin.prNumber} (${prOrigin.labels.join(", ")}).`);
+
+  // 4. Candidate existence, exact-version digest immutability, and live rolling-tag ordering for all images.
+  const inspected = verifyCandidatesAndImmutability({
+    images,
+    imagePrefix,
+    sha,
+    version: parsed.raw,
+    minor: expectedMinor,
+    cwd,
+    execImpl,
+  });
+  for (const item of inspected) {
+    log(
+      item.alreadyPublishedExact
+        ? `${item.exactRef} already matches candidate digest ${item.candidateDigest} (safe idempotent retry).`
+        : `${item.candidateRef} verified (${item.candidateDigest}); ready to promote by immutable digest.`
+    );
+  }
+
+  // 5. Promote all images using verified immutable digests, then verify every resulting tag digest.
+  for (const item of inspected) {
+    const promoteRes = execImpl(
+      "docker",
+      [
+        "buildx",
+        "imagetools",
+        "create",
+        "--tag",
+        item.exactRef,
+        "--tag",
+        item.minorRef,
+        "--tag",
+        item.latestRef,
+        item.candidateDigestRef,
+      ],
+      cwd
+    );
+    if (!promoteRes.ok) {
+      throw new Error(`Failed to promote ${item.image}: ${promoteRes.stderr.trim() || promoteRes.stdout.trim()}`);
+    }
+
+    for (const promotedRef of [item.exactRef, item.minorRef, item.latestRef]) {
+      const actualDigest = inspectImageDigest(promotedRef, {
+        allowNotFound: false,
+        cwd,
+        execImpl,
+      });
+      if (actualDigest !== item.candidateDigest) {
+        throw new Error(
+          `Post-promotion digest mismatch for ${promotedRef}: expected ${item.candidateDigest}, got ${actualDigest}.`
+        );
+      }
+    }
+    log(`Promoted and verified ${item.image} (${item.candidateDigest}) -> :${parsed.raw}, :${expectedMinor}, :latest.`);
+  }
+
+  return { ordering: tagOrdering, releaseOrdering, tagCheck, prOrigin, inspected };
+}
+
+async function main() {
+  const publishOrderingOnly = process.argv.includes("--verify-publish-ordering");
+  try {
+    if (publishOrderingOnly) {
+      await verifyPublishOrdering({
+        repo: process.env.GH_REPO ?? "",
+        token: process.env.GH_TOKEN ?? "",
+        sha: process.env.SHA ?? "",
+        version: process.env.VERSION ?? process.env.EXACT ?? "",
+        apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
+      });
+    } else {
+      await verifyAndPromoteRelease({
+        repo: process.env.GH_REPO ?? "",
+        token: process.env.GH_TOKEN ?? "",
+        sha: process.env.SHA ?? "",
+        version: process.env.EXACT ?? "",
+        minor: process.env.MINOR ?? "",
+        branch: process.env.BRANCH ?? "main",
+        imagePrefix: process.env.IMAGE_PREFIX ?? "ghcr.io/naveenkharwar/ink-",
+        apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
+      });
+    }
+  } catch (err) {
+    console.error(`::error::${err.message}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}

@@ -301,6 +301,16 @@ export function classifyChanges(env, cwd = process.cwd()) {
     );
   }
 
+  const eventName = (env.EVENT_NAME ?? "").trim();
+  const ref = (env.REF ?? env.GITHUB_REF ?? "").trim();
+  if (eventName === "push" && (ref === "" || ref === "refs/heads/main") && allPaths.includes("version.txt")) {
+    return fullResult(
+      "full",
+      "Release commit on main (version.txt changed). Running full validation.",
+      allPaths
+    );
+  }
+
   const count = allPaths.length;
   const noun = count === 1 ? "file" : "files";
   if (hasDocs && hasReleaseMetadata) {
