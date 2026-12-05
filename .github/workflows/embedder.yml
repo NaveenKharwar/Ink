@@ -42,7 +42,7 @@ jobs:
           tags: ink-embedder:ci
           load: true
           cache-from: type=gha,scope=embedder-${{ matrix.runner }}
-          cache-to: type=gha,scope=embedder-${{ matrix.runner }},mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=embedder-{0},mode=min,ignore-error=true', matrix.runner) || '' }}
 
       # The model (about 2 GB) at its pinned revision, kept between runs.
       - name: Keep the model between runs
