@@ -10,6 +10,7 @@ services:
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
       API_UPSTREAM: api:3001
+      TRUSTED_TUNNEL_IP: ${TRUSTED_TUNNEL_IP:-}
       SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set SUPABASE_ANON_KEY in .env}
     ports:

@@ -275,6 +275,9 @@ jobs:
             --report json --report-json-path contract-results.json
           node apps/api/ci/check-contract-report.mjs contract-results.json
 
+      - name: Check trusted tunnel ingress against the real API
+        run: bash apps/api/ci/trusted-ingress.sh
+
       - name: Write the summary
         if: always()
         run: |

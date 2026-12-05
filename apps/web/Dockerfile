@@ -16,6 +16,7 @@ RUN pnpm --filter @ink/schemas build && pnpm --filter @ink/web build
 FROM caddy:2.10-alpine
 ARG INK_VERSION=development
 COPY apps/web/Caddyfile /etc/caddy/Caddyfile
+COPY apps/web/Caddyfile.trusted /etc/caddy/Caddyfile.trusted
 COPY --from=build /app/apps/web/dist /srv
 COPY apps/web/entrypoint.sh /usr/local/bin/ink-web-entrypoint
 RUN chmod +x /usr/local/bin/ink-web-entrypoint

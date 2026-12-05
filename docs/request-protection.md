@@ -14,9 +14,9 @@ Counts live in bounded process memory under randomly keyed address digests. Raw 
 
 ## Deployment trust requirements
 
-The settings alone do not authenticate Cloudflare or secure an origin. Caddy accepts visitor identity only on a verified tunnel path, overwrites `X-Ink-Visitor-IP`, and strips untrusted forwarding headers. The Caddy-to-API hop is isolated with a stable peer address. Unrelated containers cannot share that trusted address or reach an ingress that accepts forged identity. Host and Docker administrators remain trusted.
+The settings alone do not authenticate Cloudflare or secure an origin. `TRUSTED_TUNNEL_IP` selects the tunnel-only Caddy configuration. It rejects other immediate peers and a missing `CF-Connecting-IP`, overwrites `X-Ink-Visitor-IP` before the API hop and removes incoming forwarding headers. The API validates the visitor address on the deletion-token routes. The default Caddy configuration is unchanged when this setting is unset.
 
-The default Caddy configuration does not establish this tunnel-only path. Enabling the API settings requires a separately verified ingress configuration, spoofing tests, container-recreation checks and a staged deployment with rollback. Health checks and authenticated routes remain independent of this optional deletion-token guard.
+The operator provides two isolated, persistent private hops: connector to web, then web to API. `TRUSTED_TUNNEL_IP` is the connector's fixed address on the first hop; `DELETION_PROXY_IP` is the web container's fixed address as seen by the API on the second. Neither setting accepts a subnet or a forwarded header as proof. Unrelated containers cannot share either trusted address or reach an ingress that accepts forged identity. Host and Docker administrators remain trusted. The Compose defaults still publish the web port and do not create these private networks. A staged deployment verifies the real Cloudflare route, recreates both containers, and removes direct host-port access before the guard is enabled. Health checks and authenticated routes remain independent of the optional deletion-token guard.
 
 ## Authentication and edge coverage
 
