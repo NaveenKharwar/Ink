@@ -1,6 +1,6 @@
 # The web app, served by Caddy, which also passes /api to the API.
 # Build from the repo root: docker build -f apps/web/Dockerfile .
-FROM node:20-slim AS build
+FROM --platform=$BUILDPLATFORM node:20-slim AS build
 RUN npm install -g pnpm@12.6.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
