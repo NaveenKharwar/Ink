@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
-# A push to a pull request cancels the runs it supersedes. Runs on main always finish.
+# A push to a pull request cancels the runs it supersedes.
+# Each push commit on main gets its own group so rapid pushes never cancel a pending release-commit CI run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}-{1}', github.workflow, github.ref) || format('ci-{0}-push-{1}', github.workflow, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -103,10 +104,14 @@ jobs:
       - name: Check change classifier tests
         run: node --test .github/test-classify-changes.mjs
 
+      - name: Check release integrity tests
+        run: node --test .github/test-release-integrity.mjs
+
       - name: Classify changed files
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
