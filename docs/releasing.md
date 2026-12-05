@@ -160,3 +160,5 @@ The live `app.withink.app` deployment reads `compose.yaml` from `main`. In Cooli
 The live hosted Supabase database does **not** run `docker compose run --rm api node dist/scripts/migrate.js` or `pnpm db:migrate`. Apply any required hosted migrations through the procedure specified in the release notes before switching the live images.
 
 For a rollback, pin the previous exact version and redeploy. The release notes state any database compatibility limits; a rollback does not reverse migrations automatically.
+
+<!-- Temporary CI validation note -->
