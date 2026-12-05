@@ -1,0 +1,41 @@
+# Optional private-network deployment. Create the external networks before starting.
+# The ordinary compose.yaml remains the default.
+services:
+  web:
+    extends:
+      file: compose.yaml
+      service: web
+    environment:
+      API_UPSTREAM: 10.254.220.30:3001
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 10.254.219.20
+      backend:
+        ipv4_address: 10.254.220.20
+
+  api:
+    extends:
+      file: compose.yaml
+      service: api
+    networks:
+      default: {}
+      backend:
+        ipv4_address: 10.254.220.30
+
+  embedder:
+    extends:
+      file: compose.yaml
+      service: embedder
+
+networks:
+  edge:
+    name: ink-tunnel-edge
+    external: true
+  backend:
+    name: ink-web-api
+    external: true
+
+volumes:
+  models:
+  caddy-data:
