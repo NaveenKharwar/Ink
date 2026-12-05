@@ -21,6 +21,18 @@ if ! printf '%s\n' "${INK_VERSION:-}" | grep -Eq '^[A-Za-z0-9._-]+$'; then
 	exit 1
 fi
 
+if [ -n "${TRUSTED_TUNNEL_IP:-}" ]; then
+	if ! printf '%s\n' "$TRUSTED_TUNNEL_IP" | grep -Eq '^[0-9A-Fa-f:.]+$' || printf '%s\n' "$TRUSTED_TUNNEL_IP" | grep -Fq '..'; then
+		echo "TRUSTED_TUNNEL_IP must be one plain IP address" >&2
+		exit 1
+	fi
+	if [ "$*" != 'caddy run --config /etc/caddy/Caddyfile --adapter caddyfile' ]; then
+		echo "Trusted tunnel mode requires the standard Caddy command" >&2
+		exit 1
+	fi
+	set -- caddy run --config /etc/caddy/Caddyfile.trusted --adapter caddyfile
+fi
+
 json_escape() {
 	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }

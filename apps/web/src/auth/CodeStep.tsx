@@ -2,8 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { checkCode, sendCode, type AuthProblem } from "./actions";
 import { Heading, Label, LinkButton, MainButton, Message } from "./parts";
 import { problemText } from "./problems";
-
-const RESEND_AFTER = 20;
+import { AUTH_RESEND_SECONDS, formatAuthWait } from "../lib/authTiming";
 
 type Note = "wrong" | "short" | "resent" | { problem: Exclude<AuthProblem, "wrong">; sending: boolean } | null;
 
@@ -16,7 +15,7 @@ type Props = {
 export function CodeStep({ email, onUsePassword, onChangeEmail }: Props) {
   const [code, setCode] = useState("");
   const [focused, setFocused] = useState(false);
-  const [left, setLeft] = useState(RESEND_AFTER);
+  const [left, setLeft] = useState(AUTH_RESEND_SECONDS);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
@@ -40,13 +39,13 @@ export function CodeStep({ email, onUsePassword, onChangeEmail }: Props) {
 
   async function resend() {
     // One request at a time, so a double click doesn't send two emails.
-    if (resending) return;
+    if (resending || left > 0) return;
     setResending(true);
     const result = await sendCode(email);
     setResending(false);
     if (result.ok) {
       setCode("");
-      setLeft(RESEND_AFTER);
+      setLeft(AUTH_RESEND_SECONDS);
       setNote("resent");
     } else {
       setNote({ problem: result.problem === "wrong" ? "unknown" : result.problem, sending: true });
@@ -120,7 +119,7 @@ export function CodeStep({ email, onUsePassword, onChangeEmail }: Props) {
       <div className="mt-5 border-t border-auth-line pt-4 text-[13px] leading-[18px]">
         {left > 0 ? (
           <div className="text-auth-muted">
-            It can take a minute. You can ask for a new code in 0:{String(left).padStart(2, "0")}.
+            It can take a minute. You can ask for a new code in {formatAuthWait(left)}.
           </div>
         ) : (
           <div className="text-auth-muted">Didn’t get it? Check your spam folder too.</div>

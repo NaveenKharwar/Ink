@@ -55,6 +55,16 @@ Code: `apps/api/src/search/meaning.ts`, `apps/api/src/pieces/routes.ts`, `apps/a
 - The model's server handles one request at a time, so a search can wait behind background work. If it does not answer within 5 seconds, or is not set up, search shows the words group only. Nothing breaks.
 - The dialog asks for the two groups as two requests (`/api/search?part=words` and `?part=close`, which the API also answers together when `part` is left out). The words come back in a fraction of a second and are shown at once; a small loader waits under them while meaning is worked out, and "Close in meaning" appears when it is ready (about 3 seconds on a busy local model). If meaning fails, the writer keeps the words.
 
+### Background capacity
+
+The background queue admits at most 500 outstanding jobs, counting delayed, retrying and active jobs. Admission runs under a shared Postgres lock, so concurrent API processes use the same allowance. A piece has at most one waiting job admitted through this path; a running job can have a waiting successor for later edits. Each API process also bounds pending admission requests to 500 distinct pieces.
+
+One background embedding executes at a time under a Postgres session lock, with one worker per API process. Another process can hold a claimed job while waiting for the lock. `DATABASE_URL` uses a direct connection or session pooler; transaction pooling does not preserve this lock. Search requests use the embedder's separate foreground path.
+
+Saving does not wait for admission or embedding. When the queue is full, the piece remains saved and the recovery sweep picks up missing or stale vectors, oldest edits first. The sweep checks at startup and every 15 minutes, considers up to 50 pieces and runs once at a time per process. A vector records the source edit timestamp it represents, so an edit made during embedding remains eligible for recovery. Recovery time depends on capacity and provider availability.
+
+An existing queue above 500 drains without job deletion; admission waits for capacity. All API processes that admit or execute embedding work use these safeguards for the limits to hold. Completed and failed job retention remains managed by pg-boss.
+
 ### What the score means
 
 Similarity is a number from 0 to 1: how close two texts are in meaning, as the model sees it. Higher is closer. It is **not** a percentage and not a probability.

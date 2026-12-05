@@ -183,3 +183,24 @@ test("signed out for a moment or rate limited is only a failure, tried again lat
     assert.equal(r.status, "failed", `status ${status}`);
   }
 });
+
+test("a rate-limited draft stays on the device and syncs after reopening", async () => {
+  const buffer = fresh();
+  const server = fakeServer();
+  const key = bufferKey("u1", ID);
+  let limited = true;
+  const api: SyncApi = {
+    sync: async (id, input) => {
+      if (limited) throw Object.assign(new Error("later"), { status: 429 });
+      return server.api.sync(id, input);
+    }
+  };
+  await buffer.put(record("u1", piece("A quiet page").ydoc));
+  assert.equal((await createSync(buffer, api).syncPiece(key)).status, "failed");
+  assert.ok(await buffer.get(key));
+
+  limited = false;
+  assert.deepEqual(await createSync(buffer, api).syncAll("u1"), { synced: 1, failed: 0 });
+  assert.equal(textOf(server.doc), "A quiet page");
+  assert.equal(await buffer.get(key), undefined);
+});

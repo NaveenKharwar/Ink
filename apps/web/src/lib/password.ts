@@ -6,7 +6,7 @@ type ErrorLike = { code?: string; status?: number; name?: string };
 
 export function passwordProblemOf(error: ErrorLike): PasswordProblem {
   if (error.code === "same_password") return "same";
-  // The emailed link was already used, or is older than its two hours.
+  // The emailed link is used or past its 10-minute lifetime.
   if (error.code === "otp_expired") return "link-expired";
   if (error.status === 429 || error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit") {
     return "rate-limited";

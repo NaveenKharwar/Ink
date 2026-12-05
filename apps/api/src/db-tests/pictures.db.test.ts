@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { pgPicturesRepo } from "../pictures/repo.js";
+import { pictureBacklog } from "../pictures/backlog.js";
 import { memoryPictureStore, supabasePictureStore } from "../pictures/store.js";
 import { pgPiecesRepo } from "../pieces/repo.js";
 import { db, piece, writer } from "./setup.js";
@@ -267,4 +268,88 @@ test("the private storage accepts immutable keys and cleanup removes only retire
   assert.equal(await store.get(user, first), null);
   assert.deepEqual((await store.get(user, active))?.bytes, bytes);
   await store.deleteAll(user);
+});
+
+test("small-copy quota counts stored files across concurrent API instances", async (t) => {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    t.skip("Local storage configuration is required");
+    return;
+  }
+  const user = await writer();
+  const store = supabasePictureStore(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  const firstRepo = pgPicturesRepo(db, 12);
+  const secondRepo = pgPicturesRepo(db, 12);
+  const meta = { type: "image/jpeg" as const, bytes: 5, preview: null };
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+  try {
+    for (const id of [first, second, third]) await pictures.add(user, id, meta);
+    const save = (repo: typeof firstRepo, id: string) =>
+      repo.save(user, id, "small", meta, (key) => store.put(user, key, { type: meta.type, bytes }));
+    assert.equal(await save(firstRepo, first), "saved");
+    assert.deepEqual((await Promise.all([save(firstRepo, second), save(secondRepo, third)])).sort(), ["full", "saved"]);
+    assert.equal(await save(firstRepo, first), "saved");
+  } finally {
+    await store.deleteAll(user);
+  }
+});
+
+test("small-copy quota counts fixed-path copies already in storage", async (t) => {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    t.skip("Local storage configuration is required");
+    return;
+  }
+  const user = await writer();
+  const [legacy, next] = [randomUUID(), randomUUID()];
+  const store = supabasePictureStore(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const repo = pgPicturesRepo(db, 7);
+  const meta = { type: "image/jpeg" as const, bytes: 5, preview: null };
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+  try {
+    await pictures.add(user, legacy, meta);
+    await pictures.add(user, next, meta);
+    await store.put(user, `${legacy}-small`, { type: meta.type, bytes });
+    assert.equal(await repo.save(user, next, "small", meta, async () => {
+      throw new Error("An upload over the quota must not start");
+    }), "full");
+  } finally {
+    await store.deleteAll(user);
+  }
+});
+
+test("small-copy quota fails closed when an active object is missing", async () => {
+  const user = await writer();
+  const [missing, next] = [randomUUID(), randomUUID()];
+  const meta = { type: "image/jpeg" as const, bytes: 5, preview: null };
+  await pictures.add(user, missing, meta);
+  await pictures.add(user, next, meta);
+  assert.equal(await pictures.save(user, missing, "small", meta, async () => {}), "saved");
+  await assert.rejects(pictures.save(user, next, "small", meta, async () => {}), /Picture size is unavailable/);
+});
+
+test("backlog counts retired storage without counting the active picture", async (t) => {
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    t.skip("Local storage configuration is required");
+    return;
+  }
+  const user = await writer();
+  const id = randomUUID();
+  const store = supabasePictureStore(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
+  const meta = { type: "image/jpeg" as const, bytes: bytes.length, preview: null };
+  const save = () => pictures.save(user, id, "full", meta, (key) => store.put(user, key, { type: meta.type, bytes }));
+  try {
+    const before = await pictureBacklog(db);
+    assert.equal(await save(), "saved");
+    assert.equal((await pictureBacklog(db)).files, before.files);
+    assert.equal(await save(), "saved");
+    const queued = await pictureBacklog(db);
+    assert.equal(queued.files, before.files + 1);
+    assert.equal(queued.bytes, before.bytes + bytes.length);
+    await pictures.cleanup(store, new Date(Date.now() + 1000));
+    assert.ok((await pictureBacklog(db)).files <= before.files);
+    assert.deepEqual((await store.get(user, (await pictures.key(user, id, "full"))!))?.bytes, bytes);
+  } finally {
+    await store.deleteAll(user);
+  }
 });

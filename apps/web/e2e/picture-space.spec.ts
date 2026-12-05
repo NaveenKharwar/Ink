@@ -37,3 +37,33 @@ test("when picture space is full, the Pictures page says to delete some here", a
   await expect(page.getByText("Your pictures have used all their space. Delete some here to add more.")).toBeVisible();
   await expect(page.getByText(/^\d+ pictures?\b/)).toHaveText(before!);
 });
+
+test("a full picture appears in the grid when the small-copy space is full", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/pictures");
+  const summary = page.getByText(/^\d+ pictures?\b/);
+  await expect(summary).toBeVisible();
+  const before = Number((await summary.textContent())?.match(/^\d+/)?.[0] ?? -1);
+  await page.route("**/api/pictures/*", (route) => {
+    const request = route.request();
+    return request.method() === "PUT" && new URL(request.url()).searchParams.get("size") === "small"
+      ? route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: "picture_space_full", message: "Your pictures have used all their space." }) })
+      : route.fallback();
+  });
+  await upload(page, "Upload");
+  await expect(summary).toHaveText(new RegExp(`^${before + 1} pictures?\\b`));
+  const smallMissing = page.waitForResponse((response) =>
+    response.request().method() === "GET" && response.url().includes("/api/pictures/") &&
+    response.url().includes("size=small") && response.status() === 404
+  );
+  const fullLoaded = page.waitForResponse((response) =>
+    response.request().method() === "GET" && /\/api\/pictures\/[0-9a-f-]{36}$/.test(response.url()) && response.status() === 200
+  );
+  await page.reload();
+  await smallMissing;
+  await fullLoaded;
+  await page.getByRole("button", { name: "Open picture" }).first().click();
+  await page.getByRole("button", { name: "Delete picture" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(summary).toHaveText(new RegExp(`^${before} pictures?\\b`));
+});

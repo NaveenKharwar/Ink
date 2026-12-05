@@ -16,7 +16,7 @@ const TEXT: Record<PasswordProblem, string> = {
 };
 
 // Where the link in the password email lands, on any device. The link is only used when the writer presses
-// Continue, so a mail scanner that opens it cannot use it up. It works for 2 hours and once.
+// Continue, so a mail scanner that opens it cannot use it up. It works for 10 minutes and once.
 export function SetPasswordPage() {
   useDocumentTitle("Set password");
   // Read once, then taken out of the address bar.
@@ -125,7 +125,7 @@ export function SetPasswordPage() {
             <Eyebrow>LINK EXPIRED</Eyebrow>
             <Heading>This link can’t be used</Heading>
             <p className="mt-2.5 mb-0 text-auth-muted">
-              A link works for 2 hours and only once. Ask for a new one in Profile, or sign in with a code.
+              A link works for 10 minutes and only once. Ask for a new one in Profile, or sign in with a code.
             </p>
             <MainButton type="button" className="mt-6" onClick={toInk}>
               Go to Ink

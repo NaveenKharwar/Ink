@@ -57,6 +57,7 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
       const result = await repo.save(request.userId, params.data.id, "small", { type, bytes: bytes.length, preview: null },
         (key) => store.put(request.userId, key, { bytes, type }));
       if (result === "missing") return notFound(reply);
+      if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
       return reply.code(204).send();
     }
     const header = request.headers[PREVIEW_HEADER];

@@ -23,10 +23,11 @@ export interface PicturesRepo {
 
 export const PICTURE_LIST_LIMIT = 2000;
 export const PICTURE_SPACE_BYTES = 200 * 1024 * 1024;
+export const SMALL_SPACE_BYTES = 40 * 1024 * 1024;
 
 type Row = { id: string; type: PictureType; bytes: number; preview: string | null; created_at: Date };
 
-export function pgPicturesRepo(db: pg.Pool): PicturesRepo {
+export function pgPicturesRepo(db: pg.Pool, smallSpaceBytes = SMALL_SPACE_BYTES): PicturesRepo {
   async function locked<T>(userId: string, action: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await db.connect();
     try {
@@ -71,6 +72,17 @@ export function pgPicturesRepo(db: pg.Pool): PicturesRepo {
             "select coalesce(sum(bytes), 0) as bytes from pictures where user_id = $1 and id <> $2", [userId, id]
           );
           if (Number(other.rows[0]?.bytes ?? 0) + picture.bytes > PICTURE_SPACE_BYTES) return "full";
+        } else {
+          const other = await client.query<{ bytes: string; unknown: string }>(
+            `select coalesce(sum(case when o.metadata->>'size' ~ '^[0-9]+$' then (o.metadata->>'size')::bigint end), 0) as bytes,
+                    count(*) filter (where (o.id is null and p.small_key is not null) or
+                      (o.id is not null and (o.metadata->>'size' is null or o.metadata->>'size' !~ '^[0-9]+$'))) as unknown
+             from pictures p left join storage.objects o
+               on o.bucket_id = 'pictures' and o.name = p.user_id::text || '/' || coalesce(p.small_key, p.id::text || '-small')
+             where p.user_id = $1 and p.id <> $2`, [userId, id]
+          );
+          if (Number(other.rows[0]?.unknown ?? 0) > 0) throw new Error("Picture size is unavailable");
+          if (Number(other.rows[0]?.bytes ?? 0) + picture.bytes > smallSpaceBytes) return "full";
         }
         await upload(key);
         const previous = current.rows[0];
@@ -192,7 +204,7 @@ export function pgPicturesRepo(db: pg.Pool): PicturesRepo {
 
 /** Kept in memory, for tests. `uses` holds which pieces use which picture ("userId/pictureId"). */
 export function memoryPicturesRepo(uses = new Map<string, PictureUse[]>()): PicturesRepo {
-  const rows = new Map<string, PictureSummary & { userId: string; fullKey: string; smallKey: string | null }>();
+  const rows = new Map<string, PictureSummary & { userId: string; fullKey: string; smallKey: string | null; smallBytes: number }>();
   const files = new Map<string, { userId: string; id: string; createdAt: Date }>();
   const gates = new Map<string, Promise<void>>();
   async function locked<T>(userId: string, action: () => Promise<T>): Promise<T> {
@@ -213,7 +225,7 @@ export function memoryPicturesRepo(uses = new Map<string, PictureUse[]>()): Pict
     async add(userId, id, picture) {
       const key = `${userId}/${id}`;
       const createdAt = rows.get(key)?.createdAt ?? new Date((clock += 1000)).toISOString();
-      rows.set(key, { userId, id, type: picture.type, bytes: picture.bytes, preview: picture.preview, createdAt, fullKey: rows.get(key)?.fullKey ?? id, smallKey: rows.get(key)?.smallKey ?? null });
+      rows.set(key, { userId, id, type: picture.type, bytes: picture.bytes, preview: picture.preview, createdAt, fullKey: rows.get(key)?.fullKey ?? id, smallKey: rows.get(key)?.smallKey ?? null, smallBytes: rows.get(key)?.smallBytes ?? 0 });
     },
     async save(userId, id, size, picture, upload) {
       const key = `${id}-${size}-${randomUUID()}`;
@@ -223,11 +235,16 @@ export function memoryPicturesRepo(uses = new Map<string, PictureUse[]>()): Pict
         if (size === "small" && !row) return "missing";
         const other = [...rows.values()].filter((r) => r.userId === userId && r.id !== id).reduce((sum, r) => sum + r.bytes, 0);
         if (size === "full" && other + picture.bytes > PICTURE_SPACE_BYTES) return "full";
+        const otherSmall = [...rows.values()].filter((r) => r.userId === userId && r.id !== id).reduce((sum, r) => sum + r.smallBytes, 0);
+        if (size === "small" && otherSmall + picture.bytes > SMALL_SPACE_BYTES) return "full";
         await upload(key);
         if (size === "full") {
           await this.add(userId, id, picture);
           rows.get(`${userId}/${id}`)!.fullKey = key;
-        } else row!.smallKey = key;
+        } else {
+          row!.smallKey = key;
+          row!.smallBytes = picture.bytes;
+        }
         return "saved";
       });
     },
@@ -254,7 +271,7 @@ export function memoryPicturesRepo(uses = new Map<string, PictureUse[]>()): Pict
       return [...rows.values()]
         .filter((row) => row.userId === userId)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(({ userId: _u, fullKey: _f, smallKey: _s, ...row }) => row);
+        .map(({ userId: _u, fullKey: _f, smallKey: _s, smallBytes: _b, ...row }) => row);
     },
     async uses(userId, id) {
       return uses.get(`${userId}/${id}`) ?? [];

@@ -20,3 +20,9 @@ test("every Supabase template keeps the placeholder Supabase fills in", () => {
   };
   for (const template of SUPABASE_TEMPLATES) assert.ok(template.html.includes(needs[template.file]!), template.file);
 });
+
+test("the password email states the configured ten-minute link lifetime", () => {
+  const template = SUPABASE_TEMPLATES.find((item) => item.file === "reset-password.html")!;
+  assert.match(template.html, /10 minutes and only once/);
+  assert.doesNotMatch(template.html, /2 hours|two hours/);
+});

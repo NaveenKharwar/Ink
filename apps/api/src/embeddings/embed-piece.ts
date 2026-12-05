@@ -19,11 +19,11 @@ export async function embedPiece(repo: EmbeddingsRepo, provider: EmbeddingProvid
   }
   const hash = textHash(text);
   if (piece.storedHash === hash && !force) {
-    await repo.touch(pieceId); // checked and current, so the sweep leaves it alone
+    await repo.touch(pieceId, piece.sourceUpdatedAt); // checked against this source version
     return "unchanged";
   }
   const [vector] = await provider.embed([text]);
   if (!vector) throw new Error("Embedder returned no vector.");
-  await repo.save(pieceId, piece.userId, provider.model, vector, hash);
+  await repo.save(pieceId, piece.userId, provider.model, vector, hash, piece.sourceUpdatedAt);
   return "embedded";
 }

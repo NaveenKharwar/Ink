@@ -36,3 +36,20 @@ test("the rebuild makes a vector again even when the words have not changed", as
   const { rows } = await db.query("select user_id from piece_embeddings where piece_id = $1", [id]);
   assert.deepEqual(rows, [{ user_id: asha }]);
 });
+
+test("an edit during embedding stays stale until its own text is processed", async () => {
+  const user = await writer();
+  const id = await piece(user, [["Synthetic initial text"]]);
+  const fake = fakeEmbeddingProvider();
+  const provider = {
+    model: fake.model,
+    embed: async (texts: string[]) => {
+      await db.query("update pieces set text = 'Synthetic later text', updated_at = clock_timestamp() where id = $1", [id]);
+      return fake.embed(texts);
+    }
+  };
+  assert.equal(await embedPiece(repo, provider, id), "embedded");
+  assert.ok((await repo.findStale(1000)).includes(id));
+  assert.equal(await embedPiece(repo, fake, id), "embedded");
+  assert.ok(!(await repo.findStale(1000)).includes(id));
+});

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, pictures } from "./api";
 import { newId } from "./newId";
 import { fitWithin, PICTURE_MAX_SIDE, PREVIEW_SIDE, SMALL_SIDE } from "./pictureSize";
+import { uploadPictureCopies } from "./pictureUpload";
 
 const QUALITY = 0.85;
 
@@ -113,8 +114,11 @@ export async function addPicture(file: Blob): Promise<{ id: string; uploaded: Pr
   shown.set(key(id, "full"), Promise.resolve(URL.createObjectURL(picture.full)));
   shown.set(key(id, "small"), Promise.resolve(URL.createObjectURL(picture.small)));
   const uploaded = (async () => {
-    await pictures.put(id, picture.full, { preview: picture.preview });
-    await pictures.put(id, picture.small, { size: "small" });
+    await uploadPictureCopies(
+      () => pictures.put(id, picture.full, { preview: picture.preview }),
+      () => pictures.put(id, picture.small, { size: "small" }),
+      (err) => err instanceof ApiError && err.code === "picture_space_full"
+    );
   })().catch((err) => {
     if (err instanceof ApiError && err.code === "picture_space_full") throw new PictureError("full");
     throw new PictureError(navigator.onLine ? "failed" : "offline");
