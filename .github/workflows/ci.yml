@@ -38,13 +38,25 @@ jobs:
             .github/hygiene.sh
           fi
 
-  build:
+  # Fast deterministic checks and Git change classification.
+  # Fails quickly on invalid release notes or Compose config, and determines whether
+  # api-checks can take the fast path for safe documentation or release-metadata changes.
+  preflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      run_api_checks: ${{ steps.changes.outputs.run_api_checks }}
+      classification: ${{ steps.changes.outputs.classification }}
+      reason: ${{ steps.changes.outputs.reason }}
+      changed_files: ${{ steps.changes.outputs.changed_files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Check writer-facing release notes
+        run: node scripts/release-notes.mjs --check
 
       - name: Check release-note extraction
         run: |
@@ -88,8 +100,38 @@ jobs:
       - name: Check optional private Compose
         run: bash .github/test-private-compose.sh
 
-      - name: Check writer-facing release notes
-        run: node scripts/release-notes.mjs --check
+      - name: Check change classifier tests
+        run: node --test .github/test-classify-changes.mjs
+
+      - name: Classify changed files
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node .github/classify-changes.mjs
+
+  build:
+    needs: [preflight]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require preflight success
+        id: gate
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+        run: |
+          if [ "$PREFLIGHT_RESULT" != "success" ]; then
+            echo "::error::Preflight did not succeed (result: ${PREFLIGHT_RESULT:-missing}). Failing build so a failed or cancelled preflight never satisfies a required check."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -109,48 +151,109 @@ jobs:
   # (database, sign-in, storage), the real API, and a stand-in embedder. Fails the PR if one writer
   # can reach another's writing, or a bad token gets in.
   api-checks:
+    needs: [preflight]
+    if: ${{ always() }}
     # A fixed Ubuntu: the browser tests need one Playwright supports (it does not support 26.04 yet).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Check preflight gate
+        id: gate
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          RUN_API_CHECKS: ${{ needs.preflight.outputs.run_api_checks }}
+          CLASSIFICATION: ${{ needs.preflight.outputs.classification }}
+          REASON: ${{ needs.preflight.outputs.reason }}
+          CHANGED_FILES: ${{ needs.preflight.outputs.changed_files }}
+        run: |
+          if [ "$PREFLIGHT_RESULT" != "success" ]; then
+            echo "::error::Preflight did not succeed (result: ${PREFLIGHT_RESULT:-missing}). Failing api-checks so a failed or cancelled preflight never satisfies a required check."
+            {
+              echo "### API checks blocked by preflight"
+              echo
+              echo "Preflight result: \`${PREFLIGHT_RESULT:-missing}\`. Integration checks did not run."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if [ "$RUN_API_CHECKS" = "false" ]; then
+            case "$CLASSIFICATION" in
+              docs-only|release-metadata-only|docs-and-release-metadata-only)
+                if [ -n "$CHANGED_FILES" ] && [ -n "$REASON" ]; then
+                  echo "run_full=false" >> "$GITHUB_OUTPUT"
+                  echo "Fast path active ($CLASSIFICATION): $REASON"
+                  echo "Skipped integration checks: local Supabase startup and migrations, Postgres repository tests, API and web Docker image builds, Bruno privacy and token collection, Playwright browser tests, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
+                  {
+                    echo "### API checks fast path"
+                    echo
+                    echo "- **Classification:** \`$CLASSIFICATION\`"
+                    echo "- **Reason:** $REASON"
+                    echo "- **Changed files:** $CHANGED_FILES"
+                    echo "- **Skipped checks:** local Supabase startup and migrations, Postgres repository tests, API and web Docker image builds, Bruno privacy and token collection, Playwright browser tests, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
+                    echo "- **Checks still enforced:** \`hygiene\`, \`preflight\` (writer-facing release notes, release-note extraction, release ordering, hygiene tests, label handoff, private Compose, change classifier tests), and \`build\` (\`pnpm typecheck\`, \`pnpm test\`, \`pnpm build\`)."
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+                ;;
+            esac
+            echo "::warning::Inconsistent classifier output for fast path (classification='${CLASSIFICATION:-}', changed_files='${CHANGED_FILES:-}', reason='${REASON:-}'). Defaulting to full api-checks validation."
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$RUN_API_CHECKS" != "true" ]; then
+            echo "::warning::Missing or unrecognized preflight output (run_api_checks='${RUN_API_CHECKS:-}'). Defaulting to full api-checks validation."
+          fi
+          echo "run_full=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.gate.outputs.run_full == 'true'
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.gate.outputs.run_full == 'true'
         with:
           version: 12.6.0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.gate.outputs.run_full == 'true'
         with:
           node-version: 20
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
+      - if: steps.gate.outputs.run_full == 'true'
+        run: pnpm install --frozen-lockfile
 
       - name: Build the shared schemas
+        if: steps.gate.outputs.run_full == 'true'
         run: pnpm --filter @ink/schemas build
 
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        if: steps.gate.outputs.run_full == 'true'
         with:
           version: 3.5.0
 
       - name: Start a local Supabase
         id: supabase
+        if: steps.gate.outputs.run_full == 'true'
         run: |
           supabase init --force
           supabase start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       - name: Apply the migrations and create two writers
         id: prepare
+        if: steps.gate.outputs.run_full == 'true'
         run: apps/api/ci/prepare.sh
 
       # The real repository code against this database (every migration, pgvector, pgroonga):
       # each test makes its own throwaway writers and deletes them.
       - name: Database tests
+        if: steps.gate.outputs.run_full == 'true'
         run: pnpm --filter @ink/api test:db
 
       - name: Make an expired token
+        if: steps.gate.outputs.run_full == 'true'
         run: |
           eval "$(supabase status -o env | sed 's/^/export /')"
           token="$(node apps/api/ci/mint-expired-token.mjs)"
@@ -160,8 +263,10 @@ jobs:
       # The API and the web app run from their Docker images (the same ones compose.yaml starts),
       # on the runner's network so they reach the local Supabase and the stand-in embedder.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.gate.outputs.run_full == 'true'
 
       - name: Build the API image
+        if: steps.gate.outputs.run_full == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -172,6 +277,7 @@ jobs:
           cache-to: type=gha,scope=api,mode=max
 
       - name: Build the web image
+        if: steps.gate.outputs.run_full == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -183,6 +289,7 @@ jobs:
           cache-to: type=gha,scope=web,mode=max
 
       - name: Start the stand-in embedder and the API
+        if: steps.gate.outputs.run_full == 'true'
         run: |
           nohup pnpm --filter @ink/api exec tsx ci/fake-embedder.ts > fake-embedder.log 2>&1 &
           mkdir -p apps/api/logs
@@ -199,6 +306,7 @@ jobs:
 
       - name: Run the Bruno collection
         id: bruno
+        if: steps.gate.outputs.run_full == 'true'
         run: npx --yes @usebruno/cli@4.2.1 run --env Local --reporter-json "$GITHUB_WORKSPACE/bruno-results.json"
         working-directory: apps/api/bruno
 
@@ -206,6 +314,7 @@ jobs:
       # passed to the API) in Chromium, signed in through the real screens as the second writer.
       # A security-policy block or page error fails them.
       - name: Serve the web app
+        if: steps.gate.outputs.run_full == 'true'
         run: |
           docker run -d --name web --network host -e SITE_ADDRESS=:4173 -e API_UPSTREAM=localhost:3001 \
             -e SUPABASE_URL -e SUPABASE_ANON_KEY ink-web:ci
@@ -237,25 +346,28 @@ jobs:
       # libraries it needs are installed every time.
       - name: Find the Playwright version
         id: playwright
+        if: steps.gate.outputs.run_full == 'true'
         working-directory: apps/web
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Restore Chromium
         id: chromium
+        if: steps.gate.outputs.run_full == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       - name: Install Chromium
-        if: steps.chromium.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.run_full == 'true' && steps.chromium.outputs.cache-hit != 'true'
         run: pnpm --filter @ink/web exec playwright install --with-deps --only-shell chromium
 
       - name: Install Chromium's system libraries
-        if: steps.chromium.outputs.cache-hit == 'true'
+        if: steps.gate.outputs.run_full == 'true' && steps.chromium.outputs.cache-hit == 'true'
         run: pnpm --filter @ink/web exec playwright install-deps chromium
 
       - name: Browser tests
+        if: steps.gate.outputs.run_full == 'true'
         env:
           E2E_EMAIL: ${{ env.SECOND_EMAIL }}
           E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
@@ -264,7 +376,7 @@ jobs:
 
       - name: The embeddings were really made
         id: embeddings
-        if: (success() || failure()) && steps.supabase.outcome == 'success' && steps.prepare.outcome == 'success' && steps.bruno.outcome == 'success'
+        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.supabase.outcome == 'success' && steps.prepare.outcome == 'success' && steps.bruno.outcome == 'success'
         run: |
           eval "$(supabase status -o env | sed 's/^/export /')"
           count=$(psql "$DB_URL" -tA -c "select count(*) from public.piece_embeddings")
@@ -276,26 +388,32 @@ jobs:
           fi
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.gate.outputs.run_full == 'true'
         with:
           python-version: "3.11"
 
       - name: Install the contract checker
+        if: steps.gate.outputs.run_full == 'true'
         run: python -m pip install schemathesis==4.34.4
 
       - name: Check the contract checker
+        if: steps.gate.outputs.run_full == 'true'
         run: node apps/api/ci/test-contract-checker.mjs
 
       - name: Check deletion-link log filtering
+        if: steps.gate.outputs.run_full == 'true'
         run: |
           sample='http://localhost:5173/delete-account#t=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq'
           filtered=$(printf '%s\n' "$sample" | sed -E 's/(#t=)[A-Za-z0-9_-]{43}/\1[filtered]/g')
           [ "$filtered" = 'http://localhost:5173/delete-account#t=[filtered]' ]
 
       - name: Prepare contract fixtures
+        if: steps.gate.outputs.run_full == 'true'
         run: node apps/api/ci/contract-fixtures.mjs
 
       - name: Check the API contract
         id: contract
+        if: steps.gate.outputs.run_full == 'true'
         run: |
           schemathesis --config-file apps/api/ci/schemathesis.toml run http://127.0.0.1:3001/docs/json \
             --max-examples 3 --generation-deterministic \
@@ -304,10 +422,11 @@ jobs:
           node apps/api/ci/check-contract-report.mjs contract-results.json
 
       - name: Check trusted tunnel ingress against the real API
+        if: steps.gate.outputs.run_full == 'true'
         run: bash apps/api/ci/trusted-ingress.sh
 
       - name: Write the summary
-        if: always()
+        if: always() && steps.gate.outputs.run_full == 'true'
         env:
           EMBEDDINGS_OUTCOME: ${{ steps.embeddings.outcome }}
           CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
@@ -325,7 +444,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Logs
-        if: failure()
+        if: failure() && steps.gate.outputs.run_full == 'true'
         run: |
           docker logs api 2>&1 | sed -E 's/(#t=)[A-Za-z0-9_-]{43}/\1[filtered]/g' > api.out.log || true
           docker logs web > web.out.log 2>&1 || true
@@ -335,7 +454,7 @@ jobs:
 
       # The whole logs and the Bruno report, to download from the run page when a check fails.
       - name: Keep the logs
-        if: failure()
+        if: failure() && steps.gate.outputs.run_full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-check-logs
