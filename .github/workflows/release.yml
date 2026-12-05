@@ -205,6 +205,7 @@ jobs:
       issues: write
       pull-requests: write
       actions: read
+      packages: read
     steps:
       # Credentials remain persisted so git push origin "$TAG" can authenticate.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,12 +221,21 @@ jobs:
           GITHUB_API_URL: ${{ github.api_url }}
         run: node .github/verify-release-ci.mjs --no-wait
 
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Verify release version ordering before publishing
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          MINOR: ${{ needs.prepare.outputs.major }}.${{ needs.prepare.outputs.minor }}
           GITHUB_API_URL: ${{ github.api_url }}
         run: |
           git fetch --tags origin

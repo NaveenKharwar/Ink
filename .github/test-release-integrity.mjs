@@ -100,10 +100,14 @@ function makeRun({
   };
 }
 
-function makeImageMetadataJson(version) {
+function makeImageMetadataJson(version, revision = SHA) {
+  const labels = { "org.opencontainers.image.version": version };
+  if (revision !== null) {
+    labels["org.opencontainers.image.revision"] = revision;
+  }
   return JSON.stringify({
-    "linux/amd64": { config: { Labels: { "org.opencontainers.image.version": version } } },
-    "linux/arm64": { config: { Labels: { "org.opencontainers.image.version": version } } },
+    "linux/amd64": { config: { Labels: labels } },
+    "linux/arm64": { config: { Labels: labels } },
   });
 }
 
@@ -511,6 +515,11 @@ describe("promote-release.mjs", () => {
       "api:0.4": null,
       "embedder:0.4": null,
     },
+    exactMetadataJson = {
+      "web:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+      "api:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+      "embedder:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+    },
     postPromoteDigestOverrides = {},
     inspectErrors = {},
   } = {}) {
@@ -542,7 +551,13 @@ describe("promote-release.mjs", () => {
         const [, name, tag] = m;
 
         if (format === "{{json .Image}}") {
-          const ver = rollingVersions[`${name}:${tag}`];
+          const key = `${name}:${tag}`;
+          if (Object.prototype.hasOwnProperty.call(exactMetadataJson, key)) {
+            const raw = exactMetadataJson[key];
+            if (!raw) return { ok: false, stdout: "", stderr: "ERROR: not found" };
+            return { ok: true, stdout: raw, stderr: "" };
+          }
+          const ver = rollingVersions[key];
           if (!ver) return { ok: false, stdout: "", stderr: "ERROR: not found" };
           return { ok: true, stdout: makeImageMetadataJson(ver), stderr: "" };
         }
@@ -687,6 +702,7 @@ describe("promote-release.mjs", () => {
           token: "test-token",
           sha: SHA,
           version: "0.4.0",
+          minor: "0.4",
           apiUrl: API_BASE,
           execImpl,
           fetchImpl,
@@ -694,6 +710,205 @@ describe("promote-release.mjs", () => {
         }),
       /v0\.4\.0 is older than the published GitHub Release v0\.5\.0/
     );
+  });
+
+  test("verifyPublishOrdering blocks publish-release retry when a newer version is partially promoted in GHCR without a Git tag or Release", async () => {
+    const { execImpl, fetchImpl } = makeMockEnv({
+      tags: ["v0.3.3"],
+      releases: [{ tag_name: "v0.3.3", draft: false, prerelease: false }],
+      rollingVersions: {
+        "web:latest": "0.5.0",
+        "api:latest": "0.4.0",
+        "embedder:latest": "0.4.0",
+        "web:0.4": "0.4.0",
+        "api:0.4": "0.4.0",
+        "embedder:0.4": "0.4.0",
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        verifyPublishOrdering({
+          repo: REPO,
+          token: "test-token",
+          sha: SHA,
+          version: "0.4.0",
+          minor: "0.4",
+          apiUrl: API_BASE,
+          execImpl,
+          fetchImpl,
+          log: () => {},
+        }),
+      /Rolling tag ghcr\.io\/naveenkharwar\/ink-web:latest already points to newer version 0\.5\.0/
+    );
+  });
+
+  test("verifyPublishOrdering rejects missing exact-version image", async () => {
+    const { execImpl, fetchImpl } = makeMockEnv({
+      tags: ["v0.3.3"],
+      releases: [{ tag_name: "v0.3.3", draft: false, prerelease: false }],
+      rollingVersions: {
+        "web:latest": "0.4.0",
+        "api:latest": "0.4.0",
+        "embedder:latest": "0.4.0",
+        "web:0.4": "0.4.0",
+        "api:0.4": "0.4.0",
+        "embedder:0.4": "0.4.0",
+      },
+      exactMetadataJson: {
+        "web:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+        "api:0.4.0": null,
+        "embedder:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        verifyPublishOrdering({
+          repo: REPO,
+          token: "test-token",
+          sha: SHA,
+          version: "0.4.0",
+          minor: "0.4",
+          apiUrl: API_BASE,
+          execImpl,
+          fetchImpl,
+          log: () => {},
+        }),
+      /Exact-version image ghcr\.io\/naveenkharwar\/ink-api:0\.4\.0 is missing or inaccessible/
+    );
+  });
+
+  test("verifyPublishOrdering rejects mismatched version, revision, or malformed metadata on exact-version image", async () => {
+    // Mismatched revision on arm64 platform (ambiguous multi-arch metadata).
+    const mismatchedArchJson = JSON.stringify({
+      "linux/amd64": { config: { Labels: { "org.opencontainers.image.version": "0.4.0", "org.opencontainers.image.revision": SHA } } },
+      "linux/arm64": { config: { Labels: { "org.opencontainers.image.version": "0.4.0", "org.opencontainers.image.revision": OTHER_SHA } } },
+    });
+    const envMismatch = makeMockEnv({
+      tags: ["v0.3.3"],
+      releases: [{ tag_name: "v0.3.3", draft: false, prerelease: false }],
+      rollingVersions: {
+        "web:latest": "0.4.0",
+        "api:latest": "0.4.0",
+        "embedder:latest": "0.4.0",
+        "web:0.4": "0.4.0",
+        "api:0.4": "0.4.0",
+        "embedder:0.4": "0.4.0",
+      },
+      exactMetadataJson: {
+        "web:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+        "api:0.4.0": mismatchedArchJson,
+        "embedder:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        verifyPublishOrdering({
+          repo: REPO,
+          token: "test-token",
+          sha: SHA,
+          version: "0.4.0",
+          minor: "0.4",
+          apiUrl: API_BASE,
+          execImpl: envMismatch.execImpl,
+          fetchImpl: envMismatch.fetchImpl,
+          log: () => {},
+        }),
+      /reports org\.opencontainers\.image\.revision/
+    );
+
+    // Malformed JSON metadata fails closed.
+    const envMalformed = makeMockEnv({
+      tags: ["v0.3.3"],
+      releases: [{ tag_name: "v0.3.3", draft: false, prerelease: false }],
+      rollingVersions: {
+        "web:latest": "0.4.0",
+        "api:latest": "0.4.0",
+        "embedder:latest": "0.4.0",
+        "web:0.4": "0.4.0",
+        "api:0.4": "0.4.0",
+        "embedder:0.4": "0.4.0",
+      },
+      exactMetadataJson: {
+        "web:0.4.0": "{not-json",
+        "api:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+        "embedder:0.4.0": makeImageMetadataJson("0.4.0", SHA),
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        verifyPublishOrdering({
+          repo: REPO,
+          token: "test-token",
+          sha: SHA,
+          version: "0.4.0",
+          minor: "0.4",
+          apiUrl: API_BASE,
+          execImpl: envMalformed.execImpl,
+          fetchImpl: envMalformed.fetchImpl,
+          log: () => {},
+        }),
+      /Failed to parse image metadata JSON/
+    );
+  });
+
+  test("verifyPublishOrdering fails closed on registry errors", async () => {
+    const { execImpl, fetchImpl } = makeMockEnv({
+      tags: ["v0.3.3"],
+      releases: [{ tag_name: "v0.3.3", draft: false, prerelease: false }],
+      inspectErrors: {
+        "ghcr.io/naveenkharwar/ink-embedder:latest": "ERROR: 503 Service Unavailable",
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        verifyPublishOrdering({
+          repo: REPO,
+          token: "test-token",
+          sha: SHA,
+          version: "0.4.0",
+          minor: "0.4",
+          apiUrl: API_BASE,
+          execImpl,
+          fetchImpl,
+          log: () => {},
+        }),
+      /503 Service Unavailable/
+    );
+  });
+
+  test("verifyPublishOrdering succeeds for an idempotent retry when all three exact images and rolling tags match", async () => {
+    const { execImpl, fetchImpl } = makeMockEnv({
+      tags: ["v0.4.0"],
+      existingTagSha: SHA,
+      releases: [{ tag_name: "v0.4.0", draft: false, prerelease: false }],
+      rollingVersions: {
+        "web:latest": "0.4.0",
+        "api:latest": "0.4.0",
+        "embedder:latest": "0.4.0",
+        "web:0.4": "0.4.0",
+        "api:0.4": "0.4.0",
+        "embedder:0.4": "0.4.0",
+      },
+    });
+
+    const res = await verifyPublishOrdering({
+      repo: REPO,
+      token: "test-token",
+      sha: SHA,
+      version: "0.4.0",
+      minor: "0.4",
+      apiUrl: API_BASE,
+      execImpl,
+      fetchImpl,
+      log: () => {},
+    });
+    assert.deepEqual(res.verifiedImages, ["web", "api", "embedder"]);
+    assert.equal(res.tagCheck.exists, true);
   });
 
   test("rejects direct push or non-Release-Please PR before mutating any GHCR tags", async () => {
@@ -860,6 +1075,7 @@ describe("static workflow alignment for ci.yml and release.yml", () => {
     assert.equal((releaseYaml.match(/node \.github\/verify-release-ci\.mjs --no-wait/g) ?? []).length, 2);
     assert.match(releaseYaml, /node \.github\/promote-release\.mjs\b/);
     assert.match(releaseYaml, /node \.github\/promote-release\.mjs --verify-publish-ordering/);
+    assert.match(releaseYaml, /publish-release:[\s\S]*?packages: read/);
     assert.doesNotMatch(releaseYaml, /upload-artifact|download-artifact/);
     assert.match(releaseYaml, /\.github\/release-notes\.sh "\$VERSION" > release-notes\.md/);
   });

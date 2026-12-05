@@ -205,37 +205,53 @@ export function inspectImageDigest(ref, { allowNotFound = false, cwd = process.c
   return digest.toLowerCase();
 }
 
-/** Extracts stable OCI image versions from `docker buildx imagetools inspect --format '{{json .Image}}'` output. */
-export function extractImageVersionsFromJson(rawJson, ref) {
+/** Extracts stable OCI image metadata (version and optional revision) from `imagetools inspect --format '{{json .Image}}'`. */
+export function extractImageMetadataFromJson(rawJson, ref, { requireRevision = false } = {}) {
   let parsed;
   try {
     parsed = JSON.parse(rawJson);
   } catch (err) {
     throw new Error(`Failed to parse image metadata JSON for ${ref}: ${err.message}`);
   }
-  if (!parsed || typeof parsed !== "object") {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`Unexpected image metadata structure for ${ref}.`);
   }
 
   // Handle single-platform ({ config: { Labels } }) and multi-platform ({ "linux/amd64": { config: { Labels } }, ... }).
   const configs = parsed.config ? [parsed] : Object.values(parsed);
-  const versions = [];
+  const metadata = [];
   for (const entry of configs) {
-    const label = entry?.config?.Labels?.["org.opencontainers.image.version"];
-    if (typeof label !== "string" || label.trim() === "") {
-      throw new Error(`Rolling image ${ref} is missing org.opencontainers.image.version label.`);
+    if (!entry || typeof entry !== "object") {
+      throw new Error(`Malformed platform image metadata entry for ${ref}.`);
     }
-    const semver = parseStableVersion(label);
-    if (!semver) {
-      throw new Error(`Rolling image ${ref} has non-semver org.opencontainers.image.version '${label}'.`);
+    const labels = entry?.config?.Labels;
+    const versionLabel = labels?.["org.opencontainers.image.version"];
+    if (typeof versionLabel !== "string" || versionLabel.trim() === "") {
+      throw new Error(`Image ${ref} is missing org.opencontainers.image.version label.`);
     }
-    versions.push(semver);
+    const version = parseStableVersion(versionLabel);
+    if (!version) {
+      throw new Error(`Image ${ref} has non-semver org.opencontainers.image.version '${versionLabel}'.`);
+    }
+
+    const revisionLabel = labels?.["org.opencontainers.image.revision"];
+    let revision = null;
+    if (requireRevision) {
+      if (typeof revisionLabel !== "string" || !SHA_RE.test(revisionLabel.trim())) {
+        throw new Error(`Image ${ref} is missing or has invalid org.opencontainers.image.revision '${revisionLabel ?? ""}'.`);
+      }
+      revision = revisionLabel.trim().toLowerCase();
+    } else if (typeof revisionLabel === "string" && SHA_RE.test(revisionLabel.trim())) {
+      revision = revisionLabel.trim().toLowerCase();
+    }
+
+    metadata.push({ version, revision });
   }
 
-  if (versions.length === 0) {
-    throw new Error(`Rolling image ${ref} returned no platform image metadata.`);
+  if (metadata.length === 0) {
+    throw new Error(`Image ${ref} returned no platform image metadata.`);
   }
-  return versions;
+  return metadata;
 }
 
 /** Inspects a rolling GHCR tag (:latest or :<minor>) and ensures it does not already point to a higher version. */
@@ -258,15 +274,53 @@ export function verifyRollingTagNotNewer(ref, exactVersion, { cwd = process.cwd(
     throw new Error(`Failed to inspect rolling tag ${ref}: ${detail || "unknown error"}`);
   }
 
-  const versions = extractImageVersionsFromJson(res.stdout, ref);
-  for (const existing of versions) {
-    if (compareVersions(exact, existing) < 0) {
+  const metadata = extractImageMetadataFromJson(res.stdout, ref, { requireRevision: false });
+  for (const existing of metadata) {
+    if (compareVersions(exact, existing.version) < 0) {
       throw new Error(
-        `Rolling tag ${ref} already points to newer version ${existing.raw}; refusing to move it backwards to ${exact.raw}.`
+        `Rolling tag ${ref} already points to newer version ${existing.version.raw}; refusing to move it backwards to ${exact.raw}.`
       );
     }
   }
-  return versions[0];
+  return metadata[0].version;
+}
+
+/** Verifies an exact-version GHCR image exists and every platform matches the expected version and commit SHA. */
+export function verifyExactImageIdentity(ref, { version, sha, cwd = process.cwd(), execImpl = defaultExec }) {
+  const expectedVersion = parseStableVersion(version);
+  if (!expectedVersion) {
+    throw new Error(`Invalid release version '${version}'. Expected MAJOR.MINOR.PATCH.`);
+  }
+  if (!SHA_RE.test(sha ?? "")) {
+    throw new Error(`Invalid release commit SHA '${sha ?? ""}'.`);
+  }
+
+  const res = execImpl(
+    "docker",
+    ["buildx", "imagetools", "inspect", "--format", "{{json .Image}}", ref],
+    cwd
+  );
+  if (!res.ok) {
+    const detail = `${res.stderr}\n${res.stdout}`.trim();
+    throw new Error(`Exact-version image ${ref} is missing or inaccessible: ${detail || "unknown error"}`);
+  }
+
+  const metadata = extractImageMetadataFromJson(res.stdout, ref, { requireRevision: true });
+  const targetSha = sha.toLowerCase();
+  for (const entry of metadata) {
+    if (entry.version.raw !== expectedVersion.raw) {
+      throw new Error(
+        `Exact-version image ${ref} reports org.opencontainers.image.version '${entry.version.raw}', expected '${expectedVersion.raw}'.`
+      );
+    }
+    if (entry.revision !== targetSha) {
+      throw new Error(
+        `Exact-version image ${ref} reports org.opencontainers.image.revision '${entry.revision}', expected '${targetSha}'.`
+      );
+    }
+  }
+
+  return metadata;
 }
 
 /**
@@ -328,12 +382,19 @@ export function verifyCandidatesAndImmutability({
   return results;
 }
 
-/** Verifies publish-release ordering against both Git tags and GitHub Releases, plus tag ownership. */
+/**
+ * Verifies publish-release ordering against Git tags, GitHub Releases, and (by default)
+ * live GHCR rolling tags and exact-version image identities, plus existing tag ownership.
+ */
 export async function verifyPublishOrdering({
   repo,
   token,
   sha,
   version,
+  minor,
+  images = DEFAULT_IMAGES,
+  imagePrefix = "ghcr.io/naveenkharwar/ink-",
+  verifyRegistry = true,
   apiUrl = "https://api.github.com",
   cwd = process.cwd(),
   execImpl = defaultExec,
@@ -343,6 +404,10 @@ export async function verifyPublishOrdering({
   const parsed = parseStableVersion(version);
   if (!parsed) {
     throw new Error(`Invalid release version '${version}'. Expected MAJOR.MINOR.PATCH.`);
+  }
+  const expectedMinor = `${parsed.major}.${parsed.minor}`;
+  if (minor !== undefined && minor !== "" && minor !== expectedMinor) {
+    throw new Error(`Minor tag '${minor}' does not match version '${version}' (expected '${expectedMinor}').`);
   }
   if (!SHA_RE.test(sha ?? "")) {
     throw new Error(`Invalid release commit SHA '${sha ?? ""}'.`);
@@ -363,10 +428,26 @@ export async function verifyPublishOrdering({
   });
   const tagCheck = verifyTagOwnership({ version: parsed.raw, sha, cwd, execImpl });
 
+  const verifiedImages = [];
+  if (verifyRegistry) {
+    for (const name of images) {
+      const image = `${imagePrefix}${name}`;
+      verifyRollingTagNotNewer(`${image}:latest`, parsed.raw, { cwd, execImpl });
+      verifyRollingTagNotNewer(`${image}:${expectedMinor}`, parsed.raw, { cwd, execImpl });
+      verifyExactImageIdentity(`${image}:${parsed.raw}`, {
+        version: parsed.raw,
+        sha,
+        cwd,
+        execImpl,
+      });
+      verifiedImages.push(name);
+    }
+  }
+
   log(
-    `Publish ordering verified for v${parsed.raw} (latest tag: ${tagOrdering.latest?.tag ?? "none"}, latest release: ${releaseOrdering.latest?.tag ?? "none"}).`
+    `Publish ordering verified for v${parsed.raw} (latest tag: ${tagOrdering.latest?.tag ?? "none"}, latest release: ${releaseOrdering.latest?.tag ?? "none"}${verifyRegistry ? `, verified GHCR images: ${verifiedImages.join(", ")}` : ""}).`
   );
-  return { tagOrdering, releaseOrdering, tagCheck };
+  return { tagOrdering, releaseOrdering, tagCheck, verifiedImages };
 }
 
 /** Executes all pre-promotion safety checks, promotes by immutable digest, and verifies resulting digests. */
@@ -398,11 +479,14 @@ export async function verifyAndPromoteRelease({
   }
 
   // 1 & 2. Strict stable semver ordering (Git tags + GitHub Releases) and existing Git tag ownership.
+  // Registry rolling-tag and immutability checks run in step 4 before any GHCR tag mutation.
   const { tagOrdering, releaseOrdering, tagCheck } = await verifyPublishOrdering({
     repo,
     token,
     sha,
     version: parsed.raw,
+    minor: expectedMinor,
+    verifyRegistry: false,
     apiUrl,
     cwd,
     execImpl,
@@ -488,6 +572,9 @@ async function main() {
         token: process.env.GH_TOKEN ?? "",
         sha: process.env.SHA ?? "",
         version: process.env.VERSION ?? process.env.EXACT ?? "",
+        minor: process.env.MINOR,
+        imagePrefix: process.env.IMAGE_PREFIX ?? "ghcr.io/naveenkharwar/ink-",
+        verifyRegistry: true,
         apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
       });
     } else {
