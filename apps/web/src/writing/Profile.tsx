@@ -12,6 +12,7 @@ import { SideColumn } from "./SideColumn";
 import { Signature } from "./Signature";
 import { FadeScroll } from "../ui/FadeScroll";
 import { PRIVACY_URL } from "../lib/site";
+import { AUTH_RESEND_SECONDS, formatAuthWait } from "../lib/authTiming";
 
 type Props = {
   account: Account;
@@ -322,15 +323,12 @@ function Memory() {
   );
 }
 
-// Seconds before "Send again" appears, as on the sign-in code screen.
-const RESEND_AFTER = 20;
-
 // The ways this writer can get in (not how they signed in this time, which Ink can't tell):
 // Google once linked; a password once set; otherwise the email code. Adding or changing the
-// password starts with an emailed link that works for 2 hours, once, on any device.
+// password starts with an emailed link that works for 10 minutes, once, on any device.
 function SigningIn({ email, google, hasPassword }: { email: string; google: boolean; hasPassword: boolean }) {
   const [sent, setSent] = useState(false);
-  const [left, setLeft] = useState(RESEND_AFTER);
+  const [left, setLeft] = useState(AUTH_RESEND_SECONDS);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -342,14 +340,14 @@ function SigningIn({ email, google, hasPassword }: { email: string; google: bool
 
   // One email per click.
   const send = async () => {
-    if (sending) return;
+    if (sending || (sent && left > 0)) return;
     setSending(true);
     setMessage(null);
     const result = await sendPasswordLink(email);
     setSending(false);
     if (!result.ok) return setMessage(PASSWORD_TEXT[result.problem]);
     setSent(true);
-    setLeft(RESEND_AFTER);
+    setLeft(AUTH_RESEND_SECONDS);
   };
 
   return (
@@ -383,10 +381,10 @@ function SigningIn({ email, google, hasPassword }: { email: string; google: bool
           <p className="m-0 max-w-[440px]">
             Check your email. We sent a link to <span className="font-medium">{email}</span>.
           </p>
-          <p className="mt-1 mb-0 text-[13px] leading-[18px] text-ink-muted">It works once, for 2 hours, on any device.</p>
+          <p className="mt-1 mb-0 text-[13px] leading-[18px] text-ink-muted">It works once, for 10 minutes, on any device.</p>
           <div className="mt-3 flex items-center gap-4 text-[13px] leading-[18px] text-ink-muted">
             {left > 0 ? (
-              <span>Send again in 0:{String(left).padStart(2, "0")}</span>
+              <span>Send again in {formatAuthWait(left)}</span>
             ) : (
               <button type="button" onClick={() => void send()} className={`cursor-pointer border-0 bg-transparent p-0 font-medium text-ink underline ${focusRing}`}>
                 Send again

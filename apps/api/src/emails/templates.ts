@@ -44,7 +44,7 @@ export const SUPABASE_TEMPLATES: SupabaseTemplate[] = [
       title("Choose your password"),
       text("You asked to add or change the password on your Ink account. Open the link below, on any device, to choose it.", { padding: "12px 32px 20px 32px" }),
       button("{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery", "Choose my password"),
-      text("This link works for 2 hours and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
+      text("This link works for 10 minutes and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
       text("If this wasn't you, ignore this email. Your account stays as it is.", { padding: "0 32px 24px 32px", size: 15, quiet: true })
     ])
   }

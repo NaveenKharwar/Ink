@@ -58,7 +58,7 @@ export async function saveSeasons(choice: SeasonChoice): Promise<boolean> {
 
 type PasswordResult = { ok: true } | { ok: false; problem: PasswordProblem };
 
-// Adding or changing a password starts with an email: a link that works for 2 hours and only once, and opens on
+// Adding or changing a password starts with an email: a link that works for 10 minutes and only once, and opens on
 // any device. The link opens /set-password (auth/SetPasswordPage), which asks for the new password there.
 export async function sendPasswordLink(email: string): Promise<PasswordResult> {
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${SET_PASSWORD}` });
