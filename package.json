@@ -9,6 +9,7 @@
     "dev": "turbo run dev",
     "db:migrate": "pnpm --filter @ink/api db:migrate",
     "lint": "turbo run lint",
+    "release:notes": "node scripts/release-notes.mjs --draft",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test"
   },

@@ -17,6 +17,7 @@ import { NotHere } from "./NotHere";
 import { PieceView } from "./PieceView";
 import { Profile } from "./Profile";
 import { SearchDialog } from "./SearchDialog";
+import { UpdateNotice } from "./UpdateNotice";
 import { Sidebar } from "./Sidebar";
 import { Tether, type TetherState } from "./Tether";
 import { useDesktopLayout } from "./useDesktopLayout";
@@ -522,6 +523,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
 
         {thread}
         {search}
+        <UpdateNotice userId={userId} />
       </div>
     );
   }
@@ -609,6 +611,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       </div>
       {thread}
       {search}
+      <UpdateNotice userId={userId} />
     </div>
   );
 }

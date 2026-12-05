@@ -1,0 +1,11 @@
+{
+  "0.3.0": [
+    "Ink lets you know when a newer version is ready, and waits until your writing is saved before reloading.",
+    "You can see what changed in the new version right after reloading.",
+    "Pictures you replace stay safe while syncing, and scrolling on phones feels steadier."
+  ],
+  "0.2.0": [
+    "Pictures you replace stay safe while syncing.",
+    "Added safeguards to keep your writing and account safe."
+  ]
+}
