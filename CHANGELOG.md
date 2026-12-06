@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/NaveenKharwar/Ink/compare/v0.4.0...v0.4.1) (2026-12-06)
+
+
+### Performance Improvements
+
+* **web:** build static assets natively ([1ee386f](https://github.com/NaveenKharwar/Ink/commit/1ee386f32071da8f8d9c98b59aab139e42fa9be8))
+
 ## [0.4.0](https://github.com/NaveenKharwar/Ink/compare/v0.3.3...v0.4.0) (2026-12-05)
 
 
