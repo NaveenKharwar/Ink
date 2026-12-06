@@ -13,6 +13,7 @@ import { Cover } from "./Cover";
 import { LinkCard } from "./LinkCard";
 import { PicturePicker } from "./PicturePicker";
 import { PictureView } from "./PictureView";
+import { SlashMenu } from "./SlashMenu";
 import { StyleCards } from "./StyleCards";
 import type { OpenedPiece } from "../lib/openPiece";
 import { pieceAddress } from "../lib/route";
@@ -199,6 +200,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
           <div className="mx-auto max-w-[640px]">
             <EditorContent editor={editor} />
             <LinkCard editor={editor} />
+            <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} />
             <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />
             <StyleCards shown={showCards} wide={wide} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
           </div>

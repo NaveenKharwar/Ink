@@ -65,12 +65,13 @@ function Tool({
       type="button"
       aria-label={label}
       aria-pressed={active}
+      title={label}
       // Keep the writer's selection in the page.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+      className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
         wide ? "w-10" : "w-[34px]"
-      } ${active ? "bg-surface-hover" : "bg-transparent"}`}
+      } ${active ? "bg-surface-hover text-ink hover:bg-line/75" : "bg-transparent text-ink/75 hover:bg-surface-hover hover:text-ink"}`}
     >
       {children}
     </button>
@@ -100,6 +101,24 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   });
   const run = () => editor.chain().focus();
   const [linking, setLinking] = useState(false);
+
+  // WAI-ARIA toolbar roving arrow-key navigation across toolbar buttons (skipping inputs like LinkField).
+  const onToolbarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])"));
+    if (buttons.length === 0) return;
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (current === -1) return;
+    e.preventDefault();
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? buttons.length - 1
+          : (current + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
 
   // Each writing style has its own tools (see WritingStyles in the design system).
   const bold = { key: "bold", label: "Bold", active: active.bold, onClick: () => run().toggleBold().run(), icon: <span className="font-serif text-[19px] font-semibold">B</span> };
@@ -225,7 +244,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   if (!wide) {
     const typing = keyboardInset > 0;
     return (
-      <div role="toolbar" aria-label="Formatting" className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1">
+      <div role="toolbar" aria-label="Formatting" onKeyDown={onToolbarKeyDown} className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1">
         <div className={`flex min-w-0 flex-1 items-center ${scrollRow}`}>{toolButtons}</div>
         <div aria-hidden="true" className="mx-1.5 h-6 w-px shrink-0 bg-line" />
         {typing ? (
@@ -276,6 +295,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         ref={bar}
         role="toolbar"
         aria-label="Formatting"
+        onKeyDown={onToolbarKeyDown}
         inert={tucked}
         className={`absolute bottom-3 box-border flex min-h-14 flex-wrap items-center rounded-bar border border-line bg-surface px-3 ${SLIDE} ${
           wide ? "right-[calc(var(--scrollbar-w)+16px)] left-[calc(var(--scrollbar-w)+16px)]" : "right-3.5 left-3.5"
@@ -287,7 +307,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
           type="button"
           onClick={() => setTucked(true)}
           aria-label="Hide the tool bar"
-          className="absolute -top-[15px] left-1/2 flex h-4 w-11 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-md border border-b-0 border-line bg-surface p-0 text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          title="Hide the tool bar"
+          className="absolute -top-[15px] left-1/2 flex h-4 w-11 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-md border border-b-0 border-line bg-surface p-0 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
         >
           <ChevronIcon size={12} />
         </button>
@@ -315,7 +336,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
           type="button"
           onClick={() => setTucked(false)}
           aria-label="Show the tool bar"
-          className="absolute bottom-0 left-1/2 flex h-7 w-14 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-line bg-surface p-0 text-ink-muted shadow-[0_-2px_10px_rgba(0,0,0,0.05)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          title="Show the tool bar"
+          className="absolute bottom-0 left-1/2 flex h-7 w-14 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-line bg-surface p-0 text-ink-muted shadow-[0_-2px_10px_rgba(0,0,0,0.05)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
         >
           <ChevronIcon size={14} up />
         </button>
