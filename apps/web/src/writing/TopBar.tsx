@@ -69,7 +69,7 @@ export function TopBar({
 }: Props) {
   return (
     <div className={`flex shrink-0 items-center justify-between gap-2 ${wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className={`flex min-w-0 items-center ${wide ? "gap-2.5" : "gap-1.5"}`}>
         {showMenuButton && (
           <button type="button" onClick={onMenu} aria-label="Open menu" className={`touch-44 h-10 w-10 shrink-0 ${iconButton}`}>
             <MenuIcon />
@@ -91,7 +91,7 @@ export function TopBar({
         )}
         {wide && !note && dates && <span className="min-w-0 truncate pl-1 text-[13px] text-ink-muted">{dates}</span>}
       </div>
-      <div className="flex shrink-0 items-center gap-2 text-[13px] text-ink-muted">
+      <div className={`flex shrink-0 items-center text-[13px] text-ink-muted ${wide ? "gap-2" : "gap-1"}`}>
         {wide && save !== "idle" && (
           <>
             <span aria-live="polite">{SAVE_LONG[save]}</span>

@@ -46,7 +46,7 @@ export function ColourSchemes() {
         <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Colours</h2>
       </legend>
       <p id="colours-help" className="mt-2 mb-0 text-ink-muted">Your colours are saved on this device.</p>
-      <div className="mt-3 grid grid-cols-3 gap-3">
+      <div className="mt-3 grid grid-cols-3 gap-2.5 wide:gap-3">
         {SCHEMES.map((s) => (
           <SchemeCard
             key={s.value}
@@ -64,7 +64,7 @@ export function ColourSchemes() {
         role="switch"
         aria-checked={choice === "system"}
         onClick={() => change(choice === "system" ? shown : "system")}
-        className={`-mx-2 mt-3 flex min-h-11 w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-4 rounded-md border-0 bg-transparent px-2 text-left transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none ${focusRing}`}
+        className={`-mx-3 mt-3 flex min-h-12 w-[calc(100%+1.5rem)] cursor-pointer items-center justify-between gap-4 rounded-md border-0 bg-transparent px-3 py-2.5 text-left transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none ${focusRing}`}
       >
         <span className="font-medium">Follow my device</span>
         <span className="flex items-center gap-3">
@@ -84,7 +84,7 @@ export function ColourSchemes() {
               <path d="M8 12.5l2.7 2.7L16 9.8" />
             </svg>
             <span>{remembered ? "Applied to the whole app and saved on this device." : "Applied for this visit. This device can’t remember the choice."}</span>
-            <button type="button" onClick={undoChange} className={`min-h-11 min-w-11 shrink-0 cursor-pointer border-0 bg-transparent p-0 text-ink underline transition-colors duration-150 hover:text-ink/70 motion-reduce:transition-none ${focusRing}`}>
+            <button type="button" onClick={undoChange} className={`min-h-11 min-w-11 shrink-0 cursor-pointer border-0 bg-transparent px-2 py-0 text-ink underline transition-colors duration-150 hover:text-ink/70 motion-reduce:transition-none ${focusRing}`}>
               Undo
             </button>
           </>

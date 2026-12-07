@@ -85,7 +85,7 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
       </div>
 
       <FadeScroll scrollbar="scrolling" className="grow">
-        <div className={`mx-auto max-w-[560px] box-content px-[var(--page-gutter)] ${wide ? "pt-12 pb-12" : "pt-7 pb-10"}`}>
+        <div className={`mx-auto max-w-[560px] box-content px-[var(--page-gutter)] ${wide ? "pt-12 pb-12" : "pt-6 pb-14"}`}>
           <h1 tabIndex={-1} className={`m-0 w-fit rounded-sm font-display font-normal leading-[1.2] ${wide ? "text-[30px]" : "text-[26px]"} ${focusRing}`}>Profile</h1>
           <PenName initial={account.penName ?? ""} />
           <Section>
@@ -189,7 +189,7 @@ function listOf(names: string[]): string {
 }
 
 function Section({ children }: { children: ReactNode }) {
-  return <section className="mt-8 border-t border-line pt-5">{children}</section>;
+  return <section className="mt-7 border-t border-line pt-6">{children}</section>;
 }
 
 function Note({ children }: { children: ReactNode }) {
@@ -268,7 +268,7 @@ function PenName({ initial }: { initial: string }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   return (
-    <section className="mt-7">
+    <section className="mt-6">
       <label htmlFor="pen-name" className="block font-semibold">
         Pen name <span className="font-normal text-ink-muted">(optional)</span>
       </label>
@@ -327,7 +327,7 @@ function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChan
       <p id="seasons-help" className="mt-2 mb-0 max-w-[440px] text-ink-muted">
         Ink groups your writing by season. This choice follows your account. Automatic uses each device’s time zone.
       </p>
-      <div className="mt-3 flex flex-col gap-1">
+      <div className="mt-3 flex flex-col gap-1.5">
         {SEASON_OPTIONS.map((o) => (
           <ChoiceRow key={o.value} name="seasons" value={o.value} label={o.label} sub={o.sub} checked={choice === o.value} onChoose={() => pick(o.value)} />
         ))}
@@ -341,7 +341,7 @@ function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChan
 // One choice among several (Seasons): a radio, its name and one line of what it means.
 function ChoiceRow({ name, value, label, sub, checked, onChoose }: { name: string; value: string; label: string; sub: string; checked: boolean; onChoose: () => void }) {
   return (
-    <label className={`-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
+    <label className={`-mx-3 flex min-h-12 cursor-pointer items-start gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
       <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="mt-[3px] h-4 w-4 shrink-0 accent-ink" />
       <span>
         <span className="block font-medium">{label}</span>
@@ -361,7 +361,7 @@ function Memory() {
         Ink uses what you write to find related pieces and bring old lines back. Your writing is private in Ink and is never
         used to train models. To keep a piece out of these suggestions, open its Echoes panel and turn off “Ink remembers this”
         when the option is available.{" "}
-        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={`touch-44 font-medium text-ink underline underline-offset-2 ${focusRing}`}>
+        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={`touch-44 inline-block font-medium text-ink underline underline-offset-2 ${focusRing}`}>
           Privacy<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </p>
@@ -522,7 +522,7 @@ const linkButton = `min-h-11 min-w-11 max-w-full shrink-0 cursor-pointer border-
 
 function WayIn({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="flex min-h-8 flex-wrap items-center gap-x-2.5">
+    <li className="flex min-h-11 flex-wrap items-center gap-x-2.5">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-muted" aria-hidden="true">
         <path d="M5 12.5l4.5 4.5L19 7.5" />
       </svg>

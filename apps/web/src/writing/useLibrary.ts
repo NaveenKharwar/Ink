@@ -6,6 +6,8 @@ export type Library = {
   /** Null until the first answer arrives. */
   items: LibraryItem[] | null;
   refresh: () => void;
+  patchItem: (id: string, patch: Partial<Pick<LibraryItem, "status" | "includeInMemory">>) => void;
+  removeItem: (id: string) => void;
 };
 
 /**
@@ -32,5 +34,11 @@ export function useLibrary(): Library {
   }, [tick]);
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
-  return { items, refresh };
+  const patchItem = useCallback((id: string, patch: Partial<Pick<LibraryItem, "status" | "includeInMemory">>) => {
+    setItems((prev) => (prev ? prev.map((item) => (item.id === id ? { ...item, ...patch } : item)) : prev));
+  }, []);
+  const removeItem = useCallback((id: string) => {
+    setItems((prev) => (prev ? prev.filter((item) => item.id !== id) : prev));
+  }, []);
+  return { items, refresh, patchItem, removeItem };
 }

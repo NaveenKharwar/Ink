@@ -49,13 +49,13 @@ export function CoverStyles({
       <p id="cover-style-help" className="mt-2 mb-0 max-w-[440px] text-ink-muted">
         How a cover banner sits at the top of a piece. This choice follows your account.
       </p>
-      <div className="mt-3 flex flex-col gap-1">
+      <div className="mt-3 flex flex-col gap-1.5">
         {COVER_STYLES.map((s) => {
           const checked = choice === s.value;
           return (
             <label
               key={s.value}
-              className={`-mx-3 flex min-h-14 cursor-pointer items-center justify-between gap-4 rounded-md px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none ${
+              className={`-mx-3 flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none wide:gap-4 ${
                 checked ? "bg-surface-hover" : ""
               }`}
             >

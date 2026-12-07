@@ -18,7 +18,7 @@ const pieceSummary = piece.omit({ content: true });
 const listBody = z.object({ items: z.array(pieceSummary), nextCursor: z.string().nullable() });
 const libraryBody = z.object({
   items: z.array(
-    piece.pick({ id: true, title: true, status: true, style: true, language: true, isFragment: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) })
+    piece.pick({ id: true, title: true, status: true, style: true, language: true, isFragment: true, includeInMemory: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) })
   )
 });
 const markedLine = z.object({ text: z.string(), marks: z.array(z.tuple([z.number().int(), z.number().int()])) });

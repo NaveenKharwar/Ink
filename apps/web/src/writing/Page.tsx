@@ -214,12 +214,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       }
       caretAnchorTop.current = null;
     }
-    if (editor) {
+    if (wide && editor) {
       requestAnimationFrame(() => {
         if (!editor.isDestroyed) editor.view.dom.focus({ preventScroll: true });
       });
     }
-  }, [inFocus, editor]);
+  }, [inFocus, editor, wide]);
 
   return (
     <>

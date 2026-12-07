@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PieceStatus, PieceStyle, RelatedNote } from "@ink/schemas";
 import { TETHER_VISITS, countTetherVisit, type Account } from "../lib/account";
-import { sync } from "../lib/localSave";
+import { pieces } from "../lib/api";
+import { bufferKey } from "../lib/buffer";
+import { buffer, sync } from "../lib/localSave";
 import { onSaved } from "../lib/savedEvents";
 import { allAddress, PICTURES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
 import { deviceTimeZone, groupBySeason, resolveSeasonSet, seasonText } from "../lib/seasons";
@@ -510,6 +512,33 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         style={view.style}
         onStyle={(style) => narrowAll({ season: view.season, filter: view.filter, style })}
         onOpen={openPiece}
+        onSetStatus={async (id, status) => {
+          const prev = library.items?.find((x) => x.id === id)?.status;
+          library.patchItem(id, { status });
+          try {
+            await pieces.setStatus(id, status);
+          } catch {
+            if (prev) library.patchItem(id, { status: prev });
+            library.refresh();
+          }
+        }}
+        onSetInMemory={async (id, includeInMemory) => {
+          const prev = library.items?.find((x) => x.id === id)?.includeInMemory;
+          library.patchItem(id, { includeInMemory });
+          try {
+            await pieces.setInMemory(id, includeInMemory);
+          } catch {
+            if (prev !== undefined) library.patchItem(id, { includeInMemory: prev });
+            library.refresh();
+          }
+        }}
+        onDelete={async (id) => {
+          await pieces.remove(id);
+          await buffer.remove(bufferKey(userId, id)).catch(() => undefined);
+          library.removeItem(id);
+          shell.close(id);
+          library.refresh();
+        }}
       />
     ) : (
       <PieceView
