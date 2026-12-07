@@ -234,7 +234,7 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
   return createPortal(
     <div
       style={{ left: menu.left, top: menu.top }}
-      className={`fixed z-40 w-[248px] overflow-hidden rounded-panel border border-line-strong bg-surface p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] ${
+      className={`fixed z-40 w-[248px] overflow-hidden rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)] ${
         menu.above ? "-translate-y-full" : ""
       }`}
     >

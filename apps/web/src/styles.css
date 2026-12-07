@@ -7,7 +7,7 @@
      lib/beside.ts is the same rule). The paper fills what is left between the sheets: 820px at
      1448px, wider on a bigger screen, its text always in a 640px column. */
   --sheet-width: clamp(290px, calc(290px + (100vw - 1448px) * 0.15), 360px);
-  --sheet-gap: 24px;
+  --sheet-gap: 12px;
   --scrollbar-w: 12px;
   --paper-width: calc(100vw - 2 * (var(--sheet-width) + var(--sheet-gap)));
   --phone-sheet-width: 300px;
@@ -16,7 +16,7 @@
      its gap (17px on phone, 32px on desktop). */
   --page-gutter: 24px;
   /* A piece's cover: across the whole paper, above the writing. */
-  --cover-height: clamp(150px, 22vw, 220px);
+  --cover-height: clamp(190px, 26vw, 280px);
   @variant wide {
     --page-gutter: 48px;
   }
@@ -24,42 +24,52 @@
 
 /* App colours. A scheme is a set of these variables: the whole app follows the device unless the
    writer picked a scheme (data-scheme on <html>). Any element can carry data-scheme to show one,
-   which the Profile cards use. The light schemes share one base (and the green accent); Saffron then
-   warms the ground and takes an orange accent, and Paper changes the greys and the ink and tints the side
-   sheets light grey. Night is the dark one, with the same green lightened. */
+   which the Profile cards use. Paper is the light default (cool-mineral stone desk, archival cotton
+   paper, botanical moss accent); Saffron warms the ground to gold with a rust accent; Night is the
+   warm dark companion with lightened moss green. */
 :root,
 [data-scheme="saffron"],
 [data-scheme="paper"] {
-  --ground: #efe8dc;
-  --surface: #fdfaf3;
-  /* The side sheets (the menu and Echoes); the same as the page unless a scheme tints them. */
-  --sheet: var(--surface);
-  --line: #e6dccb;
-  --ink: #1a1a1a;
-  --on-ink: #ffffff;
-  --ink-muted: #666560;
-  --accent: #456f0c;
-  --danger: #9a4a3c;
-  --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  --dash: color-mix(in srgb, var(--accent) 35%, var(--surface));
-  --surface-hover: #f5efe3;
-  --line-strong: #dccfb9;
-  --ink-subtle: #777777;
-  --stanza: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  --ground: #ebebe7;
+  --surface: #fcfcfa;
+  /* The side sheets (the menu and Echoes); softly tinted in Paper, matched to surface in Saffron and Night. */
+  --sheet: #f5f5f2;
+  --line: #e0e0da;
+  --ink: #17181a;
+  --on-ink: #fcfcfa;
+  --ink-muted: #5d5e5b;
+  --accent: #2f6b3c;
+  --danger: #9b4437;
+  --accent-soft: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --dash: color-mix(in srgb, var(--accent) 42%, var(--surface));
+  --surface-hover: #eaeae4;
+  --row-hover: rgba(23, 24, 26, 0.045);
+  --line-strong: #c8c8c0;
+  --ink-subtle: #757773;
+  --stanza: color-mix(in srgb, var(--accent) 65%, var(--surface));
   --scrim: rgba(20, 20, 20, 0.28);
-  --ad-line: #d6d6d4;
-  --season-winter: #5b7fa6;
-  --season-spring: #c2567e;
-  --season-summer: #a96d14;
-  --season-monsoon: #2f7d6d;
-  --season-autumn: #c0582b;
-  --notes-dot: rgba(26, 26, 26, 0.09);
-  /* The faint sunset under a style card's name. */
-  --card-warmth: rgba(248, 225, 206, 0.8);
-  --card-warmth-firm: rgba(250, 234, 221, 0.94);
+  --ad-line: #d4d4ce;
+  --season-winter: #425b78;
+  --season-spring: #8c3e5b;
+  --season-summer: #7a4e0e;
+  --season-monsoon: #225a4e;
+  --season-autumn: #8a3f1f;
+  --notes-dot: rgba(23, 24, 26, 0.09);
+  /* The veil under a style card's name so it reads cleanly over the painting's lower edge. */
+  --card-warmth: rgba(252, 252, 250, 0.84);
+  --card-warmth-firm: rgba(252, 252, 250, 0.96);
   /* The loader: sunset, from the sign-in painting. Deeper on light grounds, peach on dark ones. */
   --loader: #c8683f;
   --loader-on-ink: #f2b99a;
+  --shadow-side-l: 2px 0 10px rgba(24, 22, 18, 0.04);
+  --shadow-side-r: -2px 0 10px rgba(24, 22, 18, 0.04);
+  --shadow-menu: 0 8px 24px rgba(24, 22, 18, 0.10);
+  --shadow-dialog: 0 24px 60px rgba(24, 22, 18, 0.18);
+  --shadow-bar: 0 6px 20px rgba(24, 22, 18, 0.08);
+  --shadow-control: 0 2px 8px rgba(24, 22, 18, 0.08);
+  --glass-bg: color-mix(in srgb, var(--surface) 80%, transparent);
+  --glass-border: color-mix(in srgb, var(--line-strong) 75%, transparent);
+  --shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--shadow-bar);
   color-scheme: light;
 }
 
@@ -67,33 +77,50 @@
 [data-scheme="saffron"] {
   --ground: #f4e2bd;
   --surface: #fffaf0;
+  --sheet: var(--surface);
   --line: #e8d3a8;
   --line-strong: #dcc08a;
   --surface-hover: #fbf0da;
+  --row-hover: rgba(26, 26, 26, 0.045);
+  --ink: #1a1a1a;
+  --on-ink: #ffffff;
+  --ink-muted: #666560;
+  --ink-subtle: #777777;
   --accent: #9a501d;
+  --danger: #9a4a3c;
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --dash: color-mix(in srgb, var(--accent) 35%, var(--surface));
   --stanza: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  --ad-line: #d8cfbd;
+  --season-winter: #5b7fa6;
+  --season-spring: #c2567e;
+  --season-summer: #a96d14;
+  --season-monsoon: #2f7d6d;
+  --season-autumn: #c0582b;
+  --notes-dot: rgba(26, 26, 26, 0.09);
+  --card-warmth: rgba(248, 225, 206, 0.8);
+  --card-warmth-firm: rgba(250, 234, 221, 0.94);
 }
 
-/* Paper is plain white with black ink, the opposite of Night, and keeps the green accent. It is
-   also what a light device shows when the writer has not picked a scheme. */
+/* Paper is Mineral Paper: cool-mineral stone desk, archival cotton sheet, botanical moss accent.
+   It is also what a light device shows when the writer has not picked a scheme. */
 :root:not([data-scheme]),
 [data-scheme="paper"] {
-  --ground: #ffffff;
-  --surface: #ffffff;
-  --line: #e4e4e4;
-  --ink: #000000;
-  --ink-muted: #555555;
-  --ink-subtle: #6b6b6b;
-  --sheet: #f6f6f6;
-  --surface-hover: #ebebeb;
-  --line-strong: #cfcfcf;
-  --ad-line: #d6d6d6;
-  --notes-dot: rgba(0, 0, 0, 0.09);
-}
-
-/* The season colours are deeper on Paper's white ground, so a season's name stays readable. */
-:root:not([data-scheme]),
-[data-scheme="paper"] {
+  --ground: #ebebe7;
+  --surface: #fcfcfa;
+  --sheet: #f5f5f2;
+  --line: #e0e0da;
+  --line-strong: #c8c8c0;
+  --ink: #17181a;
+  --on-ink: #fcfcfa;
+  --ink-muted: #5d5e5b;
+  --ink-subtle: #757773;
+  --surface-hover: #eaeae4;
+  --row-hover: rgba(23, 24, 26, 0.045);
+  --accent: #2f6b3c;
+  --danger: #9b4437;
+  --ad-line: #d4d4ce;
+  --notes-dot: rgba(23, 24, 26, 0.09);
   --season-winter: color-mix(in srgb, #5b7fa6 72%, #000);
   --season-spring: color-mix(in srgb, #c2567e 72%, #000);
   --season-summer: color-mix(in srgb, #a96d14 72%, #000);
@@ -115,6 +142,7 @@
     --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--surface));
     --dash: color-mix(in srgb, var(--accent) 40%, var(--surface));
     --surface-hover: #252119;
+    --row-hover: rgba(237, 237, 236, 0.05);
     --line-strong: #36302a;
     --ink-subtle: #7a7b7e;
     --stanza: color-mix(in srgb, var(--accent) 50%, var(--surface));
@@ -130,6 +158,15 @@
     --card-warmth-firm: rgba(30, 25, 23, 0.94);
     --loader: #f2b99a;
     --loader-on-ink: #c8683f;
+    --shadow-side-l: 4px 0 14px rgba(0, 0, 0, 0.25);
+    --shadow-side-r: -4px 0 14px rgba(0, 0, 0, 0.25);
+    --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-dialog: 0 24px 60px rgba(0, 0, 0, 0.60);
+    --shadow-bar: 0 6px 20px rgba(0, 0, 0, 0.42);
+    --shadow-control: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --glass-bg: color-mix(in srgb, var(--surface) 82%, transparent);
+    --glass-border: color-mix(in srgb, var(--line-strong) 85%, transparent);
+    --shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-bar);
     color-scheme: dark;
   }
 }
@@ -147,6 +184,7 @@
   --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--surface));
   --dash: color-mix(in srgb, var(--accent) 40%, var(--surface));
   --surface-hover: #252119;
+  --row-hover: rgba(237, 237, 236, 0.05);
   --line-strong: #36302a;
   --ink-subtle: #7a7b7e;
   --stanza: color-mix(in srgb, var(--accent) 50%, var(--surface));
@@ -162,6 +200,15 @@
   --card-warmth-firm: rgba(30, 25, 23, 0.94);
   --loader: #f2b99a;
   --loader-on-ink: #c8683f;
+  --shadow-side-l: 4px 0 14px rgba(0, 0, 0, 0.25);
+  --shadow-side-r: -4px 0 14px rgba(0, 0, 0, 0.25);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-dialog: 0 24px 60px rgba(0, 0, 0, 0.60);
+  --shadow-bar: 0 6px 20px rgba(0, 0, 0, 0.42);
+  --shadow-control: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --glass-bg: color-mix(in srgb, var(--surface) 82%, transparent);
+  --glass-border: color-mix(in srgb, var(--line-strong) 85%, transparent);
+  --shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-bar);
   color-scheme: dark;
 }
 
@@ -178,6 +225,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-dash: var(--dash);
   --color-surface-hover: var(--surface-hover);
+  --color-row-hover: var(--row-hover);
   --color-line-strong: var(--line-strong);
   --color-ink-subtle: var(--ink-subtle);
   --color-ad-line: var(--ad-line);
@@ -627,15 +675,19 @@ body {
   .quiet-note { animation: none; }
 }
 
-/* A fine paper grain on the ground. The sheets and the paper are opaque, so it only shows around them. Saffron
-   grains in faint warm brown, Paper in grey. Night has a solid ground, no grain. */
+/* A fine paper grain on the ground. The sheets and the paper are opaque, so it only shows around them.
+   Saffron grains in faint warm brown; Paper and Night keep a clean solid ground. */
 :root {
+  --grain: #59472e;
+  --grain-strength: 0;
+}
+[data-scheme="saffron"] {
   --grain: #59472e;
   --grain-strength: 0.1;
 }
 [data-scheme="paper"] {
-  --grain: #000;
-  --grain-strength: 0.15;
+  --grain: #3c3e3a;
+  --grain-strength: 0;
 }
 [data-scheme="night"] {
   --grain: #fff;
@@ -643,8 +695,8 @@ body {
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-scheme]) {
-    --grain: #000;
-    --grain-strength: 0.15;
+    --grain: #3c3e3a;
+    --grain-strength: 0;
   }
 }
 @media (prefers-color-scheme: dark) {

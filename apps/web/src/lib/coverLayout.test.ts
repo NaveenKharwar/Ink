@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { COVER_ASPECT, coverLayout, middleCrop } from "./coverLayout.ts";
 
 const photo = { width: 2400, height: 1600 };
-const desktop = { width: 820, height: 220 };
+const desktop = { width: 820, height: 280 };
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.01, `${a} ≈ ${b}`);
 
 test("on desktop the chosen crop fills the band exactly", () => {

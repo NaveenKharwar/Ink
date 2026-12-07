@@ -68,7 +68,7 @@ export function Dialog({ title, wide, onClose, focusTitle = false, className = "
         onKeyDown={onKeyDown}
         className={`z-50 box-border flex flex-col overflow-hidden bg-surface text-ink ${
           wide
-            ? `fixed top-1/2 left-1/2 max-h-[calc(100vh-48px)] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line-strong shadow-[0_24px_60px_rgba(0,0,0,0.20)] ${className}`
+            ? `fixed top-1/2 left-1/2 max-h-[calc(100vh-48px)] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line-strong shadow-[var(--shadow-dialog)] ${className}`
             : "fixed inset-0 h-dvh"
         }`}
       >

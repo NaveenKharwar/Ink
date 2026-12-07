@@ -13,7 +13,7 @@
 //    in step (one shared factor), then keeps filling what is left in the same proportion, so the
 //    side sheets touch the window edges on a big screen and no ground is left empty.
 
-export const SHEET_GAP = 24;
+export const SHEET_GAP = 12;
 export const SHEET_MIN = 290;
 export const SHEET_MAX = 360;
 const SHEET_GROWS_FROM = 1448; // the window width where the sheets start to grow (and the paper stops at 820)
@@ -22,7 +22,7 @@ const SHEET_GROWTH = 0.15;
 export const sheetWidth = (viewport: number) => Math.round(Math.min(SHEET_MAX, Math.max(SHEET_MIN, SHEET_MIN + (viewport - SHEET_GROWS_FROM) * SHEET_GROWTH)));
 /** A side sheet and its gap: the room a paper keeps clear on a side that has one. */
 export const sheetRoom = (viewport: number) => sheetWidth(viewport) + SHEET_GAP;
-export const READER_GAP = 24;
+export const READER_GAP = 12;
 /** Below this window width, while reading, the menu and Echoes both step aside, so the page and the reading paper keep room for their words. */
 export const PANEL_ASIDE_BELOW = 1280;
 /** A paper narrower than this gets smaller side margins, so its words keep as much width as possible. */

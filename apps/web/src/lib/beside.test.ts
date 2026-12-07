@@ -69,7 +69,7 @@ test("a side sheet is 290px up to 1448px wide, then grows to 360px", () => {
   assert.ok(sheetWidth(1700) > 290 && sheetWidth(1700) < 360);
   assert.equal(sheetWidth(1920), 360);
   assert.equal(sheetWidth(2560), 360);
-  assert.equal(sheetRoom(1920), 384);
+  assert.equal(sheetRoom(1920), 372);
 });
 
 test("opening the menu while it has stepped aside puts the reading paper away, and closing the menu brings it back", () => {

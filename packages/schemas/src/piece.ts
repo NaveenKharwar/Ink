@@ -18,7 +18,9 @@ export type PieceStyle = z.infer<typeof pieceStyle>;
 const percent = z.number().min(0).max(100);
 export const pictureCrop = z.object({ x: percent, y: percent, width: percent.positive(), height: percent.positive() });
 export type PictureCrop = z.infer<typeof pictureCrop>;
-export const pieceCover = z.object({ id: z.string().uuid(), crop: pictureCrop });
+export const coverStyle = z.enum(["crisp", "mounted", "deckled", "curve", "vignette"]);
+export type CoverStyle = z.infer<typeof coverStyle>;
+export const pieceCover = z.object({ id: z.string().uuid(), crop: pictureCrop, style: coverStyle.optional() });
 export type PieceCover = z.infer<typeof pieceCover>;
 
 // The writer's pictures, as the Pictures page lists them.

@@ -1,4 +1,6 @@
+import type { CoverStyle } from "@ink/schemas";
 import type { User } from "@supabase/supabase-js";
+import { coverStyleFromStored } from "./coverStyle";
 import { passwordProblemOf, type PasswordProblem } from "./password";
 import { SET_PASSWORD } from "./passwordLink";
 import type { SeasonChoice } from "./seasons";
@@ -10,6 +12,7 @@ export type Account = {
   email: string;
   penName: string | null;
   seasons: SeasonChoice;
+  coverStyle: CoverStyle;
   hasPassword: boolean;
   via: "google" | "code";
   // How many visits have shown the thread to Echoes (it stops after TETHER_VISITS).
@@ -26,6 +29,7 @@ export function accountOf(user: User): Account {
     email: user.email ?? "",
     penName,
     seasons: CHOICES.includes(meta.seasons) ? meta.seasons : "auto",
+    coverStyle: coverStyleFromStored(meta.cover_style),
     hasPassword: meta.has_password === true,
     via: Array.isArray(providers) && providers.includes("google") ? "google" : "code",
     tetherVisits: typeof meta.tether_visits === "number" && meta.tether_visits >= 0 ? meta.tether_visits : 0
@@ -53,6 +57,11 @@ export async function savePenName(name: string): Promise<boolean> {
 
 export async function saveSeasons(choice: SeasonChoice): Promise<boolean> {
   const { error } = await supabase.auth.updateUser({ data: { seasons: choice } });
+  return !error;
+}
+
+export async function saveCoverStyle(style: CoverStyle): Promise<boolean> {
+  const { error } = await supabase.auth.updateUser({ data: { cover_style: style } });
   return !error;
 }
 

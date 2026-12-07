@@ -1,3 +1,4 @@
+import type { CoverStyle } from "@ink/schemas";
 import { docToPlainText, META_FIELD, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
@@ -34,6 +35,7 @@ type Props = {
   /** A piece that already exists (loaded before this page is shown); none for a new piece. */
   opened: OpenedPiece | null;
   wide: boolean;
+  defaultCoverStyle: CoverStyle;
   /** Where the piece lives: "Now", "Summer", "Monsoon 2025". */
   season: string;
   /** When the piece was written and last edited, as one line; null for a new page. */
@@ -51,7 +53,7 @@ type Props = {
 const EDITOR_ATTRIBUTES = { "aria-label": "Your writing", spellcheck: "false" };
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
-export function Page({ pieceId, userId, opened, wide, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, onFocusChange }: Props) {
+export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, onFocusChange }: Props) {
   // The piece is a Yjs document: it merges with what other devices write.
   // Loaded before the editor exists, so the editor starts from the piece and adds nothing on top.
   const [ydoc] = useState(() => {
@@ -106,7 +108,9 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       ),
       Collaboration.configure({ document: ydoc })
     ],
-    autofocus: "end",
+    // Focus at the start when opening an existing piece so the cover and opening stay in view,
+    // and at the end on a new blank page.
+    autofocus: opened ? "start" : "end",
     editorProps: {
       attributes: EDITOR_ATTRIBUTES,
       handleClickOn: (view, pos, _node, _nodePos, event) => {
@@ -237,7 +241,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
             onClick={() => toggleFocus(false)}
             aria-label="Exit focus"
             title="Exit focus (Esc)"
-            className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+            className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[var(--shadow-control)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             <ExitFocusIcon />
           </button>
@@ -266,7 +270,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       {!wide && toolbar}
       <FadeScroll ref={scroller} scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
-        <Cover cover={cover} onCover={setCover} wide={wide} focusMode={inFocus} />
+        <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />
         <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
           <div className="mx-auto max-w-[640px]">
             <EditorContent editor={editor} />

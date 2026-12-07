@@ -23,10 +23,10 @@ export function ConnectionsButton({ open, onToggle, compact = false }: Props) {
   const state: MarkState = pressed ? "press" : open ? "active" : hovered ? "hover" : "rest";
   const hiddenCue = (compact || !wide) && !open && !pressed;
   const buttonStyle = compact
-    ? `pointer-events-auto border bg-surface/95 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-surface-hover ${
+    ? `pointer-events-auto border bg-surface/95 shadow-[var(--shadow-control)] hover:bg-surface-hover ${
         open ? "border-accent/25" : "border-accent/15 hover:border-accent/30"
       }`
-    : `border bg-transparent hover:bg-surface-hover ${
+    : `border bg-transparent hover:bg-row-hover ${
         open ? "border-accent/25" : "border-accent/12 hover:border-accent/25"
       }`;
 

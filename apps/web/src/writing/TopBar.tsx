@@ -46,7 +46,7 @@ type Props = {
 };
 
 const iconButton =
-  "flex cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "flex cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 export function TopBar({
   wide,
@@ -130,7 +130,7 @@ export function TopBar({
             onClick={onFocus}
             aria-label="Focus"
             title="Focus"
-            className={`${iconButton} touch-44 h-9 w-9 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink motion-reduce:transition-none`}
+            className={`${iconButton} touch-44 h-9 w-9 text-ink-muted hover:text-ink`}
           >
             <FocusIcon />
           </button>

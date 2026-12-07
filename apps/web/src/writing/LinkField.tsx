@@ -41,7 +41,7 @@ export function LinkField({
   };
 
   return (
-    <div className={`${className} z-30 flex items-center gap-2 rounded-md border border-line-strong bg-surface p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)]`}>
+    <div className={`${className} z-30 flex items-center gap-2 rounded-md border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]`}>
       <input
         ref={input}
         aria-label="Link address"
