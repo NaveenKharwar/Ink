@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/NaveenKharwar/Ink/compare/v0.4.1...v0.5.0) (2026-12-07)
+
+
+### Features
+
+* **profile:** improve account accessibility and controls ([#107](https://github.com/NaveenKharwar/Ink/issues/107)) ([c4d1e69](https://github.com/NaveenKharwar/Ink/commit/c4d1e6905c720a83fe3f9c75963c8888a40ce855))
+* **web:** polish paper editor, slash menu, focus mode, and echoes split ([#109](https://github.com/NaveenKharwar/Ink/issues/109)) ([1fc6f2f](https://github.com/NaveenKharwar/Ink/commit/1fc6f2fadc43810a07fda12df3e76c5c669a9622))
+
 ## [0.4.1](https://github.com/NaveenKharwar/Ink/compare/v0.4.0...v0.4.1) (2026-12-06)
 
 
