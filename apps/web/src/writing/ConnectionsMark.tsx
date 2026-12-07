@@ -1,83 +1,77 @@
-import { useEffect, useRef, useState } from "react";
-import { blend, easeOut, hoverShape, isJoined, MARK_MS, SHAPES, SPOKE_WIDTH, type MarkShape, type MarkState } from "../lib/connectionsMark";
-import { prefersReducedMotion } from "../lib/motion";
+import { useEffect, useState } from "react";
+import { BASE_CORNERS, isJoined, project3D, type Corner, type MarkState } from "../lib/connectionsMark";
+import { useMediaQuery } from "../lib/useMediaQuery";
 
 type Props = {
   state: MarkState;
+  hovered?: boolean;
+  cue?: boolean;
   size?: number;
 };
 
-// The mark for Echoes: three ink dots joined by threads, still at rest. Ink in colour at rest and on hover;
-// the accent once pressed or open, because that is what the accent means: this leads to other writing.
-// It moves only when the writer hovers, presses or opens it, never on its own, and not at all with
-// reduced motion.
-export function ConnectionsMark({ state, size = 28 }: Props) {
-  const [shape, setShape] = useState<MarkShape>(SHAPES[state]);
-  const current = useRef<MarkShape>(SHAPES[state]);
+// The mark for Echoes: three accent ink-drop dots joined by hairline threads.
+// Still at rest after a single 2.4s cue when closed or entering Focus mode; on pointer
+// hover (when reduced motion is off), the three corners orbit in 3D perspective;
+// pressed or open settles at -12°.
+export function ConnectionsMark({ state, hovered = false, cue = false, size = 28 }: Props) {
+  const joined = isJoined(state);
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const orbiting = (state === "hover" || (hovered && state !== "press") || (cue && !joined)) && !reduced;
+  const [corners, setCorners] = useState<readonly [Corner, Corner, Corner]>(BASE_CORNERS);
 
   useEffect(() => {
-    const from = current.current;
-    const to = SHAPES[state];
-    if (prefersReducedMotion()) {
-      current.current = to;
-      setShape(to);
+    if (!orbiting) {
+      setCorners(BASE_CORNERS);
       return;
     }
     let frame = 0;
     let start: number | null = null;
-    let hoverStart: number | null = null;
     const step = (now: number) => {
       start ??= now;
-      const t = Math.min(1, (now - start) / MARK_MS);
-      if (t < 1) {
-        current.current = blend(from, to, easeOut(t));
-      } else if (state === "hover") {
-        // Hovered: once the dots are in place they keep drifting gently, until the pointer leaves.
-        hoverStart ??= now;
-        current.current = hoverShape(now - hoverStart);
-      } else {
-        current.current = to;
-      }
-      setShape(current.current);
-      if (t < 1 || state === "hover") frame = requestAnimationFrame(step);
+      setCorners(project3D(now - start));
+      frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [state]);
+  }, [orbiting]);
 
-  const { a, b, c, hub } = shape;
+  const [a, b, c] = corners;
+  const poly = `${a.p[0]},${a.p[1]} ${b.p[0]},${b.p[1]} ${c.p[0]},${c.p[1]}`;
+  const path = `M${a.p[0]} ${a.p[1]} L${b.p[0]} ${b.p[1]} L${c.p[0]} ${c.p[1]} Z`;
+
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
       aria-hidden="true"
-      // Pressed and open: the whole triangle tilts a little about its middle.
-      style={{ transformOrigin: "50% 58%", transform: isJoined(state) ? "rotate(-14deg)" : "rotate(0deg)" }}
-      className={`transition-[color,transform] duration-500 ease-out motion-reduce:transition-none ${isJoined(state) ? "text-accent" : "text-ink"}`}
+      style={{ transformOrigin: "50% 56%" }}
+      className={`text-accent transition-transform duration-[480ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        joined ? "-rotate-12" : "rotate-0"
+      }`}
     >
       <polygon
-        points={`${a[0]},${a[1]} ${b[0]},${b[1]} ${c[0]},${c[1]}`}
+        points={poly}
         fill="currentColor"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        strokeLinejoin="round"
-        className={`transition-opacity duration-300 motion-reduce:transition-none ${isJoined(state) ? "opacity-20" : "opacity-0"}`}
+        className={`transition-opacity duration-300 motion-reduce:transition-none ${
+          joined ? "opacity-[0.18]" : hovered ? "opacity-[0.11]" : "opacity-[0.06]"
+        }`}
       />
-      <g stroke="currentColor" strokeWidth={SPOKE_WIDTH} strokeLinecap="round" fill="none">
-        <line x1={a[0]} y1={a[1]} x2={hub[0]} y2={hub[1]} opacity={shape.sa} />
-        <line x1={b[0]} y1={b[1]} x2={hub[0]} y2={hub[1]} opacity={shape.sb} />
-        <line x1={c[0]} y1={c[1]} x2={hub[0]} y2={hub[1]} opacity={shape.sc} />
-        <g strokeWidth={shape.tw}>
-          <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} opacity={shape.ab} />
-          <line x1={a[0]} y1={a[1]} x2={c[0]} y2={c[1]} opacity={shape.ac} />
-          <line x1={b[0]} y1={b[1]} x2={c[0]} y2={c[1]} opacity={shape.bc} />
-        </g>
-      </g>
+      <path
+        d={path}
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`transition-[opacity,stroke-width] duration-250 motion-reduce:transition-none ${
+          joined ? "opacity-100" : hovered ? "opacity-[0.72]" : "opacity-[0.38]"
+        }`}
+        strokeWidth={joined ? 1.55 : 1.35}
+      />
       <g fill="currentColor">
-        <circle cx={a[0]} cy={a[1]} r={shape.ra} />
-        <circle cx={b[0]} cy={b[1]} r={shape.rb} />
-        <circle cx={c[0]} cy={c[1]} r={shape.rc} />
+        <circle cx={a.p[0]} cy={a.p[1]} r={a.r} opacity={a.o} />
+        <circle cx={b.p[0]} cy={b.p[1]} r={b.r} opacity={b.o} />
+        <circle cx={c.p[0]} cy={c.p[1]} r={c.r} opacity={c.o} />
       </g>
     </svg>
   );
