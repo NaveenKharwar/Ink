@@ -184,7 +184,10 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
   const toggleFocus = (next: boolean) => {
     if (editor && scroller.current) {
       try {
-        caretAnchorTop.current = editor.view.coordsAtPos(editor.state.selection.from).top;
+        const rect = scroller.current.getBoundingClientRect();
+        const coords = editor.view.coordsAtPos(editor.state.selection.from);
+        const visible = coords.top >= rect.top && coords.bottom <= rect.bottom;
+        caretAnchorTop.current = visible ? coords.top : null;
       } catch {
         caretAnchorTop.current = null;
       }
@@ -192,8 +195,8 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
     onFocusChange?.(next);
   };
 
-  // Keep the active line anchored vertically and keep keyboard focus inside the editor
-  // when entering or exiting Focus mode (including keyboard activation of Focus / Exit focus).
+  // Keep the active line anchored vertically (only when the caret is on screen) and keep keyboard
+  // focus inside the editor without scrolling to an off-screen caret.
   useLayoutEffect(() => {
     if (prevInFocus.current === inFocus) return;
     prevInFocus.current = inFocus;
@@ -208,7 +211,9 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       caretAnchorTop.current = null;
     }
     if (editor) {
-      requestAnimationFrame(() => editor.commands.focus());
+      requestAnimationFrame(() => {
+        if (!editor.isDestroyed) editor.view.dom.focus({ preventScroll: true });
+      });
     }
   }, [inFocus, editor]);
 
@@ -262,7 +267,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       <FadeScroll ref={scroller} scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} wide={wide} focusMode={inFocus} />
-        <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>
+        <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
           <div className="mx-auto max-w-[640px]">
             <EditorContent editor={editor} />
             <LinkCard editor={editor} />

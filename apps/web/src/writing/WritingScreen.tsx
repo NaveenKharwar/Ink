@@ -151,12 +151,12 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       } else if (focusPos === "panel") {
         setFocusPos("page");
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>(".ProseMirror")?.focus();
+          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
         });
       } else {
         setFocusMode(false);
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>(".ProseMirror")?.focus();
+          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
         });
       }
     };
