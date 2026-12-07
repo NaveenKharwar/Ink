@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 import { Loader } from "./Loader";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -16,13 +16,13 @@ export function Button({
   className = "",
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof LOOKS; busy?: boolean }) {
+}: ComponentPropsWithRef<"button"> & { look?: keyof typeof LOOKS; busy?: boolean }) {
   return (
     <button
       type="button"
       {...rest}
       disabled={busy || rest.disabled}
-      aria-busy={busy || undefined}
+      aria-busy={busy || rest["aria-busy"]}
       className={`relative h-11 cursor-pointer rounded-md px-[18px] font-medium disabled:cursor-default ${LOOKS[look]} ${focusRing} ${className}`}
     >
       <span className={busy ? "opacity-0" : undefined}>{children}</span>

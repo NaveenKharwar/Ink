@@ -5,6 +5,16 @@ import { toMarkdown } from "./markdown";
 import { picturesOf, toExportDoc, type ExportDoc } from "./piece";
 
 export type Progress = { pieces: number; pictures: number; picturesDone: number };
+export type ExportResult = { pieces: number; fileName: string; missingPictures: number; pictureListUnavailable: boolean };
+
+export function exportDownloadMessage(result: ExportResult): string {
+  const missing = result.missingPictures === 1
+    ? " 1 picture is missing."
+    : result.missingPictures > 1 ? ` ${result.missingPictures} pictures are missing.` : "";
+  const unchecked = result.pictureListUnavailable ? " Ink couldn’t check for pictures in your library." : "";
+  const retry = missing || unchecked ? " Try again for a complete copy." : "";
+  return `Downloaded ${result.fileName}.${missing}${unchecked}${retry}`;
+}
 
 const day = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 
@@ -13,7 +23,7 @@ const day = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-CA", {
  * piece and a `pictures` folder. The server only hands over the writer's own pieces and pictures,
  * as it does when they are opened; it never makes or keeps a file of the writing.
  */
-export async function downloadAllWriting(timeZone: string, set: SeasonSet, onProgress: (p: Progress) => void = () => {}): Promise<{ pieces: number; fileName: string }> {
+export async function downloadAllWriting(timeZone: string, set: SeasonSet, onProgress: (p: Progress) => void = () => {}): Promise<ExportResult> {
   const docs: ExportDoc[] = [];
   let cursor: string | undefined;
   do {
@@ -23,8 +33,9 @@ export async function downloadAllWriting(timeZone: string, set: SeasonSet, onPro
     onProgress({ pieces: docs.length, pictures: 0, picturesDone: 0 });
   } while (cursor);
 
-  // Each picture once, however many pieces use it.
-  const ids = [...new Set(docs.flatMap(picturesOf))];
+  // Include standalone uploads as well as every picture the exported pieces refer to.
+  const library = await pictures.list().catch(() => null);
+  const ids = [...new Set([...docs.flatMap(picturesOf), ...(library?.items.map((picture) => picture.id) ?? [])])];
   const pictureFiles = new Map<string, ExportFile>();
   let done = 0;
   for (const id of ids) {
@@ -32,7 +43,7 @@ export async function downloadAllWriting(timeZone: string, set: SeasonSet, onPro
       const blob = await pictures.get(id);
       pictureFiles.set(id, { path: `pictures/${id}.${pictureExtension(blob.type)}`, data: new Uint8Array(await blob.arrayBuffer()) });
     } catch {
-      // A picture that can't be fetched (deleted meanwhile) is left out; the writing still goes in.
+      // Preserve the writing and tell the writer which part of the export is incomplete.
     }
     done += 1;
     onProgress({ pieces: docs.length, pictures: ids.length, picturesDone: done });
@@ -48,5 +59,5 @@ export async function downloadAllWriting(timeZone: string, set: SeasonSet, onPro
 
   const fileName = `${folder}.zip`;
   saveFile(fileName, zipOf(files), "application/zip");
-  return { pieces: docs.length, fileName };
+  return { pieces: docs.length, fileName, missingPictures: ids.length - pictureFiles.size, pictureListUnavailable: library === null };
 }

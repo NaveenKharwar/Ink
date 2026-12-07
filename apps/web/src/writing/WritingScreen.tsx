@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PieceStatus, PieceStyle, RelatedNote } from "@ink/schemas";
 import { TETHER_VISITS, countTetherVisit, type Account } from "../lib/account";
 import { sync } from "../lib/localSave";
@@ -116,6 +116,18 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     }
   };
   const [pos, setPos] = useState<PhonePos>("page");
+  const pageMain = useRef<HTMLElement>(null);
+  const previousView = useRef<View["kind"]>(view.kind);
+  useLayoutEffect(() => {
+    const wasProfile = previousView.current === "profile";
+    previousView.current = view.kind;
+    if ((!wide && pos !== "page") || (!wasProfile && view.kind !== "profile")) return;
+    const target = pageMain.current?.querySelector("h1") ?? pageMain.current;
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    }
+  }, [pos, view.kind, wide]);
   // The piece being written; the desktop layout and the older pieces being read belong to it.
   const openPieceId = view.kind === "piece" ? view.target.id : null;
   // A piece that isn't here (someone else's, deleted, or a made-up id) has no Echoes, no thread
@@ -237,11 +249,17 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
 
   // Send what is still on the device before the token goes away (never wait more than 2s).
   const signOut = async () => {
-    await Promise.race([sync.syncAll(userId), new Promise((r) => setTimeout(r, 2000))]);
+    await Promise.race([sync.syncAll(userId).catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);
     // This device only: the writer's other devices stay signed in (a new password ends those).
-    await supabase.auth.signOut({ scope: "local" });
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) {
+      // Supabase can clear the browser's session even when its server returns an error.
+      const session = await supabase.auth.getSession();
+      if (session.error || session.data.session) return false;
+    }
     // The next writer must not land on this one's piece.
     window.history.replaceState(null, "", "/");
+    return true;
   };
 
   // Writing left on this device by an earlier visit (a crash, a closed tab, no connection)
@@ -397,6 +415,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     view.kind === "profile" ? (
       <Profile
         account={account}
+        userId={userId}
         items={library.items}
         wide={wide}
         showMenuButton={!wide || !menuVisible}
@@ -470,6 +489,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           style={reading ? { paddingLeft: reading.left, paddingRight: reading.right } : undefined}
         >
           <main
+            ref={pageMain}
             className="relative box-border flex h-full shrink-0 flex-col overflow-hidden border-x border-line bg-surface"
             style={{ width: reading ? reading.page : "var(--paper-width)", ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null) }}
           >
@@ -567,7 +587,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         <div inert={pos !== "menu"} className="h-full">
           <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
         </div>
-        <main className="relative flex h-full w-screen shrink-0 flex-col overflow-clip bg-surface">
+        <main ref={pageMain} className="relative flex h-full w-screen shrink-0 flex-col overflow-clip bg-surface">
           <div inert={pos !== "page"} className="flex h-full flex-col">
             {page}
             <UpdateNotice userId={userId} />

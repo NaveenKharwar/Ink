@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { accountOf } from "../lib/account";
 import { deletion } from "../lib/api";
 import { readDeleteLink } from "../lib/deleteLink";
-import { downloadAllWriting } from "../lib/export/downloadAll";
+import { downloadAllWriting, exportDownloadMessage } from "../lib/export/downloadAll";
 import { buffer } from "../lib/localSave";
 import { deviceTimeZone, resolveSeasonSet } from "../lib/seasons";
 import { supabase } from "../lib/supabase";
@@ -34,7 +34,8 @@ export function DeleteAccountPage() {
   const [message, setMessage] = useState<string | null>(null);
   // Signed in on this device as the same writer: the download is offered here too.
   const [signedInAs, setSignedInAs] = useState<{ userId: string; email: string; seasons: ReturnType<typeof accountOf>["seasons"] } | null>(null);
-  const [download, setDownload] = useState<"idle" | "working" | "done" | "failed">("idle");
+  const [downloading, setDownloading] = useState(false);
+  const [downloadMessage, setDownloadMessage] = useState("");
 
   useEffect(() => {
     if (!token) return;
@@ -77,14 +78,17 @@ export function DeleteAccountPage() {
   }
 
   async function downloadHere() {
-    if (!signedInAs || download === "working") return;
-    setDownload("working");
+    if (!signedInAs || downloading) return;
+    setDownloading(true);
+    setDownloadMessage("");
     try {
       const timeZone = deviceTimeZone();
-      await downloadAllWriting(timeZone, resolveSeasonSet(signedInAs.seasons, timeZone));
-      setDownload("done");
+      const result = await downloadAllWriting(timeZone, resolveSeasonSet(signedInAs.seasons, timeZone));
+      setDownloadMessage(exportDownloadMessage(result));
     } catch {
-      setDownload("failed");
+      setDownloadMessage("Ink couldn’t make the download. Check your connection and try again.");
+    } finally {
+      setDownloading(false);
     }
   }
 
@@ -107,7 +111,7 @@ export function DeleteAccountPage() {
           <>
             <Eyebrow>DELETE ACCOUNT</Eyebrow>
             <Heading>Delete your Ink account</Heading>
-            <p className="mt-2.5 mb-0 font-medium">{pending.email}</p>
+            <p className="mt-2.5 mb-0 font-medium [overflow-wrap:anywhere]">{pending.email}</p>
             <p className="mt-2 mb-0 text-auth-muted">
               {count(pending.pieces, "piece", "pieces")}
               {pending.pictures > 0 ? ` and ${count(pending.pictures, "picture", "pictures")}` : ""}, and everything Ink remembers about them, go at once, on
@@ -115,11 +119,10 @@ export function DeleteAccountPage() {
             </p>
             {sameWriter && (
               <div className="mt-4">
-                <LinkButton type="button" onClick={() => void downloadHere()} disabled={download === "working"}>
-                  {download === "working" ? "Getting your writing ready…" : "Download all my writing first"}
+                <LinkButton type="button" onClick={() => void downloadHere()} aria-disabled={downloading || undefined} aria-busy={downloading || undefined}>
+                  {downloading ? "Getting your writing ready…" : "Download all my writing first"}
                 </LinkButton>
-                {download === "done" && <p className="mt-1 mb-0 text-[13px] text-auth-muted">Downloaded.</p>}
-                {download === "failed" && <Message>Ink couldn’t make the download. Check your connection and try again.</Message>}
+                <div role="status" className="text-[13px] text-auth-muted">{downloadMessage}</div>
               </div>
             )}
             {message && <Message>{message}</Message>}

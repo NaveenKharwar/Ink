@@ -4,7 +4,7 @@ import { KEPT_OUT_BODY, MEMORY_LABEL, memoryHint } from "./keepOut";
 
 test("the switch says what each state means", () => {
   assert.equal(MEMORY_LABEL, "Ink remembers this");
-  assert.equal(memoryHint(false), "Turn off to keep it private.");
+  assert.equal(memoryHint(false), "Turn off to leave this piece out of suggestions.");
   assert.equal(memoryHint(true), "Kept out of Ink’s memory.");
 });
 

@@ -47,7 +47,9 @@ test("Profile password-link resend uses the same sixty-second wait", async ({ pa
   await page.goto("/profile");
   await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
-  await page.getByRole("button", { name: /^(Add a password|Change password)$/ }).click();
+  const password = page.getByRole("button", { name: /^(Add a password|Change password)$/ });
+  await password.click();
+  await expect(page.getByRole("status").filter({ hasText: "Check your email." })).toBeFocused();
   await expect(page.getByText("It works once, for 10 minutes, on any device.")).toBeVisible();
   await expect(page.getByText("Send again in 1:00")).toBeVisible();
   const resend = page.getByRole("button", { name: "Send again", exact: true });
@@ -64,5 +66,12 @@ test("Profile password-link resend uses the same sixty-second wait", async ({ pa
   await expect(page.getByText("Send again in 1:00")).toBeVisible();
   await expect(resend).toBeHidden();
   expect(requests).toBe(2);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(password).toBeFocused();
+  await expect(password).toBeDisabled();
+  await page.keyboard.press("Enter");
+  expect(requests).toBe(2);
+  await page.clock.fastForward(61_000);
+  await expect(password).toBeEnabled();
   expect(problems).toEqual([]);
 });
