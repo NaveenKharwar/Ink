@@ -16,10 +16,9 @@
      its gap (17px on phone, 32px on desktop). */
   --page-gutter: 24px;
   /* A piece's cover: across the whole paper, above the writing. */
-  --cover-height: 150px;
+  --cover-height: clamp(150px, 22vw, 220px);
   @variant wide {
     --page-gutter: 48px;
-    --cover-height: 220px;
   }
 }
 
