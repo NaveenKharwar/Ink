@@ -1,4 +1,9 @@
 {
+  "0.5.0": [
+    "Added Focus mode so you can write across the whole page, with Echoes and reading beside your writing still a click away.",
+    "Refined paper typography, contrast, and spacing, and added a / menu in Notes and Story for headings, lists, quotes, and pictures.",
+    "Improved Profile keyboard focus, colour choices, and export and account controls."
+  ],
   "0.4.1": [
     "Ink has stronger checks to help make updates reliable."
   ],
