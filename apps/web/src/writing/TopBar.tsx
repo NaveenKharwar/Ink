@@ -1,6 +1,6 @@
 import type { PieceLanguage, PieceStyle } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
-import { CloudIcon, MenuIcon } from "./icons";
+import { CloudIcon, FocusIcon, MenuIcon } from "./icons";
 import { ConnectionsButton } from "./ConnectionsButton";
 import { Dropdown } from "./Dropdown";
 import { STYLES } from "./StyleCards";
@@ -42,6 +42,7 @@ type Props = {
   onMenu: () => void;
   /** A short sentence about something that just happened: it takes the place of the name for a moment. */
   note: string | null;
+  onFocus?: () => void;
 };
 
 const iconButton =
@@ -63,7 +64,8 @@ export function TopBar({
   onPanelToggle,
   showMenuButton,
   onMenu,
-  note
+  note,
+  onFocus
 }: Props) {
   return (
     <div className={`flex shrink-0 items-center justify-between gap-2 ${wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
@@ -124,6 +126,17 @@ export function TopBar({
           />
         )}
         <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} />
+        {onFocus && (
+          <button
+            type="button"
+            onClick={onFocus}
+            aria-label="Focus"
+            title="Focus"
+            className={`${iconButton} touch-44 h-9 w-9 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink motion-reduce:transition-none`}
+          >
+            <FocusIcon />
+          </button>
+        )}
       </div>
     </div>
   );

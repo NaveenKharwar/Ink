@@ -10,6 +10,7 @@ type Props = {
   cover: PieceCover | null;
   onCover: (cover: PieceCover | null) => void;
   wide: boolean;
+  focusMode?: boolean;
 };
 
 type Picking = { start?: PieceCover } | null;
@@ -20,7 +21,7 @@ type Picking = { start?: PieceCover } | null;
  * none. Add a cover and Change open the picker (upload, or one of your pictures, then crop);
  * Crop reopens the crop. The options show on hover or focus, or on a tap on phones.
  */
-export function Cover({ cover, onCover, wide }: Props) {
+export function Cover({ cover, onCover, wide, focusMode = false }: Props) {
   const [picking, setPicking] = useState<Picking>(null);
   const [tapped, setTapped] = useState(false);
 
@@ -39,6 +40,7 @@ export function Cover({ cover, onCover, wide }: Props) {
   );
 
   if (!cover) {
+    if (focusMode) return null;
     return (
       <div className="px-[var(--page-gutter)] pt-4 wide:pt-8">
         <div className="mx-auto max-w-[640px]">
@@ -59,20 +61,22 @@ export function Cover({ cover, onCover, wide }: Props) {
   return (
     <div className="group relative">
       <CoverBand cover={cover} onTap={() => !wide && setTapped(!tapped)} />
-      <PictureOptions
-        shown={tapped}
-        options={[
-          { label: "Change", onClick: () => setPicking({}) },
-          { label: "Crop", onClick: () => setPicking({ start: cover }) },
-          {
-            label: "Remove",
-            onClick: () => {
-              setTapped(false);
-              onCover(null);
+      {!focusMode && (
+        <PictureOptions
+          shown={tapped}
+          options={[
+            { label: "Change", onClick: () => setPicking({}) },
+            { label: "Crop", onClick: () => setPicking({ start: cover }) },
+            {
+              label: "Remove",
+              onClick: () => {
+                setTapped(false);
+                onCover(null);
+              }
             }
-          }
-        ]}
-      />
+          ]}
+        />
+      )}
       {picker}
     </div>
   );

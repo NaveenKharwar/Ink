@@ -39,6 +39,7 @@ type Props = {
   keyboardInset?: number;
   /** Adds pictures to a Notes piece. */
   pictures: PictureAdder;
+  focusMode?: boolean;
 };
 
 // The same slide as Ink's side sheets (360ms, same curve); with reduced motion it moves at once.
@@ -91,10 +92,23 @@ function Tool({
 const SAVE_SHORT = { idle: "", saving: "Saving", saved: "Saved", device: "On this device", refused: "Not saved" } as const;
 
 // The tool bar: the style's formatting tools, then word count, language (desktop) and save state.
-export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures }: Props) {
+export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures, focusMode = false }: Props) {
   // The writer can slide the bar down with the tab on its top edge; it stays down until they
   // tap the tab left at the bottom. Nothing hides it on its own.
+  // Focus mode reuses the same tuck mechanism and restores the prior tuck state on exit.
   const [tucked, setTucked] = useState(false);
+  const wasTucked = useRef(false);
+  const prevFocus = useRef(focusMode);
+  useEffect(() => {
+    if (focusMode === prevFocus.current) return;
+    prevFocus.current = focusMode;
+    if (focusMode) {
+      wasTucked.current = tucked;
+      setTucked(true);
+    } else {
+      setTucked(wasTucked.current);
+    }
+  }, [focusMode, tucked]);
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -269,6 +283,18 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   // keyboard is up, a button to put it away (phone browsers have no key for that).
   if (!wide) {
     const typing = keyboardInset > 0;
+    if (focusMode) {
+      if (!typing) return null;
+      return (
+        <div className="pointer-events-none absolute right-3 bottom-3 z-20 flex">
+          <div className="pointer-events-auto rounded-md border border-line bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
+            <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
+              <KeyboardDownIcon />
+            </Tool>
+          </div>
+        </div>
+      );
+    }
     return (
       <div role="toolbar" aria-label="Formatting" onKeyDown={onToolbarKeyDown} className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1">
         <div className={`flex min-w-0 flex-1 items-center ${scrollRow}`}>{toolButtons}</div>

@@ -123,6 +123,20 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const [missingId, setMissingId] = useState<string | null>(null);
   const pieceMissing = openPieceId !== null && openPieceId === missingId;
   const pieceShown = view.kind === "piece" && !pieceMissing;
+  // Focus mode is temporary for the current piece; leaving or switching pieces restores the writer's layout.
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => setFocusMode(false), [openPieceId, view.kind]);
+  const inFocus = focusMode && pieceShown;
+  useEffect(() => {
+    if (!inFocus) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || searchOpen) return;
+      if (document.querySelector('[role="dialog"], [role="listbox"], [role="menu"], [role="group"][aria-label="Link"]')) return;
+      setFocusMode(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inFocus]);
   const echoesPieceId = pieceMissing ? null : openPieceId;
   useDocumentTitle(
     pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Pictures", profile: "Profile", unknown: "Not here" }[view.kind]
@@ -450,6 +464,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           }
         }}
         onMenu={onMenu}
+        inFocus={inFocus}
+        onFocusChange={setFocusMode}
       />
     );
 
@@ -461,8 +477,9 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const visible = useVisibleArea(!wide);
 
   if (wide) {
-    const panelShown = shell.panelVisible && pieceShown;
-    const reading = shell.layout.reading;
+    const effectiveMenuVisible = menuVisible && !inFocus;
+    const panelShown = shell.panelVisible && pieceShown && !inFocus;
+    const reading = inFocus ? null : shell.layout.reading;
     return (
       <div className="fixed inset-0">
         <div
@@ -471,7 +488,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         >
           <main
             className="relative box-border flex h-full shrink-0 flex-col overflow-hidden border-x border-line bg-surface"
-            style={{ width: reading ? reading.page : "var(--paper-width)", ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null) }}
+            style={{ width: reading ? reading.page : "var(--paper-width)", ...(narrowPage && !inFocus ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null) }}
           >
             {page}
             <UpdateNotice userId={userId} />
@@ -491,9 +508,9 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           )}
         </div>
         <div
-          inert={!menuVisible}
+          inert={!effectiveMenuVisible}
           className={`fixed top-10 bottom-10 left-0 z-30 flex rounded-r-panel shadow-[8px_0_24px_rgba(0,0,0,0.08)] ${SLIDE} ${
-            menuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
+            effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}
         >
           <Sidebar {...sidebarProps} onClose={shell.closeMenu} />
@@ -531,10 +548,11 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   // Phone: menu, page and panel on one track that slides; nothing overlays the page.
   // All writing, Profile and a page or piece that isn't here have no panel, so they move between
   // the menu and the page only.
+  const effectivePos: PhonePos = inFocus ? "page" : pos;
   const order: PhonePos[] = pieceShown ? ["menu", "page", "panel"] : ["menu", "page"];
-  const readerShown = view.kind === "piece" && tabs.length > 0;
+  const readerShown = view.kind === "piece" && tabs.length > 0 && !inFocus;
   const onPointerDown = (e: PointerEvent) => {
-    swipeStart.current = e.pointerType === "touch" && !typingInPage() && !searchOpen ? e.clientX : null;
+    swipeStart.current = !inFocus && e.pointerType === "touch" && !typingInPage() && !searchOpen ? e.clientX : null;
   };
   const onPointerUp = (e: PointerEvent) => {
     if (swipeStart.current == null) return;
@@ -561,18 +579,18 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         className="absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
         style={{
           width: readerShown ? "calc(200vw + 2 * var(--phone-sheet-width))" : "calc(100vw + 2 * var(--phone-sheet-width))",
-          transform: `translateX(${PHONE_OFFSET[pos]})`
+          transform: `translateX(${PHONE_OFFSET[effectivePos]})`
         }}
       >
-        <div inert={pos !== "menu"} className="h-full">
+        <div inert={effectivePos !== "menu"} className="h-full">
           <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
         </div>
         <main className="relative flex h-full w-screen shrink-0 flex-col overflow-clip bg-surface">
-          <div inert={pos !== "page"} className="flex h-full flex-col">
+          <div inert={effectivePos !== "page"} className="flex h-full flex-col">
             {page}
             <UpdateNotice userId={userId} />
           </div>
-          {pos !== "page" && (
+          {effectivePos !== "page" && (
             <button
               type="button"
               aria-label="Back to the page"
@@ -581,11 +599,11 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             />
           )}
         </main>
-        <div inert={pos !== "panel"} className="h-full">
+        <div inert={effectivePos !== "panel"} className="h-full">
           <EchoesPanel
             key={echoesPieceId ?? "none"}
             phone
-            shown={pos === "panel"}
+            shown={effectivePos === "panel"}
             pieceId={echoesPieceId}
             dates={pieceDates}
             exists={pieceShown && view.target.open}
