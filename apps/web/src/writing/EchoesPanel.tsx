@@ -16,6 +16,8 @@ const RELATED_SHOWN = 3;
 
 type Props = {
   phone?: boolean;
+  /** Flush full-height right sheet in Focus mode on desktop (no top/bottom inset or rounded corners). */
+  fullHeight?: boolean;
   /** The piece being written; none on screens that are not a piece. */
   pieceId: string | null;
   /** When the piece was written and last edited, shown at the foot on phone (desktop has it in the top bar). */
@@ -49,7 +51,7 @@ const linkClass =
 // nothing close is not shown at all. Below a divider the foot holds the piece's
 // own options: a switch for whether Ink remembers it, then, set apart, Delete. A kept-out piece has no
 // notes, and the panel says so.
-export function EchoesPanel({ phone = false, shown = true, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted }: Props) {
+export function EchoesPanel({ phone = false, fullHeight = false, shown = true, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted }: Props) {
   const found = useRelated(pieceId, exists);
   const dismissals = useDismissals(pieceId);
   const [selected, setSelected] = useState<string | null>(null);
@@ -59,6 +61,17 @@ export function EchoesPanel({ phone = false, shown = true, chosen = null, pieceI
   const [keepChoice, setKeepChoice] = useState<boolean | null>(null);
   const timeZone = deviceTimeZone();
   const panel = useRef<HTMLElement>(null);
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    if (shown && !wasShown.current) {
+      requestAnimationFrame(() => {
+        if (!panel.current?.contains(document.activeElement)) {
+          panel.current?.querySelector<HTMLElement>('[aria-label="Close panel"]')?.focus({ preventScroll: true });
+        }
+      });
+    }
+    wasShown.current = shown;
+  }, [shown]);
 
   // The note just read stays chosen when the reading paper is not beside the page (the phone's
   // reader closed, or a narrow window gave the room back): its dash, the others muted.
@@ -163,7 +176,11 @@ export function EchoesPanel({ phone = false, shown = true, chosen = null, pieceI
       aria-label="Echoes"
       data-tether="panel"
       className={`box-border flex h-full shrink-0 flex-col overflow-hidden bg-sheet ${
-        phone ? "w-[var(--phone-sheet-width)] border-l border-line" : "w-[var(--sheet-width)] rounded-l-panel border border-r-0 border-line"
+        phone
+          ? "w-[var(--phone-sheet-width)] border-l border-line"
+          : fullHeight
+            ? "w-[var(--sheet-width)] border-l border-line"
+            : "w-[var(--sheet-width)] rounded-l-panel border border-r-0 border-line"
       }`}
     >
       <div className={`flex h-14 shrink-0 items-center justify-between border-b border-line pr-3 pl-6`}>

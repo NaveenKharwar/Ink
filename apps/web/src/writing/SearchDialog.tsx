@@ -173,8 +173,8 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
       onMouseMove={() => active !== i && setActive(i)}
       className={`cursor-pointer py-3 transition-colors duration-150 motion-reduce:transition-none ${i === active ? "text-ink" : "text-ink/75"}`}
     >
-      <Marked line={r.first} className="line-clamp-2 font-serif text-[18px] leading-[25px]" />
-      {r.match && <Marked line={r.match} className="mt-1 line-clamp-2 font-serif text-[16px] leading-[23px] text-ink-muted" />}
+      <Marked line={r.first} className="line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]" />
+      {r.match && <Marked line={r.match} className="mt-1 line-clamp-2 font-serif text-[0.9375rem] leading-[1.45] text-ink-muted" />}
       <div className="mt-1 text-[12px] leading-4 text-ink-muted">{r.style ? `${r.season} · ${r.style}` : r.season}</div>
     </li>
   );
@@ -209,7 +209,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search your writing"
             spellCheck={false}
-            className="min-w-0 grow border-0 bg-transparent font-serif text-[20px] text-ink outline-none placeholder:text-ink-muted"
+            className="min-w-0 grow border-0 bg-transparent font-serif text-[1.0625rem] text-ink outline-none placeholder:text-ink-muted"
           />
           <button
             type="button"

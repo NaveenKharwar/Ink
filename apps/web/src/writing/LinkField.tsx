@@ -53,7 +53,11 @@ export function LinkField({
             e.preventDefault();
             apply();
           }
-          if (e.key === "Escape") close();
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+          }
         }}
         className="h-9 w-0 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-[14px] text-ink outline-none placeholder:text-ink-muted focus:border-accent"
       />
