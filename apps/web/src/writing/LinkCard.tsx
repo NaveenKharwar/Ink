@@ -32,6 +32,7 @@ export function LinkCard({ editor }: { editor: Editor }) {
     }
   });
   const [editing, setEditing] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   // The card sits by the link on screen, so it follows the page when it scrolls or resizes.
   const [, reposition] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -42,12 +43,27 @@ export function LinkCard({ editor }: { editor: Editor }) {
       window.removeEventListener("resize", reposition);
     };
   }, []);
-  // Leaving the link closes the editing field too.
+  // Leaving the link or moving to a different link resets editing & dismissal.
   useEffect(() => {
     if (!state.href) setEditing(false);
-  }, [state.href]);
+    setDismissedAt(null);
+  }, [state.href, state.at]);
 
-  if (!state.href || (!state.focused && !editing)) return null;
+  const shown = Boolean(state.href && (state.focused || editing) && dismissedAt !== state.at);
+  // Pressing Escape on an open Link card dismisses it without exiting Focus mode.
+  useEffect(() => {
+    if (!shown || editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissedAt(state.at);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [shown, editing, state.at]);
+
+  if (!shown || !state.href) return null;
   // Never wider than the window (less a margin on each side), and always kept inside the visual viewport.
   const vv = window.visualViewport;
   const vvLeft = vv?.offsetLeft ?? 0;

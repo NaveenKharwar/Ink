@@ -106,7 +106,7 @@ function CoverBand({ cover, onTap }: { cover: PieceCover; onTap: () => void }) {
     <div
       ref={band}
       onClick={onTap}
-      className="relative h-[var(--cover-height)] overflow-hidden bg-ground [mask-image:linear-gradient(to_bottom,#000_62%,transparent)]"
+      className="relative h-[var(--cover-height)] w-full overflow-hidden bg-ground [mask-image:linear-gradient(to_bottom,#000_62%,transparent)]"
     >
       {url && url !== "failed" && (
         <img

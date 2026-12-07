@@ -27,8 +27,8 @@ export const READER_GAP = 24;
 export const PANEL_ASIDE_BELOW = 1280;
 /** A paper narrower than this gets smaller side margins, so its words keep as much width as possible. */
 export const NARROW_PAPER = 620;
-/** Room kept clear at a window edge that has no sheet, so a paper never touches the window. */
-export const EDGE = 24;
+/** Room kept clear at a window edge that has no sheet: flush with the viewport edge. */
+export const EDGE = 0;
 export const PAGE_MIN = 480;
 export const PAGE_IDEAL = 820; // the page's width when it has the room; with more room it keeps growing (its text stays in a 640px column)
 export const READER_MIN = 320;
@@ -49,6 +49,8 @@ export type DesktopLayoutInput = {
   readerAway: boolean;
   /** Which sheet put the reading paper away; on a narrow window only that one is shown. */
   awayBy?: "menu" | "panel" | null;
+  /** Flush edge-to-edge split (used in Focus mode: no outer ground strips or gaps between panes). */
+  flush?: boolean;
 };
 
 export type DesktopLayout = {
@@ -63,10 +65,11 @@ export type DesktopLayout = {
   reading: { page: number; reader: number; left: number; right: number } | null;
 };
 
-function share(viewport: number, menuShown: boolean, panelOpen: boolean) {
-  const left = menuShown ? sheetRoom(viewport) : EDGE;
-  const right = panelOpen ? sheetRoom(viewport) : EDGE;
-  const free = viewport - left - right - READER_GAP;
+function share(viewport: number, menuShown: boolean, panelOpen: boolean, flush = false) {
+  const left = menuShown ? (flush ? sheetWidth(viewport) : sheetRoom(viewport)) : EDGE;
+  const right = panelOpen ? (flush ? sheetWidth(viewport) : sheetRoom(viewport)) : EDGE;
+  const gap = flush ? 0 : READER_GAP;
+  const free = viewport - left - right - gap;
   const least = PAGE_MIN + READER_MIN;
   const ideal = PAGE_IDEAL + READER_IDEAL;
   // 0 at the smallest sizes, 1 at the ideal ones; both papers move by the same share.
@@ -74,18 +77,19 @@ function share(viewport: number, menuShown: boolean, panelOpen: boolean) {
   // Past the ideal sizes the papers keep filling what is left (in the same proportion), so the
   // sheets touch the window edges and no ground is left empty; their text stays in its own column.
   const page = free > ideal ? Math.round((free * PAGE_IDEAL) / ideal) : Math.round(PAGE_MIN + t * (PAGE_IDEAL - PAGE_MIN));
+  const reader = free >= least ? free - page : READER_MIN;
   return {
     page,
-    reader: free > ideal ? free - page : Math.round(READER_MIN + t * (READER_IDEAL - READER_MIN)),
+    reader,
     left,
     right,
     fits: free >= least,
     // Roomy enough that a sheet beside them is not paid for in cramped words.
-    roomy: free >= least && page >= PAGE_COMFORT && (free > ideal ? free - page : Math.round(READER_MIN + t * (READER_IDEAL - READER_MIN))) >= READER_COMFORT
+    roomy: free >= least && page >= PAGE_COMFORT && reader >= READER_COMFORT
   };
 }
 
-export function desktopLayout({ viewport, menuPreferred, panelOpen, reading, readerAway, awayBy = null }: DesktopLayoutInput): DesktopLayout {
+export function desktopLayout({ viewport, menuPreferred, panelOpen, reading, readerAway, awayBy = null, flush = false }: DesktopLayoutInput): DesktopLayout {
   if (!reading) return { menuVisible: menuPreferred, menuSteppedAside: false, panelVisible: panelOpen, panelSteppedAside: false, reading: null };
 
   // A narrow window has no room for a sheet beside the reading paper: both sheets step aside while
@@ -99,7 +103,7 @@ export function desktopLayout({ viewport, menuPreferred, panelOpen, reading, rea
       const panelVisible = menuFirst ? false : panelOpen;
       return { menuVisible, menuSteppedAside: menuPreferred && !menuVisible, panelVisible, panelSteppedAside: panelOpen && !panelVisible, reading: null };
     }
-    const alone = share(viewport, false, false);
+    const alone = share(viewport, false, false, flush);
     return {
       menuVisible: false,
       menuSteppedAside: menuPreferred,
@@ -109,11 +113,11 @@ export function desktopLayout({ viewport, menuPreferred, panelOpen, reading, rea
     };
   }
 
-  const withMenu = menuPreferred ? share(viewport, true, panelOpen) : null;
+  const withMenu = menuPreferred ? share(viewport, true, panelOpen, flush) : null;
   if (withMenu?.roomy) return { menuVisible: true, menuSteppedAside: false, panelVisible: panelOpen, panelSteppedAside: false, reading: withMenu };
   // No room for both, and the writer asked for the menu: it wins, the reading paper waits.
   if (menuPreferred && readerAway) return { menuVisible: true, menuSteppedAside: false, panelVisible: panelOpen, panelSteppedAside: false, reading: null };
-  const without = share(viewport, false, panelOpen);
+  const without = share(viewport, false, panelOpen, flush);
   return {
     menuVisible: false,
     menuSteppedAside: menuPreferred,

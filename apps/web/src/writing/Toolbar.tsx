@@ -279,23 +279,44 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   // keyboard is up, a button to put it away (phone browsers have no key for that).
   if (!wide) {
     const typing = keyboardInset > 0;
-    if (focusMode) {
-      if (!typing) return null;
+    if (focusMode && tucked) {
       return (
-        <div className="pointer-events-none absolute right-3 bottom-3 z-20 flex">
-          <div className="pointer-events-auto rounded-md border border-line bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
-            <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
-              <KeyboardDownIcon />
-            </Tool>
-          </div>
-        </div>
+        <>
+          <button
+            type="button"
+            onClick={() => setTucked(false)}
+            aria-label="Show formatting"
+            title="Show formatting"
+            className="touch-44 absolute bottom-0 left-1/2 z-20 flex h-7 w-14 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-line bg-surface p-0 text-ink-muted shadow-[0_-2px_10px_rgba(0,0,0,0.05)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          >
+            <ChevronIcon size={14} up />
+          </button>
+          {typing && (
+            <div className="pointer-events-none absolute right-3 bottom-3 z-20 flex">
+              <div className="pointer-events-auto rounded-md border border-line bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
+                <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
+                  <KeyboardDownIcon />
+                </Tool>
+              </div>
+            </div>
+          )}
+        </>
       );
     }
     return (
-      <div role="toolbar" aria-label="Formatting" onKeyDown={onToolbarKeyDown} className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1">
+      <div
+        role="toolbar"
+        aria-label="Formatting"
+        onKeyDown={onToolbarKeyDown}
+        className={`relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1 ${focusMode ? "pr-28" : ""}`}
+      >
         <div className={`flex min-w-0 flex-1 items-center gap-1 ${scrollRow}`}>{toolButtons}</div>
         <div aria-hidden="true" className="mx-1.5 h-6 w-px shrink-0 bg-line" />
-        {typing ? (
+        {focusMode ? (
+          <Tool label="Hide formatting" wide={false} onClick={() => setTucked(true)}>
+            <ChevronIcon size={14} up />
+          </Tool>
+        ) : typing ? (
           <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
             <KeyboardDownIcon />
           </Tool>
@@ -348,7 +369,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         className={`absolute bottom-3 box-border flex min-h-14 flex-wrap items-center rounded-bar border border-line bg-surface px-3 ${SLIDE} ${
           wide
             ? `right-[calc(var(--scrollbar-w)+16px)] left-[calc(var(--scrollbar-w)+16px)] ${
-                focusMode ? "mx-auto max-w-[calc(var(--paper-width)-2*(var(--scrollbar-w)+16px))]" : ""
+                focusMode ? "mx-auto max-w-[max(calc(var(--paper-width)-2*(var(--scrollbar-w)+16px)),760px)]" : ""
               }`
             : "right-3.5 left-3.5"
         } ${

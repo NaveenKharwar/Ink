@@ -72,6 +72,7 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
     else if (e.key === "End") move(items.length - 1);
     else if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       shut();
     } else if (e.key === "Tab") setOpen(false);
   };

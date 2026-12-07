@@ -82,8 +82,6 @@ export function TopBar({
             <span className="text-ink-muted">/</span>
           </>
         )}
-        {/* The page's heading for screen readers; sighted writers have the name beside it, renamed in place. */}
-        <h1 className="sr-only">{title ?? (firstLine || "Untitled")}</h1>
         {note ? (
           <span className={showMenuButton ? "" : "pl-2.5"}>
             <QuietNote>{note}</QuietNote>

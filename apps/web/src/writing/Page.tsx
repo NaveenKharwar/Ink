@@ -3,7 +3,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { countWords } from "../editor/counts";
 import { setEditorStyle, writingExtensions } from "../editor/extensions";
@@ -177,8 +177,44 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
     />
   );
 
+  const scroller = useRef<HTMLDivElement>(null);
+  const caretAnchorTop = useRef<number | null>(null);
+  const prevInFocus = useRef(inFocus);
+
+  const toggleFocus = (next: boolean) => {
+    if (editor && scroller.current) {
+      try {
+        caretAnchorTop.current = editor.view.coordsAtPos(editor.state.selection.from).top;
+      } catch {
+        caretAnchorTop.current = null;
+      }
+    }
+    onFocusChange?.(next);
+  };
+
+  // Keep the active line anchored vertically and keep keyboard focus inside the editor
+  // when entering or exiting Focus mode (including keyboard activation of Focus / Exit focus).
+  useLayoutEffect(() => {
+    if (prevInFocus.current === inFocus) return;
+    prevInFocus.current = inFocus;
+    const el = scroller.current;
+    if (el && editor && caretAnchorTop.current !== null) {
+      try {
+        const afterTop = editor.view.coordsAtPos(editor.state.selection.from).top;
+        el.scrollTop += afterTop - caretAnchorTop.current;
+      } catch {
+        // Caret position unavailable (e.g. unmounted view).
+      }
+      caretAnchorTop.current = null;
+    }
+    if (editor) {
+      requestAnimationFrame(() => editor.commands.focus());
+    }
+  }, [inFocus, editor]);
+
   return (
     <>
+      <h1 className="sr-only">{title ?? (firstLine || "Untitled")}</h1>
       {inFocus ? (
         <div className="pointer-events-none absolute top-3 right-[calc(var(--scrollbar-w)+12px)] z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)]">
           {(save.state === "device" || save.state === "refused") && (
@@ -193,7 +229,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
           <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
           <button
             type="button"
-            onClick={() => onFocusChange?.(false)}
+            onClick={() => toggleFocus(false)}
             aria-label="Exit focus"
             title="Exit focus (Esc)"
             className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
@@ -219,11 +255,11 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
           showMenuButton={showMenuButton}
           onMenu={onMenu}
           note={note}
-          onFocus={() => onFocusChange?.(true)}
+          onFocus={() => toggleFocus(true)}
         />
       )}
       {!wide && toolbar}
-      <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
+      <FadeScroll ref={scroller} scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} wide={wide} focusMode={inFocus} />
         <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>

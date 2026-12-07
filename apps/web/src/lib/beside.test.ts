@@ -44,7 +44,6 @@ test("from 1200 up the reading paper always fits, and the papers never overlap o
         assert.ok(r.reader >= READER_MIN, `reader ${r.reader} at ${viewport}`);
         assert.ok(r.left + r.page + READER_GAP + r.reader + r.right <= viewport, `overflow at ${viewport}`);
         assert.equal(r.left > EDGE, menuVisible);
-        // A paper never touches the window, on either side.
         assert.ok(r.left >= EDGE && r.right >= EDGE);
       }
     }
@@ -152,4 +151,18 @@ test("the menu only stays beside the papers when they keep a comfortable size", 
   assert.equal(desktopLayout({ ...base, viewport: 1920, menuPreferred: true }).menuVisible, true);
   assert.equal(menuWouldTakeReadingRoom(1500, true), true);
   assert.equal(menuWouldTakeReadingRoom(1920, true), false);
+});
+
+test("flush Focus split fills the viewport edge to edge with no outer ground strips", () => {
+  const at1440 = desktopLayout({ ...base, viewport: 1440, menuPreferred: false, panelOpen: true, flush: true });
+  assert.equal(at1440.panelVisible, true);
+  assert.equal(at1440.reading!.left, 0);
+  assert.equal(at1440.reading!.right, sheetWidth(1440));
+  assert.equal(at1440.reading!.page + at1440.reading!.reader + at1440.reading!.right, 1440);
+
+  const at1200 = desktopLayout({ ...base, viewport: 1200, menuPreferred: false, panelOpen: true, flush: true });
+  assert.equal(at1200.panelVisible, false);
+  assert.equal(at1200.reading!.left, 0);
+  assert.equal(at1200.reading!.right, 0);
+  assert.equal(at1200.reading!.page + at1200.reading!.reader, 1200);
 });
