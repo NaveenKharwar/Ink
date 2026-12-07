@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/NaveenKharwar/Ink/compare/v0.5.0...v0.6.0) (2026-12-07)
+
+
+### Features
+
+* **web:** refine paper theme, cover frames, and frosted pill toolbar ([#110](https://github.com/NaveenKharwar/Ink/issues/110)) ([e99759f](https://github.com/NaveenKharwar/Ink/commit/e99759fac97d1b92e3c2653414da44516430da2b))
+
 ## [0.5.0](https://github.com/NaveenKharwar/Ink/compare/v0.4.1...v0.5.0) (2026-12-07)
 
 
