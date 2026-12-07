@@ -235,7 +235,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       )
     });
   }
-  if (save !== "idle") {
+  // Desktop shows save status in TopBar; phone keeps it in Toolbar since TopBar omits it there.
+  if (!wide && save !== "idle") {
     metaItems.push({
       key: "save",
       node: (
