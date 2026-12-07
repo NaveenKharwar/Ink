@@ -221,7 +221,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
         />
       )}
       {!wide && toolbar}
-      <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${wide ? "pb-[110px]" : showCards ? "pb-3" : "pb-12"}`}>
+      <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} wide={wide} focusMode={inFocus} />
         <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>
