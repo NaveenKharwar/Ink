@@ -6,4 +6,4 @@ export const KEPT_OUT_BODY = "Kept out of Ink’s memory. Ink isn’t looking be
 
 /** The switch row in the panel's foot: on means Ink looks at the piece. */
 export const MEMORY_LABEL = "Ink remembers this";
-export const memoryHint = (keptOut: boolean): string => (keptOut ? "Kept out of Ink’s memory." : "Turn off to keep it private.");
+export const memoryHint = (keptOut: boolean): string => (keptOut ? "Kept out of Ink’s memory." : "Turn off to leave this piece out of suggestions.");

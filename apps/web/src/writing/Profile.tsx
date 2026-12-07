@@ -1,6 +1,6 @@
 import type { LibraryItem, PieceLanguage } from "@ink/schemas";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { currentAppVersion, fetchDeployedVersion } from "../lib/appVersion";
+import { currentAppVersion } from "../lib/appVersion";
 import { PEN_NAME_MAX, savePenName, saveSeasons, sendPasswordLink, type Account } from "../lib/account";
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
@@ -17,6 +17,7 @@ import { AUTH_RESEND_SECONDS, formatAuthWait } from "../lib/authTiming";
 
 type Props = {
   account: Account;
+  userId: string;
   /** The writer's pieces, for the few quiet facts beside the page (null while loading). */
   items: LibraryItem[] | null;
   wide: boolean;
@@ -24,7 +25,7 @@ type Props = {
   showMenuButton: boolean;
   onMenu: () => void;
   onBack: () => void;
-  onSignOut: () => Promise<void>;
+  onSignOut: () => Promise<boolean>;
 };
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -49,24 +50,13 @@ const SAVE_FAILED = "Ink couldn’t save that. Check your connection and try aga
 
 // The writer's account: pen name, seasons, how they sign in, an optional password, sign out.
 // A password is a way back in, never a security score: no nagging, no progress bars.
-export function Profile({ account, items, wide, showMenuButton, onMenu, onBack, onSignOut }: Props) {
+export function Profile({ account, userId, items, wide, showMenuButton, onMenu, onBack, onSignOut }: Props) {
   // The seasons choice lives here so the painting beside the page follows it as it changes.
   const [seasons, setSeasons] = useState(account.seasons);
   const timeZone = deviceTimeZone();
   const set = resolveSeasonSet(seasons, timeZone);
   const now = seasonPlace(new Date(), timeZone, set);
-  const [version, setVersion] = useState(currentAppVersion);
-  useEffect(() => {
-    let live = true;
-    fetchDeployedVersion()
-      .then((v) => {
-        if (live && v) setVersion(v);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
+  const seasonCaption = `${now.name} · ${SET_NAMES[set]}`;
 
   return (
     <>
@@ -95,26 +85,28 @@ export function Profile({ account, items, wide, showMenuButton, onMenu, onBack, 
 
       <FadeScroll scrollbar="scrolling" className="grow">
         <div className={`mx-auto max-w-[560px] box-content px-[var(--page-gutter)] ${wide ? "pt-12 pb-12" : "pt-7 pb-10"}`}>
-          <h1 className={`m-0 font-display font-normal leading-[1.2] ${wide ? "text-[30px]" : "text-[26px]"}`}>Profile</h1>
+          <h1 tabIndex={-1} className={`m-0 w-fit rounded-sm font-display font-normal leading-[1.2] ${wide ? "text-[30px]" : "text-[26px]"} ${focusRing}`}>Profile</h1>
           <PenName initial={account.penName ?? ""} />
           <Section>
             <ColourSchemes />
           </Section>
           <Section>
-            <Seasons initial={account.seasons} onChange={setSeasons} />
+            <Seasons initial={account.seasons} onChange={setSeasons} preview={wide ? undefined : seasonCaption} />
           </Section>
           <Section>
             <Memory />
           </Section>
           <Section>
-            <SigningIn email={account.email} google={account.via === "google"} hasPassword={account.hasPassword} />
+            <SigningIn userId={userId} email={account.email} google={account.via === "google"} hasPassword={account.hasPassword} />
           </Section>
           <Section>
             <SignOutButton onSignOut={onSignOut} />
+          </Section>
+          <Section>
             <AccountFoot email={account.email} items={items} wide={wide} timeZone={timeZone} set={set} />
           </Section>
           <Section>
-            <div className="text-[12px] text-ink-muted">Ink {version}</div>
+            <div className="text-[12px] text-ink-muted">Ink {currentAppVersion()}</div>
           </Section>
         </div>
       </FadeScroll>
@@ -127,7 +119,7 @@ export function Profile({ account, items, wide, showMenuButton, onMenu, onBack, 
             <About account={account} items={items} timeZone={timeZone} set={set} />
           </SeasonPainting>
           <div className="mt-2 shrink-0 text-[13px] text-ink-muted">
-            {now.name} · {SET_NAMES[set]}
+            {seasonCaption}
           </div>
         </SideColumn>
       )}
@@ -152,8 +144,8 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
 
   const sinceText = since
     ? since.year === now.year && since.name === now.name
-      ? { before: "Started writing with Ink this ", fact: now.name, after: "." }
-      : { before: "Writing with Ink since ", fact: `${since.name} ${since.year}`, after: "." }
+      ? { before: "Your oldest saved piece is from this ", fact: now.name, after: "." }
+      : { before: "Your oldest saved piece is from ", fact: `${since.name} ${since.year}`, after: "." }
     : { before: "Your first piece is ", fact: "one blank page away", after: "." };
   const count = items?.length ? (items.length === 1 ? "1 piece" : `${items.length} pieces`) : null;
 
@@ -181,7 +173,7 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
           <Signature name={account.penName} tone="light" align="left" size={24} />
         </div>
       ) : (
-        <div className="mt-3 truncate text-[13px] text-white/85">{account.email}</div>
+        <div className="mt-3 text-[13px] text-white/85 [overflow-wrap:anywhere]">{account.email}</div>
       )}
     </div>
   );
@@ -198,7 +190,7 @@ function Section({ children }: { children: ReactNode }) {
 
 function Note({ children }: { children: ReactNode }) {
   return (
-    <div aria-live="polite" className="mt-2.5 flex items-start gap-2 text-[13px] leading-[18px]">
+    <div className="mt-2.5 flex items-start gap-2 text-[13px] leading-[18px]">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="mt-px shrink-0" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7.5v5.5M12 16.5v.01" />
@@ -211,38 +203,63 @@ function Note({ children }: { children: ReactNode }) {
 type SaveState = "idle" | "saving" | "saved" | "failed";
 
 // A quiet line under a setting: "Saving…", then a check and "Saved"; a plain message if it failed.
-function SaveStatus({ state }: { state: SaveState }) {
+function SaveStatus({ state, onRetry }: { state: SaveState; onRetry?: () => void }) {
   return (
-    <div aria-live="polite" className="min-h-[18px]">
-      {state === "saving" && <div className="mt-2 text-[13px] leading-[18px] text-ink-muted">Saving…</div>}
-      {state === "saved" && (
-        <div className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-muted">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M8 12.5l2.7 2.7L16 9.8" />
-          </svg>
-          Saved
-        </div>
-      )}
-      {state === "failed" && <Note>{SAVE_FAILED}</Note>}
-    </div>
+    <>
+      <div role="status" className="min-h-[18px]">
+        {state === "saving" && <div className="mt-2 text-[13px] leading-[18px] text-ink-muted">Saving…</div>}
+        {state === "saved" && (
+          <div className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-muted">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8 12.5l2.7 2.7L16 9.8" />
+            </svg>
+            Saved
+          </div>
+        )}
+        {state === "failed" && <Note>{SAVE_FAILED}</Note>}
+      </div>
+      {state === "failed" && onRetry && <button type="button" onClick={onRetry} className={linkButton}>Try again</button>}
+    </>
   );
+}
+
+// Serialize writes and apply feedback only to the most recent value requested.
+function useSettingSave<T>(initial: T, write: (value: T) => Promise<boolean>) {
+  const confirmed = useRef(initial);
+  const pending = useRef<{ value: T } | null>(null);
+  const queue = useRef(Promise.resolve());
+  const [status, setStatus] = useState<{ value: T; state: SaveState }>({ value: initial, state: "idle" });
+
+  const save = (value: T, onFailure?: (confirmed: T) => void) => {
+    if (pending.current ? pending.current.value === value : confirmed.current === value) return;
+    const request = { value };
+    pending.current = request;
+    setStatus({ value, state: "saving" });
+    queue.current = queue.current.then(async () => {
+      if (pending.current !== request) return;
+      const ok = confirmed.current === value || await write(value).catch(() => false);
+      if (ok) confirmed.current = value;
+      if (pending.current !== request) return;
+      pending.current = null;
+      if (!ok) onFailure?.(confirmed.current);
+      setStatus({ value, state: ok ? "saved" : "failed" });
+    });
+  };
+  return { status, save };
 }
 
 // Saved quietly a moment after typing stops, and when the field loses focus.
 function PenName({ initial }: { initial: string }) {
   const [value, setValue] = useState(initial);
-  const [state, setState] = useState<SaveState>("idle");
-  const saved = useRef(initial);
+  const { save, status } = useSettingSave(initial.trim(), savePenName);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const field = useRef<HTMLInputElement>(null);
 
-  const save = async (next: string) => {
+  const submit = (next: string) => {
     clearTimeout(timer.current);
-    if (next.trim() === saved.current.trim()) return;
-    setState("saving");
-    const ok = await savePenName(next);
-    if (ok) saved.current = next;
-    setState(ok ? "saved" : "failed");
+    timer.current = undefined;
+    save(next.trim());
   };
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -251,43 +268,46 @@ function PenName({ initial }: { initial: string }) {
       <label htmlFor="pen-name" className="block font-semibold">
         Pen name <span className="font-normal text-ink-muted">(optional)</span>
       </label>
+      <p id="pen-name-help" className="mt-1 mb-0 leading-snug text-ink-muted">Your pen name appears in your Ink menu.</p>
       <input
+        ref={field}
         id="pen-name"
         type="text"
         autoComplete="nickname"
         maxLength={PEN_NAME_MAX}
         placeholder="The name you write under"
         value={value}
+        aria-describedby="pen-name-help"
         onChange={(e) => {
           const next = e.target.value;
           setValue(next);
-          setState("idle");
           clearTimeout(timer.current);
-          timer.current = setTimeout(() => void save(next), 800);
+          timer.current = setTimeout(() => submit(next), 800);
         }}
-        onBlur={() => void save(value)}
+        onBlur={() => {
+          if (timer.current !== undefined) submit(value);
+        }}
         className={`mt-2 box-border h-12 w-full rounded-md border border-ink-subtle bg-surface px-3.5 font-serif text-[18px] text-ink placeholder:text-ink-muted ${focusRing}`}
       />
-      <SaveStatus state={state} />
+      <SaveStatus state={status.value === value.trim() ? status.state : "idle"} onRetry={() => {
+        field.current?.focus({ preventScroll: true });
+        submit(value);
+      }} />
     </section>
   );
 }
 
-function Seasons({ initial, onChange }: { initial: SeasonChoice; onChange: (choice: SeasonChoice) => void }) {
+function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChange: (choice: SeasonChoice) => void; preview?: string }) {
   const [choice, setChoice] = useState(initial);
-  const [state, setState] = useState<SaveState>("idle");
+  const { save, status } = useSettingSave(initial, saveSeasons);
 
-  const pick = async (next: SeasonChoice) => {
-    const before = choice;
+  const pick = (next: SeasonChoice) => {
     setChoice(next);
     onChange(next);
-    setState("saving");
-    const ok = await saveSeasons(next);
-    if (!ok) {
-      setChoice(before);
-      onChange(before);
-    }
-    setState(ok ? "saved" : "failed");
+    save(next, (confirmed) => {
+      setChoice(confirmed);
+      onChange(confirmed);
+    });
   };
 
   return (
@@ -296,14 +316,15 @@ function Seasons({ initial, onChange }: { initial: SeasonChoice; onChange: (choi
         <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Seasons</h2>
       </legend>
       <p id="seasons-help" className="mt-2 mb-0 max-w-[440px] text-ink-muted">
-        Ink groups your writing by season. If they look wrong for where you write, choose another.
+        Ink groups your writing by season. This choice follows your account. Automatic uses each device’s time zone.
       </p>
       <div className="mt-3 flex flex-col gap-1">
         {SEASON_OPTIONS.map((o) => (
-          <ChoiceRow key={o.value} name="seasons" value={o.value} label={o.label} sub={o.sub} checked={choice === o.value} onChoose={() => void pick(o.value)} />
+          <ChoiceRow key={o.value} name="seasons" value={o.value} label={o.label} sub={o.sub} checked={choice === o.value} onChoose={() => pick(o.value)} />
         ))}
       </div>
-      <SaveStatus state={state} />
+      {preview && <p className="mt-2 mb-0 text-[13px] leading-[18px] text-ink-muted">Current season: {preview}</p>}
+      <SaveStatus state={status.state} />
     </fieldset>
   );
 }
@@ -311,8 +332,8 @@ function Seasons({ initial, onChange }: { initial: SeasonChoice; onChange: (choi
 // One choice among several (Seasons): a radio, its name and one line of what it means.
 function ChoiceRow({ name, value, label, sub, checked, onChoose }: { name: string; value: string; label: string; sub: string; checked: boolean; onChoose: () => void }) {
   return (
-    <label className={`-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 ${checked ? "bg-surface-hover" : ""}`}>
-      <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className={`mt-[3px] h-4 w-4 shrink-0 accent-ink ${focusRing}`} />
+    <label className={`-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 hover:bg-surface-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent ${checked ? "bg-surface-hover" : ""}`}>
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="mt-[3px] h-4 w-4 shrink-0 accent-ink" />
       <span>
         <span className="block font-medium">{label}</span>
         <span className="block text-[13px] leading-[18px] text-ink-muted">{sub}</span>
@@ -328,11 +349,11 @@ function Memory() {
     <>
       <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Memory</h2>
       <p className="mt-2 mb-0 max-w-[440px] text-ink-muted">
-        Ink reads what you write so it can bring old lines back and notice what you keep returning to. Each piece gets a private
-        set of numbers so Ink can find the ones that are close. Only you can see them. Nothing is shared, and nothing is used
-        to train anything.{" "}
-        <a href={PRIVACY_URL} className={`touch-44 font-medium text-ink underline underline-offset-2 ${focusRing}`}>
-          Privacy
+        Ink uses what you write to find related pieces and bring old lines back. Your writing is private in Ink and is never
+        used to train models. To keep a piece out of these suggestions, open its Echoes panel and turn off “Ink remembers this”
+        when the option is available.{" "}
+        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={`touch-44 font-medium text-ink underline underline-offset-2 ${focusRing}`}>
+          Privacy<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </p>
     </>
@@ -342,43 +363,80 @@ function Memory() {
 // The ways this writer can get in (not how they signed in this time, which Ink can't tell):
 // Google once linked; a password once set; otherwise the email code. Adding or changing the
 // password starts with an emailed link that works for 10 minutes, once, on any device.
-function SigningIn({ email, google, hasPassword }: { email: string; google: boolean; hasPassword: boolean }) {
+function SigningIn({ userId, email, google, hasPassword }: { userId: string; email: string; google: boolean; hasPassword: boolean }) {
+  const waitKey = `ink:password-link-wait:${userId}`;
   const [sent, setSent] = useState(false);
-  const [left, setLeft] = useState(AUTH_RESEND_SECONDS);
+  const [deadline, setDeadline] = useState(() => {
+    try {
+      return Number(sessionStorage.getItem(waitKey)) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [clock, setClock] = useState(Date.now);
+  const left = Math.max(0, Math.ceil((deadline - clock) / 1000));
+  const coolingDown = left > 0;
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const action = useRef<HTMLButtonElement>(null);
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  const restoreAction = useRef(false);
 
   useEffect(() => {
-    if (!sent || left <= 0) return;
-    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
-    return () => clearTimeout(t);
-  }, [sent, left]);
+    if (!coolingDown) return;
+    const tick = () => setClock(Date.now());
+    const timer = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [coolingDown]);
+
+  useEffect(() => {
+    if (!sending && sent && !message) confirmation.current?.focus({ preventScroll: true });
+    if (!sent && restoreAction.current) {
+      action.current?.focus({ preventScroll: true });
+      restoreAction.current = false;
+    }
+  }, [sent, sending, message]);
 
   // One email per click.
   const send = async () => {
-    if (sending || (sent && left > 0)) return;
+    if (sending || deadline > Date.now()) return;
     setSending(true);
     setMessage(null);
-    const result = await sendPasswordLink(email);
+    const result = await sendPasswordLink(email).catch(() => ({ ok: false, problem: "unknown" } as const));
     setSending(false);
+    if (result.ok || result.problem === "rate-limited") {
+      const now = Date.now();
+      const until = now + AUTH_RESEND_SECONDS * 1000;
+      setClock(now);
+      setDeadline(until);
+      try {
+        sessionStorage.setItem(waitKey, String(until));
+      } catch {
+        // The countdown still works for this visit.
+      }
+    }
     if (!result.ok) return setMessage(PASSWORD_TEXT[result.problem]);
     setSent(true);
-    setLeft(AUTH_RESEND_SECONDS);
   };
+  const waiting = sending || left > 0;
 
   return (
     <>
       <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Signing in</h2>
-      <div className="mt-1.5 truncate font-medium">{email}</div>
-      {!hasPassword && !google && <p className="mt-1 mb-0 text-ink-muted">You sign in with a code from your email.</p>}
-      <ul className="m-0 mt-3 list-none p-0">
+      <div className="mt-1.5 font-medium [overflow-wrap:anywhere]">{email}</div>
+      <p className="mt-1 mb-0 text-ink-muted">You can sign in with a code from your email.</p>
+      {(google || hasPassword) && <ul className="m-0 mt-3 list-none p-0">
         {google && <WayIn>Google</WayIn>}
         {hasPassword && (
           <WayIn
             action={
               !sent && (
-                <button type="button" onClick={() => void send()} className={linkButton}>
-                  Change password
+                <button ref={action} type="button" aria-disabled={waiting || undefined} aria-busy={sending || undefined} onClick={() => void send()} className={linkButton}>
+                  {sending ? "Sending…" : "Change password"}
                 </button>
               )
             }
@@ -386,64 +444,76 @@ function SigningIn({ email, google, hasPassword }: { email: string; google: bool
             Password
           </WayIn>
         )}
-      </ul>
+      </ul>}
       {!hasPassword && !sent && (
-        <Button onClick={() => void send()} busy={sending} className="mt-3">
-          Add a password
+        <Button ref={action} onClick={() => void send()} aria-disabled={waiting || undefined} aria-busy={sending || undefined} className="mt-3 min-h-11">
+          {sending ? "Sending…" : "Add a password"}
         </Button>
       )}
+      <p className="mt-2 mb-0 text-[13px] leading-[18px] text-ink-muted">Setting a password signs you out on your other devices.</p>
+      <p ref={confirmation} tabIndex={-1} role="status" className={sent ? "mt-4 mb-0 max-w-[440px] [overflow-wrap:anywhere]" : "m-0"}>
+        {sent && <>Check your email. We sent a link to <span className="font-medium">{email}</span>.</>}
+      </p>
       {sent && (
-        <div className="mt-4">
-          <p className="m-0 max-w-[440px]">
-            Check your email. We sent a link to <span className="font-medium">{email}</span>.
-          </p>
+        <>
           <p className="mt-1 mb-0 text-[13px] leading-[18px] text-ink-muted">It works once, for 10 minutes, on any device.</p>
-          <div className="mt-3 flex items-center gap-4 text-[13px] leading-[18px] text-ink-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 text-[13px] leading-[18px] text-ink-muted">
             {left > 0 ? (
               <span>Send again in {formatAuthWait(left)}</span>
             ) : (
-              <button type="button" onClick={() => void send()} className={`cursor-pointer border-0 bg-transparent p-0 font-medium text-ink underline ${focusRing}`}>
-                Send again
+              <button type="button" aria-disabled={sending || undefined} aria-busy={sending || undefined} onClick={() => void send()} className={linkButton}>
+                {sending ? "Sending…" : "Send again"}
               </button>
             )}
             <button
               type="button"
+              aria-disabled={sending || undefined}
               onClick={() => {
+                if (sending) return;
+                restoreAction.current = true;
                 setSent(false);
                 setMessage(null);
               }}
-              className={`cursor-pointer border-0 bg-transparent p-0 text-ink/75 hover:text-ink ${focusRing}`}
+              className={`min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-ink/75 hover:text-ink ${focusRing}`}
             >
               Close
             </button>
           </div>
-        </div>
+        </>
       )}
-      {message && <Note>{message}</Note>}
+      {!sent && left > 0 && <p className="mt-2 mb-0 text-[13px] leading-[18px] text-ink-muted">Send again in {formatAuthWait(left)}</p>}
+      <div role="status">{message && <Note>{message}</Note>}</div>
     </>
   );
 }
 
-function SignOutButton({ onSignOut }: { onSignOut: () => Promise<void> }) {
+function SignOutButton({ onSignOut }: { onSignOut: () => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const signOut = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    const ok = await onSignOut().catch(() => false);
+    setFailed(!ok);
+    setBusy(false);
+  };
   return (
-    <Button
-      busy={busy}
-      onClick={() => {
-        setBusy(true);
-        void onSignOut().finally(() => setBusy(false));
-      }}
-    >
-      Sign out
-    </Button>
+    <>
+      <Button aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={() => void signOut()}>
+        {busy ? "Signing out…" : "Sign out"}
+      </Button>
+      <p className="mt-2 mb-0 text-[13px] leading-[18px] text-ink-muted">Signs you out on this device. Writing waiting to sync stays here.</p>
+      <div role="status">{failed && <Note>Ink couldn’t sign you out. Check your connection and try again.</Note>}</div>
+    </>
   );
 }
 
-const linkButton = `touch-44 cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-ink underline underline-offset-2 ${focusRing}`;
+const linkButton = `min-h-11 min-w-11 max-w-full shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-ink underline underline-offset-2 hover:decoration-2 aria-disabled:cursor-default ${focusRing}`;
 
 function WayIn({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="flex min-h-8 items-center gap-2.5">
+    <li className="flex min-h-8 flex-wrap items-center gap-x-2.5">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-muted" aria-hidden="true">
         <path d="M5 12.5l4.5 4.5L19 7.5" />
       </svg>

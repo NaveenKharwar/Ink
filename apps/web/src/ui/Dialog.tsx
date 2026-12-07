@@ -6,6 +6,7 @@ type Props = {
   title: string;
   wide: boolean;
   onClose: () => void;
+  focusTitle?: boolean;
   /** Desktop size of the panel; phones always get the whole screen. */
   className?: string;
   children: ReactNode;
@@ -18,13 +19,14 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), [tabi
  * closes it, Tab stays inside, and focus goes back to where the writer was. Drawn on the page's
  * body, so a moving parent (the phone track) never shifts it.
  */
-export function Dialog({ title, wide, onClose, className = "w-[720px] h-[620px]", children }: Props) {
+export function Dialog({ title, wide, onClose, focusTitle = false, className = "w-[720px] h-[620px]", children }: Props) {
   const panel = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = panel.current;
-    el?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    if (!focusTitle) el?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
       // Unless the choice already moved focus elsewhere (a picture put into the writing).
       const now = document.activeElement;
@@ -32,6 +34,10 @@ export function Dialog({ title, wide, onClose, className = "w-[720px] h-[620px]"
       if (unclaimed && before?.isConnected) before.focus();
     };
   }, []);
+
+  useEffect(() => {
+    if (focusTitle) heading.current?.focus({ preventScroll: true });
+  }, [focusTitle, title]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -41,7 +47,7 @@ export function Dialog({ title, wide, onClose, className = "w-[720px] h-[620px]"
       const focusable = [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (first && last && e.shiftKey && document.activeElement === first) {
+      if (first && last && e.shiftKey && (document.activeElement === first || document.activeElement === heading.current)) {
         e.preventDefault();
         last.focus();
       } else if (first && last && !e.shiftKey && document.activeElement === last) {
@@ -67,7 +73,7 @@ export function Dialog({ title, wide, onClose, className = "w-[720px] h-[620px]"
         }`}
       >
         <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-line pr-3 pl-[var(--page-gutter)] wide:pl-6">
-          <h2 className="m-0 font-display text-[20px] leading-7 font-normal">{title}</h2>
+          <h2 ref={heading} tabIndex={focusTitle ? -1 : undefined} className="m-0 font-display text-[20px] leading-7 font-normal">{title}</h2>
           <button
             type="button"
             onClick={onClose}
