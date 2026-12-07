@@ -76,8 +76,8 @@ function Tool({
       // Keep the writer's selection in the page.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
-        wide ? "w-10" : "w-[34px]"
+      className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none ${
+        wide ? "w-10 focus-visible:outline-offset-2" : "w-[34px] focus-visible:outline-offset-[-2px]"
       } ${
         active
           ? "bg-surface-hover text-ink ring-1 ring-inset ring-ink/25 hover:bg-line/75"
