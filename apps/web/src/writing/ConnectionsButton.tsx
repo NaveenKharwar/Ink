@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { ORBIT_PERIOD_MS, type MarkState } from "../lib/connectionsMark";
+import { useState } from "react";
+import type { MarkState } from "../lib/connectionsMark";
+import { useWide } from "../lib/layout";
 import { ConnectionsMark } from "./ConnectionsMark";
 
 type Props = {
@@ -11,42 +12,23 @@ type Props = {
   compact?: boolean;
 };
 
-// The button for Echoes: soft accent pill when closed so it draws attention without
-// competing with writing. Plays one 2.4s 3D cue when closed or entering Focus mode,
-// orbits in 3D on pointer hover, settles immediately on press, and uses the focus-visible
-// ring for keyboard focus.
+// The button for Echoes: transparent with a whisper-soft accent border. Orbits in 3D
+// continuously when Echoes is hidden on phone/tablet (<1200px) or in Focus mode, and on
+// pointer hover; settles immediately on press or when open; respects live Reduce Motion.
 export function ConnectionsButton({ open, onToggle, compact = false }: Props) {
+  const wide = useWide();
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
-  const [cueing, setCueing] = useState(!open);
-  const wasOpen = useRef(open);
-
-  useEffect(() => {
-    if (open) {
-      setCueing(false);
-      wasOpen.current = true;
-      return;
-    }
-    if (wasOpen.current || compact) {
-      setCueing(true);
-    }
-    wasOpen.current = false;
-  }, [open, compact]);
-
-  useEffect(() => {
-    if (!cueing) return;
-    const timer = window.setTimeout(() => setCueing(false), ORBIT_PERIOD_MS);
-    return () => window.clearTimeout(timer);
-  }, [cueing]);
 
   const state: MarkState = pressed ? "press" : open ? "active" : hovered ? "hover" : "rest";
-  const pillClass = open
-    ? compact
-      ? "border-accent/35 bg-surface/95 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-surface-hover"
-      : "border-accent/30 bg-accent/15 hover:bg-accent/20"
-    : compact
-      ? "border-accent/30 bg-accent/10 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:border-accent/45 hover:bg-accent/15"
-      : "border-accent/25 bg-accent/10 hover:border-accent/40 hover:bg-accent/15";
+  const hiddenCue = (compact || !wide) && !open && !pressed;
+  const buttonStyle = compact
+    ? `pointer-events-auto border bg-surface/95 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-surface-hover ${
+        open ? "border-accent/25" : "border-accent/15 hover:border-accent/30"
+      }`
+    : `border bg-transparent hover:bg-surface-hover ${
+        open ? "border-accent/25" : "border-accent/12 hover:border-accent/25"
+      }`;
 
   return (
     <span className="relative">
@@ -56,9 +38,7 @@ export function ConnectionsButton({ open, onToggle, compact = false }: Props) {
         aria-pressed={open}
         title={open ? "Hide echoes" : "Show echoes"}
         data-tether="mark"
-        className={`touch-44 relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border p-0 text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
-          compact ? "pointer-events-auto" : ""
-        } ${pillClass}`}
+        className={`touch-44 relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-md p-0 text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${buttonStyle}`}
         onClick={onToggle}
         onPointerEnter={(e) => {
           if (e.pointerType === "mouse") setHovered(true);
@@ -67,16 +47,13 @@ export function ConnectionsButton({ open, onToggle, compact = false }: Props) {
           setHovered(false);
           setPressed(false);
         }}
-        onPointerDown={() => {
-          setPressed(true);
-          setCueing(false);
-        }}
+        onPointerDown={() => setPressed(true)}
         onPointerUp={() => setPressed(false)}
         onPointerCancel={() => setPressed(false)}
         onBlur={() => setPressed(false)}
       >
         <span className="relative flex">
-          <ConnectionsMark state={state} hovered={hovered && !pressed} cue={cueing && !pressed && !open} />
+          <ConnectionsMark state={state} hovered={hovered && !pressed} cue={hiddenCue} />
         </span>
       </button>
     </span>
