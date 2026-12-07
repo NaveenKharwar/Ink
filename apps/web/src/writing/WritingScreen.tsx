@@ -521,6 +521,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         note={note}
         userId={userId}
         wide={wide}
+        defaultCoverStyle={account.coverStyle}
         season={pieceSeason(view.target.id)}
         dates={pieceDates}
         showMenuButton={!wide || !menuVisible}
@@ -626,11 +627,11 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           style={
             useTrack
               ? inFocus
-                ? ({ "--cover-height": "clamp(150px, 22vw, 280px)" } as React.CSSProperties)
+                ? ({ "--cover-height": "clamp(190px, 26vw, 340px)" } as React.CSSProperties)
                 : undefined
               : {
                   width: reading ? reading.page : inFocus ? "100%" : "var(--paper-width)",
-                  ...(inFocus ? ({ "--cover-height": "clamp(150px, 22vw, 280px)" } as React.CSSProperties) : null),
+                  ...(inFocus ? ({ "--cover-height": "clamp(190px, 26vw, 340px)" } as React.CSSProperties) : null),
                   ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null)
                 }
           }
@@ -723,7 +724,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       {wide && !inFocus && (
         <div
           inert={!effectiveMenuVisible}
-          className={`fixed top-10 bottom-10 left-0 z-30 flex rounded-r-panel shadow-[8px_0_24px_rgba(0,0,0,0.08)] ${SLIDE} ${
+          className={`fixed top-3 bottom-3 left-0 z-30 flex rounded-r-panel shadow-[var(--shadow-side-l)] ${SLIDE} ${
             effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}
         >
@@ -736,7 +737,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           className={`fixed right-0 z-30 flex ${
             inFocus
               ? "top-0 bottom-0"
-              : "top-10 bottom-10 rounded-l-panel shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
+              : "top-3 bottom-3 rounded-l-panel shadow-[var(--shadow-side-r)]"
           } ${SLIDE} ${
             desktopPanelShown ? "translate-x-0 opacity-100" : "pointer-events-none translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}

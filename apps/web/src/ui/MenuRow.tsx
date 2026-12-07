@@ -37,9 +37,15 @@ export function MenuRow({ icon, trailing, selected = false, tone = "ink", tall =
       type="button"
       aria-current={selected ? "page" : undefined}
       {...rest}
-      className={`box-border flex ${tall ? "min-h-14" : "min-h-11"} ${inline ? "w-auto" : "w-full"} cursor-pointer items-center gap-3 rounded-md border-0 text-left text-[14px] leading-5 disabled:cursor-default ${
+      className={`box-border flex ${tall ? "min-h-14" : "min-h-11"} ${inline ? "w-auto" : "w-full"} cursor-pointer items-center gap-3 rounded-md text-left text-[14px] leading-5 transition-colors duration-150 motion-reduce:transition-none disabled:cursor-default ${
         indent ? "pr-3 pl-10" : "px-3"
-      } ${field ? "bg-ground" : selected ? "bg-surface-hover" : "bg-transparent"} ${TONES[tone]} ${focusRing} ${className}`}
+      } ${
+        field
+          ? "border border-line bg-ground hover:border-line-strong"
+          : selected
+            ? "border-0 bg-surface-hover"
+            : "border-0 bg-transparent hover:bg-row-hover"
+      } ${TONES[tone]} ${focusRing} ${className}`}
     >
       {icon && <span className="flex w-4 shrink-0 justify-center">{icon}</span>}
       <span className={`min-w-0 grow ${selected ? "font-semibold" : ""}`}>{children}</span>

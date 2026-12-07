@@ -1,12 +1,13 @@
 import type { LibraryItem, PieceLanguage } from "@ink/schemas";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { currentAppVersion } from "../lib/appVersion";
-import { PEN_NAME_MAX, savePenName, saveSeasons, sendPasswordLink, type Account } from "../lib/account";
+import { PEN_NAME_MAX, saveCoverStyle, savePenName, saveSeasons, sendPasswordLink, type Account } from "../lib/account";
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
 import { Button } from "../ui/Button";
 import { AccountFoot } from "./AccountFoot";
 import { ColourSchemes } from "./ColourSchemes";
+import { CoverStyles } from "./CoverStyles";
 import { MenuIcon } from "./icons";
 import { SeasonPainting } from "./SeasonPainting";
 import { SideColumn } from "./SideColumn";
@@ -89,6 +90,9 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
           <PenName initial={account.penName ?? ""} />
           <Section>
             <ColourSchemes />
+          </Section>
+          <Section>
+            <CoverSection initial={account.coverStyle} />
           </Section>
           <Section>
             <Seasons initial={account.seasons} onChange={setSeasons} preview={wide ? undefined : seasonCaption} />
@@ -297,6 +301,11 @@ function PenName({ initial }: { initial: string }) {
   );
 }
 
+function CoverSection({ initial }: { initial: Account["coverStyle"] }) {
+  const { save, status } = useSettingSave(initial, saveCoverStyle);
+  return <CoverStyles initial={initial} save={save} status={<SaveStatus state={status.state} />} />;
+}
+
 function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChange: (choice: SeasonChoice) => void; preview?: string }) {
   const [choice, setChoice] = useState(initial);
   const { save, status } = useSettingSave(initial, saveSeasons);
@@ -332,7 +341,7 @@ function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChan
 // One choice among several (Seasons): a radio, its name and one line of what it means.
 function ChoiceRow({ name, value, label, sub, checked, onChoose }: { name: string; value: string; label: string; sub: string; checked: boolean; onChoose: () => void }) {
   return (
-    <label className={`-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 hover:bg-surface-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent ${checked ? "bg-surface-hover" : ""}`}>
+    <label className={`-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
       <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="mt-[3px] h-4 w-4 shrink-0 accent-ink" />
       <span>
         <span className="block font-medium">{label}</span>

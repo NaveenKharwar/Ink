@@ -1,7 +1,7 @@
 import type { PictureCrop } from "@ink/schemas";
 
-// The shape a cover is cropped to: the desktop cover band (paper 820 × cover 220).
-export const COVER_ASPECT = 820 / 220;
+// The shape a cover is cropped to: the desktop cover band (paper 820 × cover 280).
+export const COVER_ASPECT = 820 / 280;
 
 type Size = { width: number; height: number };
 

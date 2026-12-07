@@ -92,7 +92,7 @@ export function Sidebar(props: Props) {
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink before:absolute before:-inset-1.5 before:content-[''] ${focusRing}`}
+            className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none before:absolute before:-inset-1.5 before:content-[''] ${focusRing}`}
           >
             <MenuIcon />
           </button>

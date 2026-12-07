@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useWide } from "../lib/layout";
 import { ChevronIcon } from "./icons";
 
@@ -16,31 +17,79 @@ type Props<T extends string> = {
   align?: "start" | "end";
   /** What the button shows; the chosen option's label when not given. */
   display?: ReactNode;
+  /** Return focus to the trigger button after picking an option (false when the action focuses the editor). */
+  restoreFocusOnPick?: boolean;
+  /** Pill shape for the desktop floating toolbar. */
+  pill?: boolean;
 };
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 // Ink's choice control: a quiet button with the current choice and a small chevron
-// that opens a rich popover anchored to the button on both desktop and phone.
-// Keyboard: Enter, Space or arrow keys open it on the current choice; arrows, Home and End
-// move; Enter or Space picks; Escape or Tab closes it.
-export function Dropdown<T extends string>({ label, value, options, onChange, placement = "up", align = "end", display }: Props<T>) {
+// that opens a rich popover anchored to the button (portaled to body so overflow containers
+// never clip it) on both desktop and phone.
+export function Dropdown<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  placement = "up",
+  align = "end",
+  display,
+  restoreFocusOnPick = true,
+  pill = false
+}: Props<T>) {
   const wide = useWide();
   const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number; above: boolean } | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   const chosen = options.find((o) => o.value === value);
   const hasHints = options.some((o) => Boolean(o.hint));
+  const minW = hasHints ? (wide ? 232 : 216) : 148;
+
+  // Position the portaled popover relative to the trigger button and keep it inside the viewport.
+  useLayoutEffect(() => {
+    if (!open) {
+      setCoords(null);
+      return;
+    }
+    const update = () => {
+      const btn = button.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      const vLeft = window.visualViewport?.offsetLeft ?? 0;
+      const vTop = window.visualViewport?.offsetTop ?? 0;
+      const edge = 8;
+      const popW = Math.min(minW, vw - 2 * edge);
+      const above = placement === "up" ? rect.top - vTop > 180 : rect.bottom - vTop > vh - 160;
+      const rawLeft = align === "end" ? rect.right - popW : rect.left;
+      const left = Math.max(vLeft + edge, Math.min(rawLeft, vLeft + vw - popW - edge));
+      const top = above ? rect.top - 8 : rect.bottom + 8;
+      setCoords({ top, left, width: popW, above });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open, placement, align, minW]);
 
   // Opening lands on the current choice; clicking outside closes it.
   useEffect(() => {
     if (!open) return;
-    const target =
-      list.current?.querySelector<HTMLElement>("[aria-selected='true']") ??
-      list.current?.querySelector<HTMLElement>("[role='option']");
-    target?.focus();
+    requestAnimationFrame(() => {
+      const target =
+        list.current?.querySelector<HTMLElement>("[aria-selected='true']") ??
+        list.current?.querySelector<HTMLElement>("[role='option']");
+      target?.focus();
+    });
     const close = (e: MouseEvent) => {
       const target = e.target as Node;
       if (wrap.current?.contains(target) || list.current?.contains(target)) return;
@@ -55,8 +104,9 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
     button.current?.focus();
   };
   const pick = (next: T) => {
+    setOpen(false);
     if (next !== value) onChange(next);
-    shut();
+    if (restoreFocusOnPick) button.current?.focus();
   };
 
   const onListKey = (e: React.KeyboardEvent) => {
@@ -92,9 +142,9 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
             pick(o.value);
           }
         }}
-        className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 text-left outline-none transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus:bg-surface-hover focus:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
+        className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 text-left outline-none transition-colors duration-150 hover:bg-row-hover hover:text-ink focus:bg-row-hover focus:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
           wide ? "py-2" : "min-h-11 py-2.5"
-        } ${selected ? "bg-surface-hover/60 text-ink" : "text-ink/80"}`}
+        } ${selected ? "bg-surface-hover text-ink" : "text-ink/85"}`}
       >
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-[13px] leading-4 ${selected ? "font-semibold" : "font-medium"}`}>{o.label}</span>
@@ -136,8 +186,10 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
             setOpen(true);
           }
         }}
-        className={`touch-44 flex h-9 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-[14px] transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
-          open ? "bg-surface-hover text-ink" : "bg-transparent text-ink/75 hover:bg-surface-hover hover:text-ink"
+        className={`touch-44 flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap border-0 px-2.5 text-[14px] transition-colors duration-150 motion-reduce:transition-none ${
+          pill ? "rounded-full" : "rounded-md"
+        } ${focusRing} ${
+          open ? "bg-surface-hover text-ink" : "bg-transparent text-ink/80 hover:bg-row-hover hover:text-ink"
         }`}
       >
         <span>{display ?? chosen?.label ?? value}</span>
@@ -146,20 +198,24 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
         </span>
       </button>
 
-      {open && (
-        <div
-          ref={list}
-          id={listId}
-          role="listbox"
-          aria-label={label}
-          onKeyDown={onListKey}
-          className={`absolute z-30 flex flex-col gap-1 max-w-[calc(100vw-16px)] rounded-panel border border-line-strong bg-surface p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] [[data-theme='dark']_&]:shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
-            hasHints ? (wide ? "min-w-[232px]" : "min-w-[216px]") : "min-w-[136px]"
-          } ${placement === "up" ? "bottom-full mb-2" : "top-full mt-2"} ${align === "end" ? "right-0" : "left-0"}`}
-        >
-          {optionRows}
-        </div>
-      )}
+      {open &&
+        coords &&
+        createPortal(
+          <div
+            ref={list}
+            id={listId}
+            role="listbox"
+            aria-label={label}
+            onKeyDown={onListKey}
+            style={{ top: coords.top, left: coords.left, minWidth: coords.width }}
+            className={`fixed z-50 flex max-w-[calc(100vw-16px)] flex-col gap-1 rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)] ${
+              coords.above ? "-translate-y-full" : ""
+            }`}
+          >
+            {optionRows}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

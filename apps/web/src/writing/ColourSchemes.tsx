@@ -64,7 +64,7 @@ export function ColourSchemes() {
         role="switch"
         aria-checked={choice === "system"}
         onClick={() => change(choice === "system" ? shown : "system")}
-        className={`-mx-2 mt-3 flex min-h-11 w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-4 rounded-md border-0 bg-transparent px-2 text-left hover:bg-surface-hover ${focusRing}`}
+        className={`-mx-2 mt-3 flex min-h-11 w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-4 rounded-md border-0 bg-transparent px-2 text-left transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none ${focusRing}`}
       >
         <span className="font-medium">Follow my device</span>
         <span className="flex items-center gap-3">
@@ -105,7 +105,7 @@ function SchemeCard({ value, label, checked, following, onChoose }: { value: Sch
         className={`block h-full overflow-hidden rounded-xl border-[1.5px] bg-surface transition-colors duration-150 hover:border-ink motion-reduce:transition-none ${following ? "border-dashed border-accent" : "border-ink-subtle"} peer-checked:border-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent`}
       >
         <span aria-hidden data-scheme={value} className="flex aspect-[5/3] gap-[5%] bg-ground p-[5%]">
-          <span className="flex w-[17%] flex-col gap-1 rounded-[3px] border border-line bg-surface p-[3%] pt-[8%]">
+          <span className="flex w-[17%] flex-col gap-1 rounded-[3px] border border-line bg-sheet p-[3%] pt-[8%]">
             <span className="block h-[3px] rounded-sm bg-ink/35" />
             <span className="block h-[3px] rounded-sm bg-accent" />
             <span className="block h-[3px] rounded-sm bg-ink/35" />

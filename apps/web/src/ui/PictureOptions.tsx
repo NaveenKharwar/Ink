@@ -18,7 +18,7 @@ type Props = {
 export function PictureOptions({ options, busy = false, shown = false, className = "" }: Props) {
   return (
     <div
-      className={`absolute top-3 right-3 flex h-8 items-center rounded-md border border-line-strong bg-surface px-1 shadow-[0_4px_16px_rgba(0,0,0,0.10)] transition-opacity duration-150 motion-reduce:transition-none ${
+      className={`absolute top-3 right-3 flex h-8 items-center rounded-md border border-line-strong bg-surface px-1 shadow-[var(--shadow-menu)] transition-opacity duration-150 motion-reduce:transition-none ${
         shown || busy ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
       } ${className}`}
     >

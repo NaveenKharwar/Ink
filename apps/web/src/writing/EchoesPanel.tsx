@@ -189,16 +189,16 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
           type="button"
           onClick={onClose}
           aria-label="Close panel"
-          className={`flex cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink h-11 w-11 ${focus}`}
+          className={`flex cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none h-11 w-11 ${focus}`}
         >
           <CloseIcon />
         </button>
       </div>
       <FadeScroll className="grow">
-        {keptOut && <p className="m-0 px-4 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
+        {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
         {!keptOut && found.loading && <ScreenLoader label="Looking through your writing" className="py-10" />}
         {empty && (
-          <p className="m-0 px-4 py-5 leading-[1.5] text-ink-muted">
+          <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
             {found.looked ? "Nothing close to this yet." : "Nothing yet. Once you have written a few lines, related writing appears here."}
           </p>
         )}

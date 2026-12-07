@@ -229,8 +229,8 @@ export function AllWriting({ wide, showMenuButton, onMenu, seasonSet, groups: al
                   {/* Every row has the same shape: one headline line, one quiet line under it. The
                       headline darkens under the pointer, so you can see which one you're on. */}
                   <div
-                    className={`truncate font-serif text-[1.0625rem] leading-[1.45] transition-colors duration-150 motion-reduce:transition-none ${
-                      headline(item) ? "text-ink/75 group-hover:text-ink group-focus-visible:text-ink" : "text-ink-muted"
+                    className={`truncate font-serif text-[1.0625rem] leading-[1.45] decoration-line-strong underline-offset-4 transition-colors duration-150 motion-reduce:transition-none ${
+                      headline(item) ? "text-ink group-hover:underline group-focus-visible:underline" : "text-ink-muted"
                     }`}
                   >
                     {headline(item) ?? "Untitled"}

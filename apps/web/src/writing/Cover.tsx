@@ -1,6 +1,7 @@
-import type { PieceCover } from "@ink/schemas";
-import { useLayoutEffect, useRef, useState } from "react";
+import type { CoverStyle, PieceCover } from "@ink/schemas";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { coverLayout } from "../lib/coverLayout";
+import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
 import { usePicture } from "../lib/pictures";
 import { PictureOptions } from "../ui/PictureOptions";
 import { PictureIcon } from "./icons";
@@ -9,6 +10,7 @@ import { PicturePicker } from "./PicturePicker";
 type Props = {
   cover: PieceCover | null;
   onCover: (cover: PieceCover | null) => void;
+  defaultStyle: CoverStyle;
   wide: boolean;
   focusMode?: boolean;
 };
@@ -17,13 +19,32 @@ type Picking = { start?: PieceCover } | null;
 
 /**
  * The piece's cover (see PieceCover in the design system): one of the writer's own pictures
- * across the top of the paper, fading into it, or the quiet "Add a cover" line when there is
- * none. Add a cover and Change open the picker (upload, or one of your pictures, then crop);
- * Crop reopens the crop. The options show on hover or focus, or on a tap on phones.
+ * across the top of the paper, or the quiet "Add a cover" line when there is none.
+ * Add a cover and Change open the picker (upload, or one of your pictures, then crop);
+ * Crop reopens the crop; Frame sets this piece's own cover style (or uses the Profile default).
  */
-export function Cover({ cover, onCover, wide, focusMode = false }: Props) {
+export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }: Props) {
   const [picking, setPicking] = useState<Picking>(null);
   const [tapped, setTapped] = useState(false);
+  const [framing, setFraming] = useState(false);
+  const activeStyle: CoverStyle = cover?.style ?? defaultStyle;
+  const frameMenu = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!framing) return;
+    const onDown = (e: MouseEvent) => {
+      if (!frameMenu.current?.contains(e.target as Node)) setFraming(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFraming(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [framing]);
 
   const picker = picking && (
     <PicturePicker
@@ -32,7 +53,7 @@ export function Cover({ cover, onCover, wide, focusMode = false }: Props) {
       start={picking.start}
       onClose={() => setPicking(null)}
       onPick={(id, crop) => {
-        if (crop) onCover({ id, crop });
+        if (crop) onCover(cover?.style ? { id, crop, style: cover.style } : { id, crop });
         setPicking(null);
         setTapped(false);
       }}
@@ -58,33 +79,84 @@ export function Cover({ cover, onCover, wide, focusMode = false }: Props) {
     );
   }
 
+  const setPieceStyle = (next: CoverStyle | "default") => {
+    setFraming(false);
+    setTapped(false);
+    if (next === "default") {
+      const { style: _, ...rest } = cover;
+      onCover(rest);
+    } else {
+      onCover({ ...cover, style: next });
+    }
+  };
+
   return (
     <div className="group relative">
-      <CoverBand cover={cover} onTap={() => !wide && setTapped(!tapped)} />
+      <CoverBand cover={cover} coverStyle={activeStyle} onTap={() => !wide && setTapped(!tapped)} />
       {!focusMode && (
-        <PictureOptions
-          shown={tapped}
-          options={[
-            { label: "Change", onClick: () => setPicking({}) },
-            { label: "Crop", onClick: () => setPicking({ start: cover }) },
-            {
-              label: "Remove",
-              onClick: () => {
-                setTapped(false);
-                onCover(null);
+        <>
+          <PictureOptions
+            shown={tapped || framing}
+            options={[
+              { label: "Change", onClick: () => { setFraming(false); setPicking({}); } },
+              { label: "Crop", onClick: () => { setFraming(false); setPicking({ start: cover }); } },
+              { label: "Frame", onClick: () => setFraming((f) => !f) },
+              {
+                label: "Remove",
+                onClick: () => {
+                  setFraming(false);
+                  setTapped(false);
+                  onCover(null);
+                }
               }
-            }
-          ]}
-        />
+            ]}
+          />
+          {framing && (
+            <div
+              ref={frameMenu}
+              role="listbox"
+              aria-label="Cover frame for this piece"
+              className="absolute top-12 right-3 z-30 flex min-w-[172px] flex-col gap-1 rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
+            >
+              {[
+                { value: "default" as const, label: `Default (${COVER_STYLES.find((s) => s.value === defaultStyle)?.label})` },
+                ...COVER_STYLES
+              ].map((opt) => {
+                const selected = opt.value === "default" ? !cover.style : cover.style === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPieceStyle(opt.value);
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border-0 px-2.5 py-2 text-left text-[13px] leading-4 transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
+                      selected ? "bg-surface-hover font-semibold text-ink" : "bg-transparent font-medium text-ink/85"
+                    }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {selected && (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent">
+                        <path d="M5 12.5l4.5 4.5L19 7.5" />
+                      </svg>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
       {picker}
     </div>
   );
 }
 
-// The picture itself, placed so the writer's crop shows (lib/coverLayout.ts), its lower part
-// fading into the paper.
-function CoverBand({ cover, onTap }: { cover: PieceCover; onTap: () => void }) {
+// The picture itself, placed so the writer's crop shows (lib/coverLayout.ts) in this piece's or the device's cover style.
+function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle: CoverStyle; onTap: () => void }) {
   const url = usePicture(cover.id);
   const band = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -98,26 +170,40 @@ function CoverBand({ cover, onTap }: { cover: PieceCover; onTap: () => void }) {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [coverStyle]);
 
   const at = size && natural ? coverLayout(natural, cover.crop, size) : null;
+  const maskStyle: React.CSSProperties | undefined =
+    coverStyle === "curve"
+      ? { WebkitMaskImage: CURVE_MASK, maskImage: CURVE_MASK, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }
+      : coverStyle === "deckled"
+        ? { WebkitMaskImage: DECKLED_MASK, maskImage: DECKLED_MASK, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }
+        : undefined;
 
   return (
-    <div
-      ref={band}
-      onClick={onTap}
-      className="relative h-[var(--cover-height)] w-full overflow-hidden bg-ground [mask-image:linear-gradient(to_bottom,#000_62%,transparent)]"
-    >
-      {url && url !== "failed" && (
-        <img
-          src={url}
-          alt=""
-          draggable={false}
-          onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-          className={`pointer-events-none absolute max-w-none select-none ${at ? "" : "opacity-0"}`}
-          style={at ? { width: at.width, height: at.height, left: at.left, top: at.top } : undefined}
-        />
-      )}
+    <div className={coverStyle === "mounted" ? "px-[var(--page-gutter)] pt-2" : undefined}>
+      <div
+        ref={band}
+        onClick={onTap}
+        style={maskStyle}
+        className={`relative h-[var(--cover-height)] overflow-hidden bg-ground ${
+          coverStyle === "mounted" ? "mx-auto max-w-[640px] rounded-panel" : "w-full"
+        }`}
+      >
+        {url && url !== "failed" && (
+          <img
+            src={url}
+            alt=""
+            draggable={false}
+            onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+            className={`pointer-events-none absolute max-w-none select-none ${at ? "" : "opacity-0"}`}
+            style={at ? { width: at.width, height: at.height, left: at.left, top: at.top } : undefined}
+          />
+        )}
+        {coverStyle === "vignette" && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/20 to-transparent" />
+        )}
+      </div>
     </div>
   );
 }

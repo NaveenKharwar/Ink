@@ -171,7 +171,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
       aria-selected={i === active}
       onClick={() => onOpen(r.id)}
       onMouseMove={() => active !== i && setActive(i)}
-      className={`cursor-pointer py-3 transition-colors duration-150 motion-reduce:transition-none ${i === active ? "text-ink" : "text-ink/75"}`}
+      className={`-mx-2 cursor-pointer rounded-md px-2 py-3 text-ink transition-colors duration-150 motion-reduce:transition-none ${i === active ? "bg-row-hover" : "hover:bg-row-hover"}`}
     >
       <Marked line={r.first} className="line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]" />
       {r.match && <Marked line={r.match} className="mt-1 line-clamp-2 font-serif text-[0.9375rem] leading-[1.45] text-ink-muted" />}
@@ -190,7 +190,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
         onKeyDown={onKeyDown}
         className={`z-50 box-border flex flex-col overflow-hidden bg-surface ${
           wide
-            ? "fixed top-[88px] left-1/2 max-h-[560px] w-[640px] -translate-x-1/2 rounded-panel shadow-[0_24px_60px_rgba(0,0,0,0.20)]"
+            ? "fixed top-[88px] left-1/2 max-h-[560px] w-[640px] -translate-x-1/2 rounded-panel border border-line-strong shadow-[var(--shadow-dialog)]"
             : "fixed inset-0"
         }`}
       >
@@ -215,7 +215,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="touch-44 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="touch-44 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             <CloseIcon />
           </button>
