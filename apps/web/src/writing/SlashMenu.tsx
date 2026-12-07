@@ -1,6 +1,6 @@
 import type { PieceStyle } from "@ink/schemas";
 import type { Editor } from "@tiptap/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { matchSlashQuery, slashItemsForStyle, type SlashActionId, type SlashItem } from "../editor/slash";
 import { BulletListIcon, NumberedListIcon, PictureIcon, QuoteIcon, SceneBreakIcon } from "./icons";
@@ -17,6 +17,7 @@ type MenuState = {
   items: SlashItem[];
   left: number;
   top: number;
+  maxH: number;
   above: boolean;
 };
 
@@ -46,6 +47,7 @@ function itemIcon(id: SlashActionId, style: PieceStyle) {
  * at the start of a line or after whitespace, and offers only blocks valid in that style.
  */
 export function SlashMenu({ editor, style, onPickPicture }: Props) {
+  const listId = useId();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [active, setActive] = useState(0);
   const dismissedFrom = useRef<number | null>(null);
@@ -127,12 +129,26 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
         return;
       }
       const coords = editor.view.coordsAtPos(from);
-      const menuW = 248;
-      const maxH = Math.min(items.length * 42 + 12, 320);
-      const above = coords.bottom + maxH + 12 > window.innerHeight && coords.top - maxH - 8 > 8;
-      const left = Math.max(12, Math.min(coords.left, window.innerWidth - menuW - 12));
+      const vv = window.visualViewport;
+      const vvLeft = vv?.offsetLeft ?? 0;
+      const vvTop = vv?.offsetTop ?? 0;
+      const vvW = vv?.width ?? window.innerWidth;
+      const vvH = vv?.height ?? window.innerHeight;
+      const edge = 12;
+      // Close if the caret has scrolled outside the visible viewport.
+      if (coords.bottom < vvTop || coords.top > vvTop + vvH) {
+        setMenu(null);
+        return;
+      }
+      const menuW = Math.min(248, vvW - 2 * edge);
+      const naturalH = items.length * 46 + 12;
+      const spaceBelow = vvTop + vvH - coords.bottom - edge - 6;
+      const spaceAbove = coords.top - vvTop - edge - 6;
+      const above = spaceBelow < Math.min(naturalH, 220) && spaceAbove > spaceBelow;
+      const availableH = Math.max(120, Math.min(308, above ? spaceAbove : spaceBelow));
+      const left = Math.max(vvLeft + edge, Math.min(coords.left, vvLeft + vvW - menuW - edge));
       const top = above ? coords.top - 6 : coords.bottom + 6;
-      setMenu({ from, to: $from.pos, items, left, top, above });
+      setMenu({ from, to: $from.pos, items, left, top, maxH: availableH, above });
       setActive((prev) => (prev >= items.length ? 0 : prev));
     };
 
@@ -140,12 +156,45 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
     editor.on("selectionUpdate", compute);
     editor.on("update", compute);
     editor.on("blur", compute);
+    window.addEventListener("scroll", compute, true);
+    window.addEventListener("resize", compute);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", compute);
+    vv?.addEventListener("scroll", compute);
     return () => {
       editor.off("selectionUpdate", compute);
       editor.off("update", compute);
       editor.off("blur", compute);
+      window.removeEventListener("scroll", compute, true);
+      window.removeEventListener("resize", compute);
+      vv?.removeEventListener("resize", compute);
+      vv?.removeEventListener("scroll", compute);
     };
   }, [editor, style]);
+
+  // Expose listbox relationship and active option to assistive technology on the editor element.
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const activeItem = menu?.items[active];
+    if (menu && activeItem) {
+      dom.setAttribute("aria-haspopup", "listbox");
+      dom.setAttribute("aria-expanded", "true");
+      dom.setAttribute("aria-controls", listId);
+      dom.setAttribute("aria-activedescendant", `${listId}-${activeItem.id}`);
+    } else {
+      dom.removeAttribute("aria-haspopup");
+      dom.removeAttribute("aria-expanded");
+      dom.removeAttribute("aria-controls");
+      dom.removeAttribute("aria-activedescendant");
+    }
+    return () => {
+      dom.removeAttribute("aria-haspopup");
+      dom.removeAttribute("aria-expanded");
+      dom.removeAttribute("aria-controls");
+      dom.removeAttribute("aria-activedescendant");
+    };
+  }, [editor, listId, menu, active]);
 
   useEffect(() => {
     if (!editor || !menu) return;
@@ -189,27 +238,35 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
         menu.above ? "-translate-y-full" : ""
       }`}
     >
-      <ul ref={listRef} role="listbox" aria-label="Insert block" className="m-0 max-h-[308px] list-none overflow-y-auto p-0">
+      <ul
+        ref={listRef}
+        id={listId}
+        role="listbox"
+        aria-label="Insert block"
+        style={{ maxHeight: menu.maxH }}
+        className="m-0 list-none overflow-y-auto p-0"
+      >
         {menu.items.map((item, i) => (
-          <li key={item.id} id={`slash-option-${item.id}`} role="option" aria-selected={i === active} data-index={i}>
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseMove={() => active !== i && setActive(i)}
-              onClick={() => runAction(menu, item)}
-              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 px-2.5 py-2 text-left transition-colors duration-100 motion-reduce:transition-none ${
-                i === active ? "bg-surface-hover text-ink" : "bg-transparent text-ink/80 hover:bg-surface-hover hover:text-ink"
-              }`}
-            >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ground/60 text-ink">
-                {itemIcon(item.id, style)}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-sans text-[13px] leading-4 font-medium">{item.label}</span>
-                <span className="block truncate font-sans text-[11px] leading-3.5 text-ink-muted">{item.hint}</span>
-              </span>
-            </button>
+          <li
+            key={item.id}
+            id={`${listId}-${item.id}`}
+            role="option"
+            aria-selected={i === active}
+            data-index={i}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseMove={() => active !== i && setActive(i)}
+            onClick={() => runAction(menu, item)}
+            className={`flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors duration-100 motion-reduce:transition-none ${
+              i === active ? "bg-surface-hover text-ink" : "bg-transparent text-ink/80 hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-line bg-ground/60 text-ink">
+              {itemIcon(item.id, style)}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-sans text-[13px] leading-4 font-medium">{item.label}</span>
+              <span className="block truncate font-sans text-[11px] leading-3.5 text-ink-muted">{item.hint}</span>
+            </span>
           </li>
         ))}
       </ul>

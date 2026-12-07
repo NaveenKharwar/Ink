@@ -306,8 +306,8 @@ body {
   }
 }
 .ink-editor .ProseMirror p { position: relative; }
-/* The stanza bar, once a stanza has text (poems only). */
-.ink-editor.style-poem .ProseMirror p.has-text::before {
+/* The stanza bar, once a stanza has text (top-level poem stanzas only, not carried list items). */
+.ink-editor.style-poem .ProseMirror > p.has-text::before {
   content: "";
   position: absolute;
   left: calc(-3px - var(--bar-gap));
@@ -378,7 +378,7 @@ body {
 .ink-editor .ProseMirror h2 { font-size: 1.375rem; line-height: 1.3; font-weight: 500; }
 .ink-editor .ProseMirror h3 { font-size: 1.125rem; line-height: 1.35; font-weight: 600; }
 .ink-editor.style-notes .ProseMirror > :is(h1, h2, h3):not(:first-child) { margin-top: var(--lh); }
-.ink-editor .ProseMirror :is(ul, ol) { margin: 0; padding-left: 1.4em; }
+.ink-editor .ProseMirror :is(ul, ol) { margin-bottom: 0; padding-left: 1.4em; }
 .ink-editor .ProseMirror ul { list-style: disc; }
 .ink-editor .ProseMirror ol { list-style: decimal; }
 .ink-editor .ProseMirror li::marker { color: var(--ink-muted); }

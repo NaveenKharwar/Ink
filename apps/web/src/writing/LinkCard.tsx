@@ -48,11 +48,21 @@ export function LinkCard({ editor }: { editor: Editor }) {
   }, [state.href]);
 
   if (!state.href || (!state.focused && !editing)) return null;
-  // Never wider than the window (less a margin on each side), and always kept inside it.
-  const width = Math.min(CARD_WIDTH, window.innerWidth - 2 * EDGE);
+  // Never wider than the window (less a margin on each side), and always kept inside the visual viewport.
+  const vv = window.visualViewport;
+  const vvLeft = vv?.offsetLeft ?? 0;
+  const vvTop = vv?.offsetTop ?? 0;
+  const vvW = vv?.width ?? window.innerWidth;
+  const vvH = vv?.height ?? window.innerHeight;
+  const width = Math.min(CARD_WIDTH, vvW - 2 * EDGE);
   const spot = editor.view.coordsAtPos(state.at);
-  const left = Math.max(EDGE, Math.min(spot.left, window.innerWidth - width - EDGE));
-  const place = { position: "fixed" as const, top: spot.bottom + 6, left };
+  const left = Math.max(vvLeft + EDGE, Math.min(spot.left, vvLeft + vvW - width - EDGE));
+  const cardH = editing ? 54 : 46;
+  const above = spot.bottom + 6 + cardH > vvTop + vvH - EDGE && spot.top - 6 - cardH >= vvTop + EDGE;
+  const top = above
+    ? spot.top - 6
+    : Math.max(vvTop + EDGE, Math.min(spot.bottom + 6, vvTop + vvH - cardH - EDGE));
+  const place = { position: "fixed" as const, top, left, ...(above ? { transform: "translateY(-100%)" } : {}) };
 
   // Drawn at the top of the page (not inside the sliding panels, whose movement would throw
   // the position off), so it lands exactly under the link.

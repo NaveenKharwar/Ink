@@ -50,12 +50,16 @@ const SLIDE = "transition-[translate,opacity] duration-[360ms] ease-[cubic-bezie
 function Tool({
   label,
   active,
+  tabIndex,
+  onFocus,
   onClick,
   wide,
   children
 }: {
   label: string;
   active?: boolean;
+  tabIndex?: number;
+  onFocus?: () => void;
   onClick: () => void;
   wide: boolean;
   children: ReactNode;
@@ -66,12 +70,18 @@ function Tool({
       aria-label={label}
       aria-pressed={active}
       title={label}
+      tabIndex={tabIndex}
+      onFocus={onFocus}
       // Keep the writer's selection in the page.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
         wide ? "w-10" : "w-[34px]"
-      } ${active ? "bg-surface-hover text-ink hover:bg-line/75" : "bg-transparent text-ink/75 hover:bg-surface-hover hover:text-ink"}`}
+      } ${
+        active
+          ? "bg-surface-hover text-ink ring-1 ring-inset ring-ink/25 hover:bg-line/75"
+          : "bg-transparent text-ink/75 hover:bg-surface-hover hover:text-ink"
+      }`}
     >
       {children}
     </button>
@@ -101,6 +111,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   });
   const run = () => editor.chain().focus();
   const [linking, setLinking] = useState(false);
+  const [rovingIndex, setRovingIndex] = useState(0);
 
   // WAI-ARIA toolbar roving arrow-key navigation across toolbar buttons (skipping inputs like LinkField).
   const onToolbarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -170,11 +181,16 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     if (!el) return;
     const measure = () => {
       if (!tools.current || !meta.current) return;
-      // Natural widths: the buttons and texts themselves (spreading them doesn't change these).
-      const widthOf = (group: HTMLElement) => [...group.children].reduce((w, c) => w + (c as HTMLElement).offsetWidth, 0);
+      // Measure natural widths of tools and meta items (excluding single-row dividers), then add
+      // the single-row divider + gap-4 budget (33px per gap between meta items) so twoRows never oscillates.
+      const kidsOf = (group: HTMLElement) =>
+        ([...group.children] as HTMLElement[]).filter((c) => c.getAttribute("aria-hidden") !== "true");
+      const toolsWidth = kidsOf(tools.current).reduce((w, c) => w + c.offsetWidth, 0);
+      const metaKids = kidsOf(meta.current);
+      const metaWidth = metaKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, metaKids.length - 1) * 33;
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setTwoRows(widthOf(tools.current) + widthOf(meta.current) + GROUP_GAP > room);
+      setTwoRows(toolsWidth + metaWidth + GROUP_GAP > room);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -231,9 +247,19 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   );
 
   const scrollRow =
-    "overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-20px),transparent)] [&::-webkit-scrollbar]:hidden";
-  const toolButtons = toolsFor[style].map((t) => (
-    <Tool key={t.key} label={t.label} wide={wide} active={t.active} onClick={t.onClick}>
+    "overflow-x-auto px-1.5 [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-20px),transparent)] [&::-webkit-scrollbar]:hidden";
+  const currentTools = toolsFor[style];
+  const activeRoving = rovingIndex < currentTools.length ? rovingIndex : 0;
+  const toolButtons = currentTools.map((t, i) => (
+    <Tool
+      key={t.key}
+      label={t.label}
+      wide={wide}
+      active={t.active}
+      tabIndex={i === activeRoving ? 0 : -1}
+      onFocus={() => setRovingIndex(i)}
+      onClick={t.onClick}
+    >
       {t.icon}
     </Tool>
   ));
