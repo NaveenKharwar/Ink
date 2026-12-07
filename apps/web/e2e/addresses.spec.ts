@@ -17,7 +17,7 @@ async function write(page: Page, style: "Poem" | "Notes", text: string) {
   await page.keyboard.type(text);
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("button", { name: `Writing style: ${style}` })).toBeVisible();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
   return page.url().split("/p/")[1]!;
 }
 

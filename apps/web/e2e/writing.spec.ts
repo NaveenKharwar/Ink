@@ -6,7 +6,7 @@ test("a writer writes a piece, it saves, and they delete it for good", async ({ 
   await page.locator(".ProseMirror").click();
   await page.keyboard.type(line);
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
   const id = page.url().split("/p/")[1]!;
 
   // On a wide screen Echoes may already be open (it is remembered); the mark's pressed state says which.
