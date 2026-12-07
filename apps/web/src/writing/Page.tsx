@@ -179,7 +179,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
   return (
     <>
       {inFocus ? (
-        <div className="pointer-events-none absolute top-3 right-3 z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)]">
+        <div className="pointer-events-none absolute top-3 right-[calc(var(--scrollbar-w)+12px)] z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)]">
           {(save.state === "device" || save.state === "refused") && (
             <span
               role="status"
@@ -194,7 +194,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
             onClick={() => onFocusChange?.(false)}
             aria-label="Exit focus"
             title="Exit focus (Esc)"
-            className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+            className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             <ExitFocusIcon />
           </button>
@@ -224,7 +224,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${wide ? "pb-[110px]" : showCards ? "pb-3" : "pb-12"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} wide={wide} focusMode={inFocus} />
-        <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-12 wide:pt-14" : cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>
+        <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>
           <div className="mx-auto max-w-[640px]">
             <EditorContent editor={editor} />
             <LinkCard editor={editor} />
