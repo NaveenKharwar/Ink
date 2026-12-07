@@ -125,18 +125,26 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const pieceShown = view.kind === "piece" && !pieceMissing;
   // Focus mode is temporary for the current piece; leaving or switching pieces restores the writer's layout.
   const [focusMode, setFocusMode] = useState(false);
-  useEffect(() => setFocusMode(false), [openPieceId, view.kind]);
+  const [focusEchoes, setFocusEchoes] = useState(false);
+  useEffect(() => {
+    setFocusMode(false);
+    setFocusEchoes(false);
+  }, [openPieceId, view.kind]);
+  useEffect(() => {
+    if (!focusMode) setFocusEchoes(false);
+  }, [focusMode]);
   const inFocus = focusMode && pieceShown;
   useEffect(() => {
     if (!inFocus) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || searchOpen) return;
       if (document.querySelector('[role="dialog"], [role="listbox"], [role="menu"], [role="group"][aria-label="Link"]')) return;
-      setFocusMode(false);
+      if (focusEchoes) setFocusEchoes(false);
+      else setFocusMode(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [inFocus]);
+  }, [inFocus, focusEchoes]);
   const echoesPieceId = pieceMissing ? null : openPieceId;
   useDocumentTitle(
     pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Pictures", profile: "Profile", unknown: "Not here" }[view.kind]
@@ -203,6 +211,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
 
   // An older piece to read: beside the page on desktop, the screen after the panel on a phone.
   const openBeside = (note: RelatedNote) => {
+    setFocusMode(false);
     shell.read(note);
     if (!wide) setPos("reader");
   };
@@ -454,9 +463,10 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         season={pieceSeason(view.target.id)}
         dates={pieceDates}
         showMenuButton={!wide || !menuVisible}
-        panelOpen={wide ? shell.panelVisible : pos === "panel"}
+        panelOpen={inFocus ? focusEchoes : wide ? shell.panelVisible : pos === "panel"}
         onPanelToggle={() => {
-          if (!wide) setPos(pos === "panel" ? "page" : "panel");
+          if (inFocus) setFocusEchoes((v) => !v);
+          else if (!wide) setPos(pos === "panel" ? "page" : "panel");
           else if (shell.panelSteppedAside) shell.showPanel();
           else {
             if (panelOpen) shell.panelClosed();
@@ -478,7 +488,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
 
   if (wide) {
     const effectiveMenuVisible = menuVisible && !inFocus;
-    const panelShown = shell.panelVisible && pieceShown && !inFocus;
+    const panelShown = pieceShown && (inFocus ? focusEchoes : shell.panelVisible);
     const reading = inFocus ? null : shell.layout.reading;
     return (
       <div className="fixed inset-0">
@@ -487,8 +497,15 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           style={reading ? { paddingLeft: reading.left, paddingRight: reading.right } : undefined}
         >
           <main
-            className="relative box-border flex h-full shrink-0 flex-col overflow-hidden border-x border-line bg-surface"
-            style={{ width: reading ? reading.page : "var(--paper-width)", ...(narrowPage && !inFocus ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null) }}
+            className={`relative box-border flex h-full shrink-0 flex-col overflow-hidden bg-surface ${inFocus ? "border-0" : "border-x border-line"}`}
+            style={{
+              width: inFocus ? "100%" : reading ? reading.page : "var(--paper-width)",
+              ...(inFocus
+                ? ({ "--cover-height": "clamp(150px, 22vw, 280px)" } as React.CSSProperties)
+                : narrowPage
+                  ? ({ "--page-gutter": "24px" } as React.CSSProperties)
+                  : null)
+            }}
           >
             {page}
             <UpdateNotice userId={userId} />
@@ -530,6 +547,10 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             seasonSet={seasonSet}
             reading={shell.layout.reading ? shell.tabs.map((t) => t.id) : []}
             onClose={() => {
+              if (inFocus) {
+                setFocusEchoes(false);
+                return;
+              }
               shell.panelClosed();
               setPanelOpen(false);
             }}
@@ -548,7 +569,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   // Phone: menu, page and panel on one track that slides; nothing overlays the page.
   // All writing, Profile and a page or piece that isn't here have no panel, so they move between
   // the menu and the page only.
-  const effectivePos: PhonePos = inFocus ? "page" : pos;
+  const effectivePos: PhonePos = inFocus ? (focusEchoes ? "panel" : "page") : pos;
   const order: PhonePos[] = pieceShown ? ["menu", "page", "panel"] : ["menu", "page"];
   const readerShown = view.kind === "piece" && tabs.length > 0 && !inFocus;
   const onPointerDown = (e: PointerEvent) => {
@@ -594,7 +615,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             <button
               type="button"
               aria-label="Back to the page"
-              onClick={() => setPos("page")}
+              onClick={() => (inFocus ? setFocusEchoes(false) : setPos("page"))}
               className="absolute inset-0 z-10 cursor-pointer border-0 bg-ground/45 p-0"
             />
           )}
@@ -608,7 +629,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             dates={pieceDates}
             exists={pieceShown && view.target.open}
             seasonSet={seasonSet}
-            onClose={() => setPos("page")}
+            onClose={() => (inFocus ? setFocusEchoes(false) : setPos("page"))}
             onOpenBeside={openBeside}
             userId={userId}
             onDeleted={deleted}

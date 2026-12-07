@@ -9,6 +9,7 @@ import { countWords } from "../editor/counts";
 import { setEditorStyle, writingExtensions } from "../editor/extensions";
 import { Picture } from "../editor/picture";
 import { useVisibleArea } from "../lib/visibleArea";
+import { ConnectionsButton } from "./ConnectionsButton";
 import { Cover } from "./Cover";
 import { LinkCard } from "./LinkCard";
 import { PicturePicker } from "./PicturePicker";
@@ -189,6 +190,7 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
               {save.state === "refused" ? "Not saved" : "On this device"}
             </span>
           )}
+          <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
           <button
             type="button"
             onClick={() => onFocusChange?.(false)}

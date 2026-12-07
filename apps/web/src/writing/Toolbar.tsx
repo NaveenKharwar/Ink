@@ -346,7 +346,11 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         onKeyDown={onToolbarKeyDown}
         inert={tucked}
         className={`absolute bottom-3 box-border flex min-h-14 flex-wrap items-center rounded-bar border border-line bg-surface px-3 ${SLIDE} ${
-          wide ? "right-[calc(var(--scrollbar-w)+16px)] left-[calc(var(--scrollbar-w)+16px)]" : "right-3.5 left-3.5"
+          wide
+            ? `right-[calc(var(--scrollbar-w)+16px)] left-[calc(var(--scrollbar-w)+16px)] ${
+                focusMode ? "mx-auto max-w-[calc(var(--paper-width)-2*(var(--scrollbar-w)+16px))]" : ""
+              }`
+            : "right-3.5 left-3.5"
         } ${
           tucked ? "pointer-events-none translate-y-[calc(100%+16px)] opacity-0" : "translate-y-0 opacity-100"
         }`}
