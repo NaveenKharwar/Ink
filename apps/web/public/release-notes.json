@@ -1,4 +1,9 @@
 {
+  "0.6.0": [
+    "Refreshed the Paper theme with softer contrast, shadows, and calmer side-sheet spacing.",
+    "Added a default Cover style in Profile along with per-piece frame choices (Crisp, Gentle fade, or Full fade).",
+    "Turned the desktop formatting bar into a frosted floating pill with a text style menu, and improved Focus mode button visibility across themes."
+  ],
   "0.5.0": [
     "Added Focus mode so you can write across the whole page, with Echoes and reading beside your writing still a click away.",
     "Refined paper typography, contrast, and spacing, and added a / menu in Notes and Story for headings, lists, quotes, and pictures.",
