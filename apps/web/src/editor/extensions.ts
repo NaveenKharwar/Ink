@@ -144,6 +144,8 @@ declare module "@tiptap/core" {
 /** Tells the editor's keys and input rules which style the piece is written in. */
 export function setEditorStyle(editor: Editor, style: PieceStyle) {
   editor.storage.stanzaKeys.style = style;
+  // Refresh decorations (such as the blank-page placeholder) when style changes.
+  if (editor.view && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
 }
 
 function stanzaBars(doc: PMNode): DecorationSet {
@@ -247,7 +249,9 @@ export const writingExtensions = [
   // Pictures (Notes); before PlainPaste so a pasted picture isn't taken as text.
   Picture,
   TrailingNode,
-  Placeholder.configure({ placeholder: "Start writing…" }),
+  Placeholder.configure({
+    placeholder: ({ editor }) => (styleOf(editor) === "poem" ? "Start writing…" : "Start writing, or type /…")
+  }),
   StanzaKeys,
   StanzaBars,
   PlainPaste

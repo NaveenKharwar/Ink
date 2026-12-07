@@ -20,10 +20,10 @@ export const STYLES: Array<{ value: PieceStyle; label: string; hint: string; art
   {
     value: "story",
     label: "Story",
-    hint: "Paragraphs, like a book",
+    hint: "Paragraphs, like a book · /",
     art: { painting: "/styles/story.webp", piece: "/styles/story-flame.webp", motion: "flicker", at: { x: 49.5, y: 58 } }
   },
-  { value: "notes", label: "Notes", hint: "Headings, lists, links", art: { painting: "/styles/notes.webp", motion: "steam", at: { x: 50, y: 58 } } }
+  { value: "notes", label: "Notes", hint: "Headings, lists, links · /", art: { painting: "/styles/notes.webp", motion: "steam", at: { x: 50, y: 58 } } }
 ];
 
 // The picture on a card: the painting, the moving cut-out, and what code adds on top (the
