@@ -1,6 +1,6 @@
 import type { PieceLanguage, PieceStyle } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
-import { CloudIcon, MenuIcon } from "./icons";
+import { CloudIcon, FocusIcon, MenuIcon } from "./icons";
 import { ConnectionsButton } from "./ConnectionsButton";
 import { Dropdown } from "./Dropdown";
 import { STYLES } from "./StyleCards";
@@ -42,6 +42,7 @@ type Props = {
   onMenu: () => void;
   /** A short sentence about something that just happened: it takes the place of the name for a moment. */
   note: string | null;
+  onFocus?: () => void;
 };
 
 const iconButton =
@@ -63,7 +64,8 @@ export function TopBar({
   onPanelToggle,
   showMenuButton,
   onMenu,
-  note
+  note,
+  onFocus
 }: Props) {
   return (
     <div className={`flex shrink-0 items-center justify-between gap-2 ${wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
@@ -80,8 +82,6 @@ export function TopBar({
             <span className="text-ink-muted">/</span>
           </>
         )}
-        {/* The page's heading for screen readers; sighted writers have the name beside it, renamed in place. */}
-        <h1 className="sr-only">{title ?? (firstLine || "Untitled")}</h1>
         {note ? (
           <span className={showMenuButton ? "" : "pl-2.5"}>
             <QuietNote>{note}</QuietNote>
@@ -124,6 +124,17 @@ export function TopBar({
           />
         )}
         <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} />
+        {onFocus && (
+          <button
+            type="button"
+            onClick={onFocus}
+            aria-label="Focus"
+            title="Focus"
+            className={`${iconButton} touch-44 h-9 w-9 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink motion-reduce:transition-none`}
+          >
+            <FocusIcon />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -170,7 +181,7 @@ function PieceName({
           cancelled.current = false;
           setEditing(true);
         }}
-        className="min-w-0 cursor-text truncate rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-ink decoration-line-strong underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="touch-44 min-w-0 cursor-text truncate rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-ink decoration-line-strong underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {shown}
       </button>

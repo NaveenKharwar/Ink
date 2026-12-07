@@ -39,6 +39,7 @@ type Props = {
   keyboardInset?: number;
   /** Adds pictures to a Notes piece. */
   pictures: PictureAdder;
+  focusMode?: boolean;
 };
 
 // The same slide as Ink's side sheets (360ms, same curve); with reduced motion it moves at once.
@@ -50,12 +51,16 @@ const SLIDE = "transition-[translate,opacity] duration-[360ms] ease-[cubic-bezie
 function Tool({
   label,
   active,
+  tabIndex,
+  onFocus,
   onClick,
   wide,
   children
 }: {
   label: string;
   active?: boolean;
+  tabIndex?: number;
+  onFocus?: () => void;
   onClick: () => void;
   wide: boolean;
   children: ReactNode;
@@ -65,12 +70,19 @@ function Tool({
       type="button"
       aria-label={label}
       aria-pressed={active}
+      title={label}
+      tabIndex={tabIndex}
+      onFocus={onFocus}
       // Keep the writer's selection in the page.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-        wide ? "w-10" : "w-[34px]"
-      } ${active ? "bg-surface-hover" : "bg-transparent"}`}
+      className={`touch-44 flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none ${
+        wide ? "w-10 focus-visible:outline-offset-2" : "w-[34px] focus-visible:outline-offset-[-2px]"
+      } ${
+        active
+          ? "bg-surface-hover text-ink ring-1 ring-inset ring-ink/25 hover:bg-line/75"
+          : "bg-transparent text-ink/75 hover:bg-surface-hover hover:text-ink"
+      }`}
     >
       {children}
     </button>
@@ -80,10 +92,23 @@ function Tool({
 const SAVE_SHORT = { idle: "", saving: "Saving", saved: "Saved", device: "On this device", refused: "Not saved" } as const;
 
 // The tool bar: the style's formatting tools, then word count, language (desktop) and save state.
-export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures }: Props) {
+export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures, focusMode = false }: Props) {
   // The writer can slide the bar down with the tab on its top edge; it stays down until they
   // tap the tab left at the bottom. Nothing hides it on its own.
+  // Focus mode reuses the same tuck mechanism and restores the prior tuck state on exit.
   const [tucked, setTucked] = useState(false);
+  const wasTucked = useRef(false);
+  const prevFocus = useRef(focusMode);
+  useEffect(() => {
+    if (focusMode === prevFocus.current) return;
+    prevFocus.current = focusMode;
+    if (focusMode) {
+      wasTucked.current = tucked;
+      setTucked(true);
+    } else {
+      setTucked(wasTucked.current);
+    }
+  }, [focusMode, tucked]);
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -100,6 +125,25 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   });
   const run = () => editor.chain().focus();
   const [linking, setLinking] = useState(false);
+  const [rovingIndex, setRovingIndex] = useState(0);
+
+  // WAI-ARIA toolbar roving arrow-key navigation across toolbar buttons (skipping inputs like LinkField).
+  const onToolbarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])"));
+    if (buttons.length === 0) return;
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (current === -1) return;
+    e.preventDefault();
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? buttons.length - 1
+          : (current + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
 
   // Each writing style has its own tools (see WritingStyles in the design system).
   const bold = { key: "bold", label: "Bold", active: active.bold, onClick: () => run().toggleBold().run(), icon: <span className="font-serif text-[19px] font-semibold">B</span> };
@@ -151,11 +195,17 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     if (!el) return;
     const measure = () => {
       if (!tools.current || !meta.current) return;
-      // Natural widths: the buttons and texts themselves (spreading them doesn't change these).
-      const widthOf = (group: HTMLElement) => [...group.children].reduce((w, c) => w + (c as HTMLElement).offsetWidth, 0);
+      // Measure natural widths of tools and meta items (excluding single-row dividers), then add
+      // the single-row divider + gap-4 budget (33px per gap between meta items) so twoRows never oscillates.
+      const kidsOf = (group: HTMLElement) =>
+        ([...group.children] as HTMLElement[]).filter((c) => c.getAttribute("aria-hidden") !== "true");
+      const toolsKids = kidsOf(tools.current);
+      const toolsWidth = toolsKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, toolsKids.length - 1) * 4;
+      const metaKids = kidsOf(meta.current);
+      const metaWidth = metaKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, metaKids.length - 1) * 33;
       const style = getComputedStyle(el);
       const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setTwoRows(widthOf(tools.current) + widthOf(meta.current) + GROUP_GAP > room);
+      setTwoRows(toolsWidth + metaWidth + GROUP_GAP > room);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -163,9 +213,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     return () => observer.disconnect();
   }, [words, save, wide, style]);
 
-  // Word count, language (desktop; on phone it is in the top bar) and save state. Every gap is
-  // the same, and the language button's own padding is pulled in so its text lines up with the
-  // gap like the others.
+  // Word count, language (desktop; on phone it is in the top bar) and save state, separated by even gaps and dividers.
   const metaItems: Array<{ key: string; node: ReactNode }> = [
     {
       key: "words",
@@ -179,14 +227,11 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   if (wide) {
     metaItems.push({
       key: "language",
-      node: (
-        <div className="-mx-2.5">
-          <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" />
-        </div>
-      )
+      node: <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" />
     });
   }
-  if (save !== "idle") {
+  // Desktop shows save status in TopBar; phone keeps it in Toolbar since TopBar omits it there.
+  if (!wide && save !== "idle") {
     metaItems.push({
       key: "save",
       node: (
@@ -212,9 +257,19 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   );
 
   const scrollRow =
-    "overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-20px),transparent)] [&::-webkit-scrollbar]:hidden";
-  const toolButtons = toolsFor[style].map((t) => (
-    <Tool key={t.key} label={t.label} wide={wide} active={t.active} onClick={t.onClick}>
+    "overflow-x-auto px-1.5 [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-20px),transparent)] [&::-webkit-scrollbar]:hidden";
+  const currentTools = toolsFor[style];
+  const activeRoving = rovingIndex < currentTools.length ? rovingIndex : 0;
+  const toolButtons = currentTools.map((t, i) => (
+    <Tool
+      key={t.key}
+      label={t.label}
+      wide={wide}
+      active={t.active}
+      tabIndex={i === activeRoving ? 0 : -1}
+      onFocus={() => setRovingIndex(i)}
+      onClick={t.onClick}
+    >
       {t.icon}
     </Tool>
   ));
@@ -224,11 +279,44 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   // keyboard is up, a button to put it away (phone browsers have no key for that).
   if (!wide) {
     const typing = keyboardInset > 0;
+    if (focusMode && tucked) {
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => setTucked(false)}
+            aria-label="Show formatting"
+            title="Show formatting"
+            className="touch-44 absolute bottom-0 left-1/2 z-20 flex h-7 w-14 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-line bg-surface p-0 text-ink-muted shadow-[0_-2px_10px_rgba(0,0,0,0.05)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          >
+            <ChevronIcon size={14} up />
+          </button>
+          {typing && (
+            <div className="pointer-events-none absolute right-3 bottom-3 z-20 flex">
+              <div className="pointer-events-auto rounded-md border border-line bg-surface shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
+                <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
+                  <KeyboardDownIcon />
+                </Tool>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    }
     return (
-      <div role="toolbar" aria-label="Formatting" className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1">
-        <div className={`flex min-w-0 flex-1 items-center ${scrollRow}`}>{toolButtons}</div>
+      <div
+        role="toolbar"
+        aria-label="Formatting"
+        onKeyDown={onToolbarKeyDown}
+        className={`relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1 ${focusMode ? "pr-28" : ""}`}
+      >
+        <div className={`flex min-w-0 flex-1 items-center gap-1 ${scrollRow}`}>{toolButtons}</div>
         <div aria-hidden="true" className="mx-1.5 h-6 w-px shrink-0 bg-line" />
-        {typing ? (
+        {focusMode ? (
+          <Tool label="Hide formatting" wide={false} onClick={() => setTucked(true)}>
+            <ChevronIcon size={14} up />
+          </Tool>
+        ) : typing ? (
           <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
             <KeyboardDownIcon />
           </Tool>
@@ -276,9 +364,14 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         ref={bar}
         role="toolbar"
         aria-label="Formatting"
+        onKeyDown={onToolbarKeyDown}
         inert={tucked}
         className={`absolute bottom-3 box-border flex min-h-14 flex-wrap items-center rounded-bar border border-line bg-surface px-3 ${SLIDE} ${
-          wide ? "right-[calc(var(--scrollbar-w)+16px)] left-[calc(var(--scrollbar-w)+16px)]" : "right-3.5 left-3.5"
+          wide
+            ? `right-[calc(var(--scrollbar-w)+16px)] left-[calc(var(--scrollbar-w)+16px)] ${
+                focusMode ? "mx-auto max-w-[max(calc(var(--paper-width)-2*(var(--scrollbar-w)+16px)),760px)]" : ""
+              }`
+            : "right-3.5 left-3.5"
         } ${
           tucked ? "pointer-events-none translate-y-[calc(100%+16px)] opacity-0" : "translate-y-0 opacity-100"
         }`}
@@ -287,13 +380,14 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
           type="button"
           onClick={() => setTucked(true)}
           aria-label="Hide the tool bar"
-          className="absolute -top-[15px] left-1/2 flex h-4 w-11 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-md border border-b-0 border-line bg-surface p-0 text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          title="Hide the tool bar"
+          className="absolute -top-[15px] left-1/2 flex h-4 w-11 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-md border border-b-0 border-line bg-surface p-0 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
         >
           <ChevronIcon size={12} />
         </button>
         {/* In two rows (Notes' many tools on a narrow paper) the tools spread across the top and
             scroll sideways if even that is too narrow. */}
-        <div ref={tools} className={`flex items-center ${twoRows ? `w-full justify-between ${scrollRow}` : ""}`}>
+        <div ref={tools} className={`flex items-center gap-1 ${twoRows ? `w-full justify-between ${scrollRow}` : ""}`}>
           {toolButtons}
         </div>
         {linking && style === "notes" && <LinkField editor={editor} onDone={() => setLinking(false)} />}
@@ -315,7 +409,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
           type="button"
           onClick={() => setTucked(false)}
           aria-label="Show the tool bar"
-          className="absolute bottom-0 left-1/2 flex h-7 w-14 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-line bg-surface p-0 text-ink-muted shadow-[0_-2px_10px_rgba(0,0,0,0.05)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          title="Show the tool bar"
+          className="absolute bottom-0 left-1/2 flex h-7 w-14 -translate-x-1/2 cursor-pointer items-center justify-center rounded-t-lg border border-b-0 border-line bg-surface p-0 text-ink-muted shadow-[0_-2px_10px_rgba(0,0,0,0.05)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
         >
           <ChevronIcon size={14} up />
         </button>

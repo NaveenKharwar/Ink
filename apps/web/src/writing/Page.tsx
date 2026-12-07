@@ -3,21 +3,24 @@ import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { countWords } from "../editor/counts";
 import { setEditorStyle, writingExtensions } from "../editor/extensions";
 import { Picture } from "../editor/picture";
 import { useVisibleArea } from "../lib/visibleArea";
+import { ConnectionsButton } from "./ConnectionsButton";
 import { Cover } from "./Cover";
 import { LinkCard } from "./LinkCard";
 import { PicturePicker } from "./PicturePicker";
 import { PictureView } from "./PictureView";
+import { SlashMenu } from "./SlashMenu";
 import { StyleCards } from "./StyleCards";
 import type { OpenedPiece } from "../lib/openPiece";
 import { pieceAddress } from "../lib/route";
 import { Toolbar } from "./Toolbar";
 import { TopBar } from "./TopBar";
+import { ExitFocusIcon, NoteIcon } from "./icons";
 import { usePictureAdder } from "./usePictureAdder";
 import { usePieceMeta } from "./usePieceMeta";
 import { usePieceSave } from "./usePieceSave";
@@ -41,12 +44,14 @@ type Props = {
   onMenu: () => void;
   /** A short sentence about something that just happened ("Piece deleted"), shown in the top bar for a moment. */
   note: string | null;
+  inFocus?: boolean;
+  onFocusChange?: (focus: boolean) => void;
 };
 
 const EDITOR_ATTRIBUTES = { "aria-label": "Your writing", spellcheck: "false" };
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
-export function Page({ pieceId, userId, opened, wide, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note }: Props) {
+export function Page({ pieceId, userId, opened, wide, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, onFocusChange }: Props) {
   // The piece is a Yjs document: it merges with what other devices write.
   // Loaded before the editor exists, so the editor starts from the piece and adds nothing on top.
   const [ydoc] = useState(() => {
@@ -168,38 +173,106 @@ export function Page({ pieceId, userId, opened, wide, season, dates, showMenuBut
       onLanguage={setLanguage}
       save={save.state}
       pictures={pictures}
+      focusMode={inFocus}
     />
   );
 
+  const scroller = useRef<HTMLDivElement>(null);
+  const caretAnchorTop = useRef<number | null>(null);
+  const prevInFocus = useRef(inFocus);
+
+  const toggleFocus = (next: boolean) => {
+    if (editor && scroller.current) {
+      try {
+        const rect = scroller.current.getBoundingClientRect();
+        const coords = editor.view.coordsAtPos(editor.state.selection.from);
+        const visible = coords.top >= rect.top && coords.bottom <= rect.bottom;
+        caretAnchorTop.current = visible ? coords.top : null;
+      } catch {
+        caretAnchorTop.current = null;
+      }
+    }
+    onFocusChange?.(next);
+  };
+
+  // Keep the active line anchored vertically (only when the caret is on screen) and keep keyboard
+  // focus inside the editor without scrolling to an off-screen caret.
+  useLayoutEffect(() => {
+    if (prevInFocus.current === inFocus) return;
+    prevInFocus.current = inFocus;
+    const el = scroller.current;
+    if (el && editor && caretAnchorTop.current !== null) {
+      try {
+        const afterTop = editor.view.coordsAtPos(editor.state.selection.from).top;
+        el.scrollTop += afterTop - caretAnchorTop.current;
+      } catch {
+        // Caret position unavailable (e.g. unmounted view).
+      }
+      caretAnchorTop.current = null;
+    }
+    if (editor) {
+      requestAnimationFrame(() => {
+        if (!editor.isDestroyed) editor.view.dom.focus({ preventScroll: true });
+      });
+    }
+  }, [inFocus, editor]);
+
   return (
     <>
-      <TopBar
-        wide={wide}
-        season={season}
-        dates={dates}
-        title={title}
-        firstLine={firstLine}
-        onRename={setTitle}
-        language={language}
-        onLanguage={setLanguage}
-        style={showCards ? null : style}
-        onStyle={changeStyle}
-        save={save.state}
-        panelOpen={panelOpen}
-        onPanelToggle={onPanelToggle}
-        showMenuButton={showMenuButton}
-        onMenu={onMenu}
-        note={note}
-      />
+      <h1 className="sr-only">{title ?? (firstLine || "Untitled")}</h1>
+      {inFocus ? (
+        <div className="pointer-events-none absolute top-3 right-[calc(var(--scrollbar-w)+12px)] z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)]">
+          {(save.state === "device" || save.state === "refused") && (
+            <span
+              role="status"
+              className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-line bg-surface/95 px-2.5 py-1 font-sans text-[12px] text-ink-muted"
+            >
+              {save.state === "refused" && <NoteIcon size={14} />}
+              {save.state === "refused" ? "Not saved" : "On this device"}
+            </span>
+          )}
+          <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
+          <button
+            type="button"
+            onClick={() => toggleFocus(false)}
+            aria-label="Exit focus"
+            title="Exit focus (Esc)"
+            className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          >
+            <ExitFocusIcon />
+          </button>
+        </div>
+      ) : (
+        <TopBar
+          wide={wide}
+          season={season}
+          dates={dates}
+          title={title}
+          firstLine={firstLine}
+          onRename={setTitle}
+          language={language}
+          onLanguage={setLanguage}
+          style={showCards ? null : style}
+          onStyle={changeStyle}
+          save={save.state}
+          panelOpen={panelOpen}
+          onPanelToggle={onPanelToggle}
+          showMenuButton={showMenuButton}
+          onMenu={onMenu}
+          note={note}
+          onFocus={() => toggleFocus(true)}
+        />
+      )}
       {!wide && toolbar}
-      <FadeScroll scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${wide ? "pb-[110px]" : showCards ? "pb-3" : "pb-12"}`}>
+      <FadeScroll ref={scroller} scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
-        <Cover cover={cover} onCover={setCover} wide={wide} />
-        <div className={`px-[var(--page-gutter)] ${cover ? "pt-3 wide:pt-3" : "pt-3 wide:pt-4"}`}>
+        <Cover cover={cover} onCover={setCover} wide={wide} focusMode={inFocus} />
+        <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
           <div className="mx-auto max-w-[640px]">
             <EditorContent editor={editor} />
             <LinkCard editor={editor} />
-            <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />
+            <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} />
+            {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
             <StyleCards shown={showCards} wide={wide} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
           </div>
         </div>

@@ -18,7 +18,7 @@ test("an open piece shows its dates: in the top bar on desktop, at the foot of E
   await page.locator(".ProseMirror").click();
   await page.keyboard.type(`A dated piece ${Date.now()}`);
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
   const id = page.url().split("/p/")[1]!;
   const date = await today(page);
 

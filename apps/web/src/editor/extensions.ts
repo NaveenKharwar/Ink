@@ -36,9 +36,8 @@ function linesOf(block: PMNode, blockPos: number): Array<{ start: number; end: n
   return lines;
 }
 
-/** Tab / Shift+Tab: add or remove one indent at the start of every selected line. */
-function shiftLines(editor: Editor, direction: 1 | -1): boolean {
-  const { state, view } = editor;
+/** Tab / Shift+Tab: add or remove one indent at the start of every selected line on `tr`. */
+function shiftLines(state: Editor["state"], tr: Editor["state"]["tr"], direction: 1 | -1): boolean {
   const { from, to } = state.selection;
   const starts: number[] = [];
   state.doc.nodesBetween(from, to, (node, pos) => {
@@ -48,7 +47,6 @@ function shiftLines(editor: Editor, direction: 1 | -1): boolean {
   });
   if (!starts.length) return false;
 
-  const tr = state.tr;
   // Work from the end so earlier positions stay valid.
   for (const start of starts.reverse()) {
     if (direction === 1) {
@@ -59,7 +57,6 @@ function shiftLines(editor: Editor, direction: 1 | -1): boolean {
     const remove = lead.startsWith(INDENT) ? 1 : (/^ +/.exec(lead)?.[0].length ?? 0);
     if (remove) tr.delete(start, start + remove);
   }
-  if (tr.docChanged) view.dispatch(tr);
   return true;
 }
 
@@ -102,10 +99,11 @@ export function styleOf(editor: Editor): PieceStyle {
 }
 
 // Tab indents a poem's lines. In a list (Notes) it nests the item instead, which the list's
-// own keys do, so it is left to them; elsewhere in stories and notes it does nothing.
+// own keys do, so it is left to them; in Story and Notes outside lists, Tab moves focus naturally.
 function tab(editor: Editor, direction: 1 | -1): boolean {
   if (editor.isActive("listItem")) return false;
-  return styleOf(editor) === "poem" ? shiftLines(editor, direction) : true;
+  if (styleOf(editor) !== "poem") return false;
+  return direction === 1 ? editor.commands.indentLines() : editor.commands.outdentLines();
 }
 
 const StanzaKeys = Extension.create<Record<string, never>, { style: PieceStyle }>({
@@ -124,15 +122,19 @@ const StanzaKeys = Extension.create<Record<string, never>, { style: PieceStyle }
     return {
       indentLines:
         () =>
-        ({ editor }) =>
-          shiftLines(editor, 1)
+        ({ state, tr }) =>
+          shiftLines(state, tr, 1),
+      outdentLines:
+        () =>
+        ({ state, tr }) =>
+          shiftLines(state, tr, -1)
     };
   }
 });
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
-    stanzaKeys: { indentLines: () => ReturnType };
+    stanzaKeys: { indentLines: () => ReturnType; outdentLines: () => ReturnType };
   }
   interface Storage {
     stanzaKeys: { style: PieceStyle };
@@ -142,13 +144,16 @@ declare module "@tiptap/core" {
 /** Tells the editor's keys and input rules which style the piece is written in. */
 export function setEditorStyle(editor: Editor, style: PieceStyle) {
   editor.storage.stanzaKeys.style = style;
+  // Refresh decorations (such as the blank-page placeholder) when style changes.
+  if (editor.view && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
 }
 
 function stanzaBars(doc: PMNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name === "paragraph") {
-      if (node.textContent.trim()) decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: "has-text" }));
+      const cls = [node.textContent.trim() ? "has-text" : "", node.textContent.startsWith("\t") ? "has-tab" : ""].filter(Boolean).join(" ");
+      if (cls) decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: cls }));
       return false;
     }
     return true;
@@ -244,7 +249,9 @@ export const writingExtensions = [
   // Pictures (Notes); before PlainPaste so a pasted picture isn't taken as text.
   Picture,
   TrailingNode,
-  Placeholder.configure({ placeholder: "Start writing…" }),
+  Placeholder.configure({
+    placeholder: ({ editor }) => (styleOf(editor) === "poem" ? "Start writing…" : "Start writing, or type /…")
+  }),
   StanzaKeys,
   StanzaBars,
   PlainPaste

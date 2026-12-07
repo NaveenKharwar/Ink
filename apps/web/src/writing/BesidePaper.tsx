@@ -19,6 +19,8 @@ type Props = {
   seasonSet: SeasonSet;
   /** Phone: one piece at a time, as its own screen; desktop: tabs beside the page. */
   phone?: boolean;
+  /** Flush edge-to-edge split in Focus mode: only a left divider border, no right border. */
+  flush?: boolean;
   /** The reading paper is narrow (a small window): smaller side margins keep more width for the words. */
   narrow?: boolean;
   onSelect: (id: string) => void;
@@ -76,7 +78,7 @@ function Reader({ piece, tab, seasonSet, phone, narrow }: { piece: Piece; tab: B
 // A second paper next to the page (desktop), or the next screen after the panel (phone): an older
 // piece to read while writing. Browser-style tabs on top, one per piece, each with its own ✕;
 // closing the last one closes the paper. Never opens by itself.
-export function BesidePaper({ tabs, active, seasonSet, phone = false, narrow = false, onSelect, onClose, onOpenPiece }: Props) {
+export function BesidePaper({ tabs, active, seasonSet, phone = false, flush = false, narrow = false, onSelect, onClose, onOpenPiece }: Props) {
   const current = tabs.find((t) => t.id === active) ?? tabs[0]!;
   const load = usePiece(current.id);
 
@@ -116,7 +118,7 @@ export function BesidePaper({ tabs, active, seasonSet, phone = false, narrow = f
   return (
     <section
       aria-label="Older writing, read only"
-      className={`box-border flex h-full flex-col bg-surface ${phone ? "w-screen shrink-0 border-l border-line" : "w-full border-x border-line"}`}
+      className={`box-border flex h-full flex-col bg-surface ${phone ? "w-screen shrink-0 border-l border-line" : flush ? "w-full border-l border-line" : "w-full border-x border-line"}`}
     >
       <div className={`flex h-14 shrink-0 items-stretch border-b border-line ${phone ? "pl-6" : "pr-3 pl-2"}`}>
         {!phone && edge.overflowing && (

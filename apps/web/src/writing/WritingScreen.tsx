@@ -2,10 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { PieceStatus, PieceStyle, RelatedNote } from "@ink/schemas";
 import { TETHER_VISITS, countTetherVisit, type Account } from "../lib/account";
 import { sync } from "../lib/localSave";
+import { onSaved } from "../lib/savedEvents";
 import { allAddress, PICTURES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
 import { deviceTimeZone, groupBySeason, resolveSeasonSet, seasonText } from "../lib/seasons";
 import { supabase } from "../lib/supabase";
-import { NARROW_PAPER, READER_GAP, sheetRoom } from "../lib/beside";
+import { NARROW_PAPER, READER_GAP, desktopLayout, sheetRoom } from "../lib/beside";
 import { useViewportWidth } from "../lib/useViewportWidth";
 import { useWide } from "../lib/layout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -135,7 +136,51 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const [missingId, setMissingId] = useState<string | null>(null);
   const pieceMissing = openPieceId !== null && openPieceId === missingId;
   const pieceShown = view.kind === "piece" && !pieceMissing;
+  // Focus mode is temporary for the current piece; leaving or switching pieces restores the writer's layout.
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusPos, setFocusPos] = useState<"page" | "panel" | "reader">("page");
+  const [focusPanelOpen, setFocusPanelOpen] = useState(true);
+  useEffect(() => {
+    setFocusMode(false);
+    setFocusPos("page");
+    setFocusPanelOpen(true);
+  }, [openPieceId, view.kind]);
+  useEffect(() => {
+    if (!focusMode) {
+      setFocusPos("page");
+      setFocusPanelOpen(true);
+    }
+  }, [focusMode]);
+  const inFocus = focusMode && pieceShown;
+  useEffect(() => {
+    if (!inFocus) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || searchOpen || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('[role="dialog"], [role="listbox"], [role="menu"], [role="group"][aria-label="Link"]')) return;
+      e.preventDefault();
+      if (focusPos === "reader") {
+        setFocusPos(focusPanelOpen ? "panel" : "page");
+      } else if (focusPos === "panel") {
+        setFocusPos("page");
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
+        });
+      } else {
+        setFocusMode(false);
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inFocus, focusPos, focusPanelOpen, searchOpen]);
   const echoesPieceId = pieceMissing ? null : openPieceId;
+  const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openPieceId) return;
+    return onSaved(openPieceId, () => setSavedPieceId(openPieceId));
+  }, [openPieceId]);
   useDocumentTitle(
     pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Pictures", profile: "Profile", unknown: "Not here" }[view.kind]
   );
@@ -152,7 +197,15 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   useEffect(() => setLastRead(null), [openPieceId]);
   // A narrow paper gets smaller side margins so its words keep as much width as they can.
   const viewport = useViewportWidth();
-  const pageWidth = shell.layout.reading ? shell.layout.reading.page : viewport - 2 * sheetRoom(viewport);
+  const focusReader = wide && inFocus && focusPos === "reader";
+  const focusLayout = focusReader
+    ? desktopLayout({ viewport, menuPreferred: false, panelOpen: focusPanelOpen, reading: tabs.length > 0, readerAway: false, flush: true })
+    : null;
+  const focusReading = focusLayout?.reading ?? null;
+  const reading = inFocus ? focusReading : shell.layout.reading;
+  // The reading paper stays mounted while hidden in Focus so its tabs and scroll position survive.
+  const readerBox = reading ?? shell.layout.reading;
+  const pageWidth = reading ? reading.page : viewport - 2 * sheetRoom(viewport);
   const narrowPage = pageWidth < NARROW_PAPER;
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
@@ -199,14 +252,25 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     else newPiece();
   };
 
-  // An older piece to read: beside the page on desktop, the screen after the panel on a phone.
+  // An older piece to read: beside the page on desktop, the screen after the panel on a phone or in Focus.
   const openBeside = (note: RelatedNote) => {
     shell.read(note);
-    if (!wide) setPos("reader");
+    if (inFocus) {
+      setFocusPanelOpen(true);
+      setFocusPos("reader");
+    } else if (!wide) setPos("reader");
   };
   const closeTab = (id: string) => {
-    if (wide) shell.close(id);
-    else {
+    if (inFocus) {
+      if (wide) {
+        shell.close(id);
+        if (tabs.length <= 1) setFocusPos(focusPanelOpen ? "panel" : "page");
+      } else {
+        setFocusPos("panel");
+      }
+    } else if (wide) {
+      shell.close(id);
+    } else {
       // One piece at a time here: slide back to the panel first, then forget what was being read.
       setPos("panel");
       window.setTimeout(() => shell.stop(), 380);
@@ -296,7 +360,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [tetherHangs, wide]);
-  const thread = tether !== "gone" && pieceShown && (
+  const thread = tether !== "gone" && pieceShown && !inFocus && (
     <Tether
       key={wide ? "wide" : "phone"}
       anchor={wide ? "panel" : "mark"}
@@ -308,11 +372,12 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     />
   );
 
-  // ⌘\ opens and closes the menu, ⌘K opens search, from anywhere. ⌘B is always Bold.
+  // ⌘\ opens and closes the menu (when not in Focus), ⌘K opens search, from anywhere. ⌘B is always Bold.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key === "\\" && wide) {
+      if (mod && e.key === "\\" && wide && !inFocus) {
         e.preventDefault();
         shell.toggleMenu();
       } else if (mod && e.key.toLowerCase() === "k") {
@@ -322,7 +387,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [wide, shell.toggleMenu, openSearch]);
+  }, [wide, inFocus, shell.toggleMenu, openSearch]);
 
   // Seasons follow the device's time zone unless the writer chose a set in Profile.
   const timeZone = deviceTimeZone();
@@ -459,9 +524,21 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         season={pieceSeason(view.target.id)}
         dates={pieceDates}
         showMenuButton={!wide || !menuVisible}
-        panelOpen={wide ? shell.panelVisible : pos === "panel"}
+        panelOpen={inFocus ? (focusReader ? !!focusLayout?.panelVisible : focusPos === "panel") : wide ? shell.panelVisible : pos === "panel"}
         onPanelToggle={() => {
-          if (!wide) setPos(pos === "panel" ? "page" : "panel");
+          if (inFocus) {
+            if (focusReader) {
+              if (focusLayout?.panelVisible) {
+                setFocusPanelOpen(false);
+              } else {
+                const fits = desktopLayout({ viewport, menuPreferred: false, panelOpen: true, reading: tabs.length > 0, readerAway: false, flush: true }).panelVisible;
+                setFocusPanelOpen(true);
+                if (!fits) setFocusPos("panel");
+              }
+            } else {
+              setFocusPos((p) => (p === "page" ? "panel" : "page"));
+            }
+          } else if (!wide) setPos(pos === "panel" ? "page" : "panel");
           else if (shell.panelSteppedAside) shell.showPanel();
           else {
             if (panelOpen) shell.panelClosed();
@@ -469,6 +546,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           }
         }}
         onMenu={onMenu}
+        inFocus={inFocus}
+        onFocusChange={setFocusMode}
       />
     );
 
@@ -479,82 +558,17 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   // Phone: the part of the screen actually showing (the keyboard can cover the rest).
   const visible = useVisibleArea(!wide);
 
-  if (wide) {
-    const panelShown = shell.panelVisible && pieceShown;
-    const reading = shell.layout.reading;
-    return (
-      <div className="fixed inset-0">
-        <div
-          className="absolute inset-0 flex justify-center"
-          style={reading ? { paddingLeft: reading.left, paddingRight: reading.right } : undefined}
-        >
-          <main
-            ref={pageMain}
-            className="relative box-border flex h-full shrink-0 flex-col overflow-hidden border-x border-line bg-surface"
-            style={{ width: reading ? reading.page : "var(--paper-width)", ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null) }}
-          >
-            {page}
-            <UpdateNotice userId={userId} />
-          </main>
-          {reading && (
-            <div className="h-full shrink-0" style={{ marginLeft: READER_GAP, width: reading.reader }}>
-              <BesidePaper
-                narrow={reading.reader < 400}
-                tabs={tabs}
-                active={shell.active ?? tabs[0]!.id}
-                seasonSet={seasonSet}
-                onSelect={shell.select}
-                onClose={closeTab}
-                onOpenPiece={readOlderPiece}
-              />
-            </div>
-          )}
-        </div>
-        <div
-          inert={!menuVisible}
-          className={`fixed top-10 bottom-10 left-0 z-30 flex rounded-r-panel shadow-[8px_0_24px_rgba(0,0,0,0.08)] ${SLIDE} ${
-            menuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
-          }`}
-        >
-          <Sidebar {...sidebarProps} onClose={shell.closeMenu} />
-        </div>
-        <div
-          inert={!panelShown}
-          className={`fixed top-10 right-0 bottom-10 z-30 flex rounded-l-panel shadow-[-8px_0_24px_rgba(0,0,0,0.08)] ${SLIDE} ${
-            panelShown ? "translate-x-0 opacity-100" : "pointer-events-none translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
-          }`}
-        >
-          <EchoesPanel
-            key={echoesPieceId ?? "none"}
-            shown={panelShown}
-            chosen={panelShown && !shell.layout.reading ? lastRead : null}
-            pieceId={echoesPieceId}
-            exists={pieceShown && view.target.open}
-            seasonSet={seasonSet}
-            reading={shell.layout.reading ? shell.tabs.map((t) => t.id) : []}
-            onClose={() => {
-              shell.panelClosed();
-              setPanelOpen(false);
-            }}
-            onOpenBeside={openBeside}
-            userId={userId}
-            onDeleted={deleted}
-          />
-        </div>
-
-        {thread}
-        {search}
-      </div>
-    );
-  }
-
-  // Phone: menu, page and panel on one track that slides; nothing overlays the page.
-  // All writing, Profile and a page or piece that isn't here have no panel, so they move between
-  // the menu and the page only.
+  // Unified shell: keeping <main key="page-main"> at child index 0 of the stage div preserves
+  // the PieceView and TipTap editor instance across the 1200px breakpoint and Focus mode.
+  const useTrack = !wide;
+  const effectivePos: PhonePos = inFocus ? focusPos : pos;
   const order: PhonePos[] = pieceShown ? ["menu", "page", "panel"] : ["menu", "page"];
-  const readerShown = view.kind === "piece" && tabs.length > 0;
+  const readerShown = !wide && view.kind === "piece" && tabs.length > 0;
+  const desktopPanelShown = wide && pieceShown && (!inFocus ? shell.panelVisible : focusReader ? !!focusLayout?.panelVisible : focusPos === "panel");
+  const effectiveMenuVisible = wide && !inFocus && menuVisible;
+
   const onPointerDown = (e: PointerEvent) => {
-    swipeStart.current = e.pointerType === "touch" && !typingInPage() && !searchOpen ? e.clientX : null;
+    swipeStart.current = useTrack && !inFocus && e.pointerType === "touch" && !typingInPage() && !searchOpen ? e.clientX : null;
   };
   const onPointerUp = (e: PointerEvent) => {
     if (swipeStart.current == null) return;
@@ -566,60 +580,91 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   };
 
   return (
-    // `overflow-clip`, not `hidden`: a hidden box can still be scrolled by the browser (it does,
-    // to show the cursor when a new piece's editor takes focus), which would shift the track
-    // off its sheets. A clipped box can't scroll at all; only the slide moves it.
     <div
-      className="fixed inset-x-0 top-0 h-dvh touch-pan-y overflow-clip bg-surface"
-      // The browser's dynamic viewport sizes the screen while scrolling. With the keyboard open,
-      // the visual viewport places it above the keys and keeps the writing in view.
-      style={visible?.keyboard ? { top: visible.top, height: visible.height } : undefined}
+      className={
+        useTrack
+          ? "fixed inset-x-0 top-0 h-dvh touch-pan-y overflow-clip bg-surface"
+          : "fixed inset-0"
+      }
+      style={useTrack && visible?.keyboard ? { top: visible.top, height: visible.height } : undefined}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
     >
       <div
-        className="absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
-        style={{
-          width: readerShown ? "calc(200vw + 2 * var(--phone-sheet-width))" : "calc(100vw + 2 * var(--phone-sheet-width))",
-          transform: `translateX(${PHONE_OFFSET[pos]})`
-        }}
+        className={
+          useTrack
+            ? "absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
+            : inFocus && !reading
+              ? "absolute inset-0 flex justify-center transition-[padding-right] duration-[280ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
+              : "absolute inset-0 flex justify-center"
+        }
+        style={
+          useTrack
+            ? {
+                width: readerShown ? "calc(200vw + 2 * var(--phone-sheet-width))" : "calc(100vw + 2 * var(--phone-sheet-width))",
+                transform: `translateX(${PHONE_OFFSET[effectivePos]})`
+              }
+            : reading
+              ? { paddingLeft: reading.left, paddingRight: reading.right }
+              : inFocus
+                ? { paddingRight: desktopPanelShown ? "var(--sheet-width)" : 0 }
+                : undefined
+        }
       >
-        <div inert={pos !== "menu"} className="h-full">
-          <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
-        </div>
-        <main ref={pageMain} className="relative flex h-full w-screen shrink-0 flex-col overflow-clip bg-surface">
-          <div inert={pos !== "page"} className="flex h-full flex-col">
+        <main
+          key="page-main"
+          ref={pageMain}
+          className={
+            useTrack
+              ? "relative flex h-full w-screen shrink-0 flex-col overflow-clip bg-surface"
+              : inFocus
+                ? "relative box-border flex h-full shrink-0 flex-col overflow-hidden bg-surface"
+                : reading && reading.left === 0
+                  ? "relative box-border flex h-full shrink-0 flex-col overflow-hidden border-r border-line bg-surface"
+                  : "relative box-border flex h-full shrink-0 flex-col overflow-hidden border-x border-line bg-surface"
+          }
+          style={
+            useTrack
+              ? inFocus
+                ? ({ "--cover-height": "clamp(150px, 22vw, 280px)" } as React.CSSProperties)
+                : undefined
+              : {
+                  width: reading ? reading.page : inFocus ? "100%" : "var(--paper-width)",
+                  ...(inFocus ? ({ "--cover-height": "clamp(150px, 22vw, 280px)" } as React.CSSProperties) : null),
+                  ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null)
+                }
+          }
+        >
+          <div inert={useTrack && effectivePos !== "page"} className="flex h-full flex-col">
             {page}
             <UpdateNotice userId={userId} />
           </div>
-          {pos !== "page" && (
+          {useTrack && effectivePos !== "page" && (
             <button
               type="button"
               aria-label="Back to the page"
-              onClick={() => setPos("page")}
+              onClick={() => {
+                if (inFocus) {
+                  setFocusPos("page");
+                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tether="mark"]')?.focus());
+                } else {
+                  setPos("page");
+                }
+              }}
               className="absolute inset-0 z-10 cursor-pointer border-0 bg-ground/45 p-0"
             />
           )}
         </main>
-        <div inert={pos !== "panel"} className="h-full">
-          <EchoesPanel
-            key={echoesPieceId ?? "none"}
-            phone
-            shown={pos === "panel"}
-            pieceId={echoesPieceId}
-            dates={pieceDates}
-            exists={pieceShown && view.target.open}
-            seasonSet={seasonSet}
-            onClose={() => setPos("page")}
-            onOpenBeside={openBeside}
-            userId={userId}
-            onDeleted={deleted}
-          />
-        </div>
-        {readerShown && (
-          <div inert={pos !== "reader"} className="h-full">
+
+        {/* Desktop reading paper stays mounted (hidden in Focus except while reading in Focus) so scroll survives. */}
+        {wide && readerBox && (
+          <div
+            className={inFocus && !focusReader ? "hidden" : "h-full shrink-0"}
+            style={{ marginLeft: focusReader ? 0 : READER_GAP, width: readerBox.reader }}
+          >
             <BesidePaper
-              phone
+              flush={focusReader || readerBox.right === 0}
+              narrow={readerBox.reader < 400}
               tabs={tabs}
               active={shell.active ?? tabs[0]!.id}
               seasonSet={seasonSet}
@@ -629,7 +674,102 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             />
           </div>
         )}
+
+        {/* Track sheets for phone, tablet (<1200px), and Focus mode on any screen width. */}
+        {useTrack && (
+          <>
+            <div inert={inFocus || effectivePos !== "menu"} className="-order-1 h-full">
+              <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
+            </div>
+            <div inert={effectivePos !== "panel"} className="h-full">
+              <EchoesPanel
+                key={echoesPieceId ?? "none"}
+                phone
+                shown={effectivePos === "panel"}
+                pieceId={echoesPieceId}
+                dates={pieceDates}
+                exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
+                seasonSet={seasonSet}
+                onClose={() => {
+                  if (inFocus) {
+                    setFocusPos("page");
+                    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tether="mark"]')?.focus());
+                  } else {
+                    setPos("page");
+                  }
+                }}
+                onOpenBeside={openBeside}
+                userId={userId}
+                onDeleted={deleted}
+              />
+            </div>
+            {readerShown && (
+              <div inert={effectivePos !== "reader"} className="h-full">
+                <BesidePaper
+                  phone
+                  tabs={tabs}
+                  active={shell.active ?? tabs[0]!.id}
+                  seasonSet={seasonSet}
+                  onSelect={shell.select}
+                  onClose={closeTab}
+                  onOpenPiece={readOlderPiece}
+                />
+              </div>
+            )}
+          </>
+        )}
       </div>
+
+      {wide && !inFocus && (
+        <div
+          inert={!effectiveMenuVisible}
+          className={`fixed top-10 bottom-10 left-0 z-30 flex rounded-r-panel shadow-[8px_0_24px_rgba(0,0,0,0.08)] ${SLIDE} ${
+            effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
+          }`}
+        >
+          <Sidebar {...sidebarProps} onClose={shell.closeMenu} />
+        </div>
+      )}
+      {wide && (
+        <div
+          inert={!desktopPanelShown}
+          className={`fixed right-0 z-30 flex ${
+            inFocus
+              ? "top-0 bottom-0"
+              : "top-10 bottom-10 rounded-l-panel shadow-[-8px_0_24px_rgba(0,0,0,0.08)]"
+          } ${SLIDE} ${
+            desktopPanelShown ? "translate-x-0 opacity-100" : "pointer-events-none translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
+          }`}
+        >
+          <EchoesPanel
+            key={echoesPieceId ?? "none"}
+            fullHeight={inFocus}
+            shown={desktopPanelShown}
+            chosen={desktopPanelShown && !reading ? lastRead : null}
+            pieceId={echoesPieceId}
+            exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
+            seasonSet={seasonSet}
+            reading={reading ? shell.tabs.map((t) => t.id) : []}
+            onClose={() => {
+              if (inFocus) {
+                if (focusReader) {
+                  setFocusPanelOpen(false);
+                } else {
+                  setFocusPos("page");
+                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tether="mark"]')?.focus());
+                }
+              } else {
+                shell.panelClosed();
+                setPanelOpen(false);
+              }
+            }}
+            onOpenBeside={openBeside}
+            userId={userId}
+            onDeleted={deleted}
+          />
+        </div>
+      )}
+
       {thread}
       {search}
     </div>

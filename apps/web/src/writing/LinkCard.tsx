@@ -32,6 +32,7 @@ export function LinkCard({ editor }: { editor: Editor }) {
     }
   });
   const [editing, setEditing] = useState(false);
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   // The card sits by the link on screen, so it follows the page when it scrolls or resizes.
   const [, reposition] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -42,17 +43,42 @@ export function LinkCard({ editor }: { editor: Editor }) {
       window.removeEventListener("resize", reposition);
     };
   }, []);
-  // Leaving the link closes the editing field too.
+  // Leaving the link or moving to a different link resets editing & dismissal.
   useEffect(() => {
     if (!state.href) setEditing(false);
-  }, [state.href]);
+    setDismissedAt(null);
+  }, [state.href, state.at]);
 
-  if (!state.href || (!state.focused && !editing)) return null;
-  // Never wider than the window (less a margin on each side), and always kept inside it.
-  const width = Math.min(CARD_WIDTH, window.innerWidth - 2 * EDGE);
+  const shown = Boolean(state.href && (state.focused || editing) && dismissedAt !== state.at);
+  // Pressing Escape on an open Link card dismisses it without exiting Focus mode.
+  useEffect(() => {
+    if (!shown || editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissedAt(state.at);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [shown, editing, state.at]);
+
+  if (!shown || !state.href) return null;
+  // Never wider than the window (less a margin on each side), and always kept inside the visual viewport.
+  const vv = window.visualViewport;
+  const vvLeft = vv?.offsetLeft ?? 0;
+  const vvTop = vv?.offsetTop ?? 0;
+  const vvW = vv?.width ?? window.innerWidth;
+  const vvH = vv?.height ?? window.innerHeight;
+  const width = Math.min(CARD_WIDTH, vvW - 2 * EDGE);
   const spot = editor.view.coordsAtPos(state.at);
-  const left = Math.max(EDGE, Math.min(spot.left, window.innerWidth - width - EDGE));
-  const place = { position: "fixed" as const, top: spot.bottom + 6, left };
+  const left = Math.max(vvLeft + EDGE, Math.min(spot.left, vvLeft + vvW - width - EDGE));
+  const cardH = editing ? 54 : 46;
+  const above = spot.bottom + 6 + cardH > vvTop + vvH - EDGE && spot.top - 6 - cardH >= vvTop + EDGE;
+  const top = above
+    ? spot.top - 6
+    : Math.max(vvTop + EDGE, Math.min(spot.bottom + 6, vvTop + vvH - cardH - EDGE));
+  const place = { position: "fixed" as const, top, left, ...(above ? { transform: "translateY(-100%)" } : {}) };
 
   // Drawn at the top of the page (not inside the sliding panels, whose movement would throw
   // the position off), so it lands exactly under the link.
