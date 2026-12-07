@@ -150,7 +150,8 @@ function stanzaBars(doc: PMNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name === "paragraph") {
-      if (node.textContent.trim()) decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: "has-text" }));
+      const cls = [node.textContent.trim() ? "has-text" : "", node.textContent.startsWith("\t") ? "has-tab" : ""].filter(Boolean).join(" ");
+      if (cls) decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: cls }));
       return false;
     }
     return true;
