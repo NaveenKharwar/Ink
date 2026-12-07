@@ -9,7 +9,7 @@ test("editor controls remain reachable on phone, tablet and desktop widths", asy
     await notesWindow.click();
     await styles.getByRole("button", { name: /^Write a notes:/ }).click();
   } else await styles.getByRole("button", { name: /^Notes/ }).click();
-  await expect(page.getByRole("toolbar", { name: "Formatting" }).getByRole("button", { name: "Heading 3" })).toBeAttached();
+  await expect(page.getByRole("toolbar", { name: "Formatting" }).getByRole("button", { name: /^Text style:/ })).toBeAttached();
 
   const editor = page.locator(".ProseMirror");
   await editor.click();
@@ -24,7 +24,17 @@ test("editor controls remain reachable on phone, tablet and desktop widths", asy
     await expect(editor).toContainText("A small note");
     const toolbar = page.getByRole("toolbar", { name: "Formatting" });
     await expect(toolbar).toBeVisible();
-    for (const label of ["Heading 1", "Heading 2", "Heading 3", "Bold", "Italic", "Bullet list", "Numbered list", "Link", "Picture", "Quote", "Scene break"]) {
+    const textStyle = toolbar.getByRole("button", { name: /^Text style:/ });
+    await expect(textStyle).toBeAttached();
+    await textStyle.click();
+    const blockMenu = page.getByRole("listbox", { name: "Text style" });
+    await expect(blockMenu).toBeVisible();
+    for (const label of ["Paragraph", "Heading 1", "Heading 2", "Heading 3"]) {
+      await expect(blockMenu.getByRole("option", { name: label, exact: true })).toBeVisible();
+    }
+    await page.keyboard.press("Escape");
+    await expect(blockMenu).toHaveCount(0);
+    for (const label of ["Bold", "Italic", "Bullet list", "Numbered list", "Link", "Picture", "Quote", "Scene break"]) {
       await expect(toolbar.getByRole("button", { name: label, exact: true })).toBeAttached();
     }
     await toolbar.getByRole("button", { name: "Link", exact: true }).click();
