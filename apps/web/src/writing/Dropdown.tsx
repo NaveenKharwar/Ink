@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useWide } from "../lib/layout";
 import { ChevronIcon } from "./icons";
 
-export type DropdownOption<T extends string> = { value: T; label: string };
+export type DropdownOption<T extends string> = { value: T; label: string; hint?: string };
 
 type Props<T extends string> = {
   /** What the choice is, for screen readers ("Language"). */
@@ -19,24 +20,32 @@ type Props<T extends string> = {
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-// Ink's own dropdown: a quiet button with the choice and a small chevron, opening a list in the
-// same look as the account menu (surface, strong line, soft shadow, rounded rows, a check on
-// the chosen one). Keyboard: Enter, Space or the arrow keys open it on the current choice; the
-// arrow keys, Home and End move; Enter or Space picks; Escape or Tab closes it.
+// Ink's choice control: a quiet button with the current choice and a small chevron
+// that opens a rich popover anchored to the button on both desktop and phone.
+// Keyboard: Enter, Space or arrow keys open it on the current choice; arrows, Home and End
+// move; Enter or Space picks; Escape or Tab closes it.
 export function Dropdown<T extends string>({ label, value, options, onChange, placement = "up", align = "end", display }: Props<T>) {
+  const wide = useWide();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   const chosen = options.find((o) => o.value === value);
+  const hasHints = options.some((o) => Boolean(o.hint));
 
-  // Opening lands on the current choice; clicking anywhere else closes it.
+  // Opening lands on the current choice; clicking outside closes it.
   useEffect(() => {
     if (!open) return;
-    list.current?.querySelector<HTMLElement>("[aria-selected='true']")?.focus() ??
-      list.current?.querySelector<HTMLElement>("[role='option']")?.focus();
-    const close = (e: MouseEvent) => wrap.current?.contains(e.target as Node) || setOpen(false);
+    const target =
+      list.current?.querySelector<HTMLElement>("[aria-selected='true']") ??
+      list.current?.querySelector<HTMLElement>("[role='option']");
+    target?.focus();
+    const close = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (wrap.current?.contains(target) || list.current?.contains(target)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
@@ -67,6 +76,49 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
     } else if (e.key === "Tab") setOpen(false);
   };
 
+  const optionRows = options.map((o) => {
+    const selected = o.value === value;
+    return (
+      <div
+        key={o.value}
+        role="option"
+        tabIndex={-1}
+        aria-selected={selected}
+        onClick={() => pick(o.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            pick(o.value);
+          }
+        }}
+        className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 text-left outline-none transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus:bg-surface-hover focus:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
+          wide ? "py-2" : "min-h-11 py-2.5"
+        } ${selected ? "bg-surface-hover/60 text-ink" : "text-ink/80"}`}
+      >
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-[13px] leading-4 ${selected ? "font-semibold" : "font-medium"}`}>{o.label}</span>
+          {o.hint && <span className="mt-0.5 block truncate text-[11px] leading-3.5 text-ink-muted">{o.hint}</span>}
+        </span>
+        {selected && (
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="shrink-0 text-accent"
+          >
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        )}
+      </div>
+    );
+  });
+
   return (
     <div ref={wrap} className="relative">
       <button
@@ -83,8 +135,8 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
             setOpen(true);
           }
         }}
-        className={`touch-44 flex h-9 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2.5 text-[14px] transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
-          open ? "text-ink" : "text-ink/75 hover:text-ink"
+        className={`touch-44 flex h-9 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-[14px] transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
+          open ? "bg-surface-hover text-ink" : "bg-transparent text-ink/75 hover:bg-surface-hover hover:text-ink"
         }`}
       >
         <span>{display ?? chosen?.label ?? value}</span>
@@ -100,38 +152,11 @@ export function Dropdown<T extends string>({ label, value, options, onChange, pl
           role="listbox"
           aria-label={label}
           onKeyDown={onListKey}
-          className={`absolute z-30 min-w-[168px] rounded-md border border-line-strong bg-surface p-1 shadow-[0_8px_24px_rgba(0,0,0,0.10)] ${
-            placement === "up" ? "bottom-full mb-2" : "top-full mt-2"
-          } ${align === "end" ? "right-0" : "left-0"}`}
+          className={`absolute z-30 flex flex-col gap-1 max-w-[calc(100vw-16px)] rounded-panel border border-line-strong bg-surface p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)] [[data-theme='dark']_&]:shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${
+            hasHints ? (wide ? "min-w-[232px]" : "min-w-[216px]") : "min-w-[136px]"
+          } ${placement === "up" ? "bottom-full mb-2" : "top-full mt-2"} ${align === "end" ? "right-0" : "left-0"}`}
         >
-          {options.map((o) => {
-            const selected = o.value === value;
-            return (
-              <div
-                key={o.value}
-                role="option"
-                tabIndex={-1}
-                aria-selected={selected}
-                onClick={() => pick(o.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    pick(o.value);
-                  }
-                }}
-                className={`flex cursor-pointer items-center justify-between gap-3 rounded-[6px] px-2.5 py-2 text-[13px] outline-none transition-colors duration-150 hover:text-ink focus:text-ink motion-reduce:transition-none ${
-                  selected ? "font-semibold text-ink" : "text-ink/70"
-                }`}
-              >
-                {o.label}
-                {selected && (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12.5l4.5 4.5L19 7.5" />
-                  </svg>
-                )}
-              </div>
-            );
-          })}
+          {optionRows}
         </div>
       )}
     </div>

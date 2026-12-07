@@ -244,7 +244,7 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
         role="listbox"
         aria-label="Insert block"
         style={{ maxHeight: menu.maxH }}
-        className="m-0 list-none overflow-y-auto p-0"
+        className="m-0 flex list-none flex-col gap-1 overflow-y-auto p-0"
       >
         {menu.items.map((item, i) => (
           <li

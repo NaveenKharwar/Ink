@@ -199,7 +199,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       // the single-row divider + gap-4 budget (33px per gap between meta items) so twoRows never oscillates.
       const kidsOf = (group: HTMLElement) =>
         ([...group.children] as HTMLElement[]).filter((c) => c.getAttribute("aria-hidden") !== "true");
-      const toolsWidth = kidsOf(tools.current).reduce((w, c) => w + c.offsetWidth, 0);
+      const toolsKids = kidsOf(tools.current);
+      const toolsWidth = toolsKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, toolsKids.length - 1) * 4;
       const metaKids = kidsOf(meta.current);
       const metaWidth = metaKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, metaKids.length - 1) * 33;
       const style = getComputedStyle(el);
@@ -212,9 +213,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     return () => observer.disconnect();
   }, [words, save, wide, style]);
 
-  // Word count, language (desktop; on phone it is in the top bar) and save state. Every gap is
-  // the same, and the language button's own padding is pulled in so its text lines up with the
-  // gap like the others.
+  // Word count, language (desktop; on phone it is in the top bar) and save state, separated by even gaps and dividers.
   const metaItems: Array<{ key: string; node: ReactNode }> = [
     {
       key: "words",
@@ -228,11 +227,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   if (wide) {
     metaItems.push({
       key: "language",
-      node: (
-        <div className="-mx-2.5">
-          <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" />
-        </div>
-      )
+      node: <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" />
     });
   }
   // Desktop shows save status in TopBar; phone keeps it in Toolbar since TopBar omits it there.
@@ -298,7 +293,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     }
     return (
       <div role="toolbar" aria-label="Formatting" onKeyDown={onToolbarKeyDown} className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1">
-        <div className={`flex min-w-0 flex-1 items-center ${scrollRow}`}>{toolButtons}</div>
+        <div className={`flex min-w-0 flex-1 items-center gap-1 ${scrollRow}`}>{toolButtons}</div>
         <div aria-hidden="true" className="mx-1.5 h-6 w-px shrink-0 bg-line" />
         {typing ? (
           <Tool label="Hide keyboard" wide={false} onClick={() => editor.commands.blur()}>
@@ -367,7 +362,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         </button>
         {/* In two rows (Notes' many tools on a narrow paper) the tools spread across the top and
             scroll sideways if even that is too narrow. */}
-        <div ref={tools} className={`flex items-center ${twoRows ? `w-full justify-between ${scrollRow}` : ""}`}>
+        <div ref={tools} className={`flex items-center gap-1 ${twoRows ? `w-full justify-between ${scrollRow}` : ""}`}>
           {toolButtons}
         </div>
         {linking && style === "notes" && <LinkField editor={editor} onDone={() => setLinking(false)} />}
