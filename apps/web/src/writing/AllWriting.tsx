@@ -269,25 +269,27 @@ export function AllWriting({
             </>
           )}
 
-          {groups?.map((group, i) => (
-            <section
-              key={group.key}
-              aria-label={group.text}
-              ref={(el) => {
-                if (el) sections.current.set(group.key, el);
-                else sections.current.delete(group.key);
-              }}
-            >
-              {i === 0 ? (
-                <h2 className="sr-only">{group.text}</h2>
-              ) : (
-                <>
-                  {group.divider && <div className="mt-7 text-center text-[12px] text-ink-muted">{group.divider}</div>}
-                  <h2 className={`-mx-3 m-0 border-b border-line/60 px-3 pt-2 pb-2 text-[13px] leading-[18px] font-normal text-ink-muted ${group.divider ? "mt-1" : "mt-5"}`}>
-                    {group.text} · {group.items.length}
-                  </h2>
-                </>
-              )}
+          {groups?.map((group, i) => {
+            const showDivider = showsYearDivider(groups, i);
+            return (
+              <section
+                key={group.key}
+                aria-label={group.text}
+                ref={(el) => {
+                  if (el) sections.current.set(group.key, el);
+                  else sections.current.delete(group.key);
+                }}
+              >
+                {i === 0 ? (
+                  <h2 className="sr-only">{group.text}</h2>
+                ) : (
+                  <>
+                    {showDivider && <div className="mt-7 text-center text-[12px] text-ink-muted">{group.divider}</div>}
+                    <h2 className={`-mx-3 m-0 border-b border-line/60 px-3 pt-2 pb-2 text-[13px] leading-[18px] font-normal text-ink-muted ${showDivider ? "mt-1" : "mt-5"}`}>
+                      {group.text} · {group.items.length}
+                    </h2>
+                  </>
+                )}
               <div className="mt-1 flex flex-col gap-0.5">
                 {group.items.map((item) => {
                   const isSwiped = !wide && swipedId === item.id;
@@ -415,7 +417,7 @@ export function AllWriting({
                             {titleText}
                           </div>
                           {subText && (
-                            <div className="mt-0.5 line-clamp-2 font-serif text-[0.9375rem] leading-[1.45] text-ink-muted">{subText}</div>
+                            <div className="mt-0.5 truncate font-serif text-[0.9375rem] leading-[1.45] text-ink-muted">{subText}</div>
                           )}
                           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12px] leading-4 text-ink-muted">
                             <span>{meta(item)}</span>
@@ -531,7 +533,8 @@ export function AllWriting({
                 })}
               </div>
             </section>
-          ))}
+            );
+          })}
         </div>
       </FadeScroll>
 
@@ -544,11 +547,11 @@ export function AllWriting({
               <div className="shrink-0 pb-2 text-[13px] text-ink-muted">Seasons</div>
               <FadeScroll ref={seasonList} className="relative -mx-1 min-h-0 px-1">
                 <ul className="m-0 list-none border-l border-line p-0">
-                  {groups.map((g) => {
+                  {groups.map((g, i) => {
                     const active = g.key === readingNow;
                     return (
                       <li key={g.key}>
-                        {g.divider && <div className="pt-2.5 pb-1 pl-4 text-[12px] leading-4 text-ink-muted">{g.divider}</div>}
+                        {showsYearDivider(groups, i) && <div className="pt-2.5 pb-1 pl-4 text-[12px] leading-4 text-ink-muted">{g.divider}</div>}
                         <PlaceLink label={g.label} active={active} onClick={() => jumpTo(g.key)} />
                       </li>
                     );
@@ -624,6 +627,13 @@ function RollingSeason({ groups, reading, first }: { groups: SeasonGroup<Library
       </div>
     </div>
   );
+}
+
+// Omit the current calendar year's divider right after "Now" when Winter (Dec-Feb) carries next year's key.
+function showsYearDivider<T>(groups: SeasonGroup<T>[], index: number): boolean {
+  const group = groups[index];
+  if (!group?.divider) return false;
+  return !(index === 1 && groups[0]!.label === "Now" && group.key.startsWith(`${new Date().getFullYear()}-`));
 }
 
 // A row's headline: the writer's title, else the piece's first line.
