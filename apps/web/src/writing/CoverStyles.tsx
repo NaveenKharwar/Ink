@@ -1,6 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { saveCoverStyle } from "../lib/account";
-import { COVER_STYLES, CURVE_MASK, DECKLED_MASK, DEFAULT_COVER_STYLE, type CoverStyle } from "../lib/coverStyle";
+import { COVER_STYLES, DEFAULT_COVER_STYLE, type CoverStyle } from "../lib/coverStyle";
+import { AppMiniature } from "../ui/AppMiniature";
+import { RadioMark } from "../ui/RadioMark";
 
 const HINTS: Record<CoverStyle, string> = {
   crisp: "Full width across the paper, clean edge.",
@@ -9,16 +11,6 @@ const HINTS: Record<CoverStyle, string> = {
   curve: "Full width with a shallow curved edge.",
   vignette: "Clean bottom edge with a soft shade at the top."
 };
-
-function previewMask(style: CoverStyle): CSSProperties | undefined {
-  if (style === "curve") {
-    return { WebkitMaskImage: CURVE_MASK, maskImage: CURVE_MASK, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" };
-  }
-  if (style === "deckled") {
-    return { WebkitMaskImage: DECKLED_MASK, maskImage: DECKLED_MASK, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" };
-  }
-  return undefined;
-}
 
 /**
  * How piece covers appear by default across the writer's account:
@@ -55,7 +47,7 @@ export function CoverStyles({
           return (
             <label
               key={s.value}
-              className={`-mx-3 flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none wide:gap-4 ${
+              className={`relative -mx-3 flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent motion-reduce:transition-none wide:gap-4 ${
                 checked ? "bg-surface-hover" : ""
               }`}
             >
@@ -66,8 +58,11 @@ export function CoverStyles({
                   value={s.value}
                   checked={checked}
                   onChange={() => pick(s.value)}
-                  className="mt-[3px] h-4 w-4 shrink-0 accent-ink"
+                  className="peer sr-only top-1/2 left-3"
                 />
+                <span className="mt-[3px]">
+                  <RadioMark checked={checked} />
+                </span>
                 <span className="min-w-0">
                   <span className="block font-medium text-ink">
                     {s.label}
@@ -76,7 +71,9 @@ export function CoverStyles({
                   <span className="block text-[13px] leading-[18px] text-ink-muted">{HINTS[s.value]}</span>
                 </span>
               </span>
-              <CoverThumbnail style={s.value} />
+              <span className="w-24 shrink-0 overflow-hidden rounded-md border border-line">
+                <AppMiniature coverStyle={s.value} focus="cover" />
+              </span>
             </label>
           );
         })}
@@ -87,23 +84,3 @@ export function CoverStyles({
 }
 
 export { saveCoverStyle };
-
-function CoverThumbnail({ style }: { style: CoverStyle }) {
-  return (
-    <span aria-hidden className="flex h-11 w-16 shrink-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
-      <span className={style === "mounted" ? "px-1.5 pt-1.5" : ""}>
-        <span
-          style={previewMask(style)}
-          className={`relative block w-full overflow-hidden bg-ground ${style === "mounted" ? "h-[18px] rounded-[3px]" : "h-[22px]"}`}
-        >
-          <img src="/seasons/monsoon.webp" alt="" className="block h-full w-full object-cover object-center" />
-          {style === "vignette" && <span className="absolute inset-x-0 top-0 h-2.5 bg-gradient-to-b from-black/45 to-transparent" />}
-        </span>
-      </span>
-      <span className="flex flex-col gap-[3px] px-1.5 pt-1.5">
-        <span className="block h-[2.5px] w-[58%] rounded-sm bg-ink/55" />
-        <span className="block h-[2px] w-[82%] rounded-sm bg-ink/20" />
-      </span>
-    </span>
-  );
-}

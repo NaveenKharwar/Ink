@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { SCHEMES, systemScheme, useScheme, type Scheme, type SchemeChoice } from "../lib/theme";
 import { useMediaQuery } from "../lib/useMediaQuery";
+import { AppMiniature } from "../ui/AppMiniature";
 import { MenuSwitch } from "../ui/MenuRow";
+import { RadioMark } from "../ui/RadioMark";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
@@ -99,24 +101,12 @@ export function ColourSchemes() {
 // cards share the row, so the miniature is about 100px wide on a phone and larger on a desktop.
 function SchemeCard({ value, label, checked, following, onChoose }: { value: Scheme; label: string; checked: boolean; following: boolean; onChoose: () => void }) {
   return (
-    <label className="block cursor-pointer">
-      <input type="radio" name="colours" value={value} checked={checked} onChange={onChoose} className="peer sr-only" />
+    <label className="relative block cursor-pointer">
+      <input type="radio" name="colours" value={value} checked={checked} onChange={onChoose} className="peer sr-only top-1/2 left-1/2" />
       <span
         className={`block h-full overflow-hidden rounded-xl border-[1.5px] bg-surface transition-colors duration-150 hover:border-ink motion-reduce:transition-none ${following ? "border-dashed border-accent" : "border-ink-subtle"} peer-checked:border-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent`}
       >
-        <span aria-hidden data-scheme={value} className="flex aspect-[5/3] gap-[5%] bg-ground p-[5%]">
-          <span className="flex w-[17%] flex-col gap-1 rounded-[3px] border border-line bg-sheet p-[3%] pt-[8%]">
-            <span className="block h-[3px] rounded-sm bg-ink/35" />
-            <span className="block h-[3px] rounded-sm bg-accent" />
-            <span className="block h-[3px] rounded-sm bg-ink/35" />
-          </span>
-          <span className="flex flex-1 flex-col gap-1 rounded-[3px] border border-line bg-surface p-[7%]">
-            <span className="block h-[4px] w-[55%] rounded-sm bg-ink/70" />
-            <span className="block h-[3px] rounded-sm bg-ink/30" />
-            <span className="block h-[3px] w-[75%] rounded-sm bg-ink/30" />
-            <span className="block h-[3px] w-[40%] rounded-sm bg-accent" />
-          </span>
-        </span>
+        <AppMiniature scheme={value} />
         <span className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2 border-t border-line px-2 py-2.5">
           <span className={`min-w-0 text-[13px] leading-[1.4] [overflow-wrap:anywhere] ${checked || following ? "font-medium" : "text-ink-muted"}`}>
             {label}
@@ -125,9 +115,7 @@ function SchemeCard({ value, label, checked, following, onChoose }: { value: Sch
           {following ? (
             <span aria-hidden className="text-[11px] leading-4 text-ink-muted">In use</span>
           ) : (
-            <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-[1.5px] ${checked ? "border-accent bg-accent" : "border-ink-subtle"}`}>
-              {checked && <span className="h-1.5 w-1.5 rounded-full bg-surface" />}
-            </span>
+            <RadioMark checked={checked} />
           )}
         </span>
       </span>

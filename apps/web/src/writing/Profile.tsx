@@ -5,6 +5,7 @@ import { PEN_NAME_MAX, saveCoverStyle, savePenName, saveSeasons, sendPasswordLin
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
 import { Button } from "../ui/Button";
+import { RadioMark } from "../ui/RadioMark";
 import { AccountFoot } from "./AccountFoot";
 import { ColourSchemes } from "./ColourSchemes";
 import { CoverStyles } from "./CoverStyles";
@@ -215,10 +216,10 @@ type SaveState = "idle" | "saving" | "saved" | "failed";
 function SaveStatus({ state, onRetry }: { state: SaveState; onRetry?: () => void }) {
   return (
     <>
-      <div role="status" className="min-h-[18px]">
-        {state === "saving" && <div className="mt-2 text-[13px] leading-[18px] text-ink-muted">Saving…</div>}
+      <div role="status" className="mt-2 min-h-[18px]">
+        {state === "saving" && <div className="text-[13px] leading-[18px] text-ink-muted">Saving…</div>}
         {state === "saved" && (
-          <div className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-muted">
+          <div className="flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-muted">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
               <path d="M8 12.5l2.7 2.7L16 9.8" />
@@ -346,8 +347,11 @@ function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChan
 // One choice among several (Seasons): a radio, its name and one line of what it means.
 function ChoiceRow({ name, value, label, sub, checked, onChoose }: { name: string; value: string; label: string; sub: string; checked: boolean; onChoose: () => void }) {
   return (
-    <label className={`-mx-3 flex min-h-12 cursor-pointer items-start gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
-      <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="mt-[3px] h-4 w-4 shrink-0 accent-ink" />
+    <label className={`relative -mx-3 flex min-h-12 cursor-pointer items-start gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="peer sr-only top-1/2 left-3" />
+      <span className="mt-[3px]">
+        <RadioMark checked={checked} />
+      </span>
       <span>
         <span className="block font-medium">{label}</span>
         <span className="block text-[13px] leading-[18px] text-ink-muted">{sub}</span>
