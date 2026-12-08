@@ -1,4 +1,9 @@
 {
+  "0.7.0": [
+    "Added quick actions on All writing to mark pieces finished, keep them out of Echoes, or delete them without opening each piece.",
+    "Added Grid and List views, usage filters (All, In writing, Unused), multi-file and drag-and-drop uploads, and next/previous navigation on Pictures.",
+    "Covers and your writing list now load faster with smoother Focus mode and mobile top bar transitions."
+  ],
   "0.6.0": [
     "Refreshed the Paper theme with softer contrast, shadows, and calmer side-sheet spacing.",
     "Added a default Cover style in Profile along with per-piece frame choices (Crisp, Gentle fade, or Full fade).",
