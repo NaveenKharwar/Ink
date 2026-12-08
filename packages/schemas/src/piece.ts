@@ -35,6 +35,7 @@ export const pictureSummary = z.object({
   bytes: z.number().int().nonnegative(),
   // A tiny blurred preview (a data: URL of a few hundred bytes), shown while the picture loads.
   preview: z.string().nullable(),
+  usedIn: z.number().int().nonnegative().optional(),
   createdAt: z.string()
 });
 export type PictureSummary = z.infer<typeof pictureSummary>;

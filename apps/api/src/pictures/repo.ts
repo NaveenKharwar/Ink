@@ -25,7 +25,7 @@ export const PICTURE_LIST_LIMIT = 2000;
 export const PICTURE_SPACE_BYTES = 200 * 1024 * 1024;
 export const SMALL_SPACE_BYTES = 40 * 1024 * 1024;
 
-type Row = { id: string; type: PictureType; bytes: number; preview: string | null; created_at: Date };
+type Row = { id: string; type: PictureType; bytes: number; preview: string | null; used_in: number; created_at: Date };
 
 export function pgPicturesRepo(db: pg.Pool, smallSpaceBytes = SMALL_SPACE_BYTES): PicturesRepo {
   async function locked<T>(userId: string, action: (client: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -145,10 +145,22 @@ export function pgPicturesRepo(db: pg.Pool, smallSpaceBytes = SMALL_SPACE_BYTES)
 
     async list(userId) {
       const { rows } = await db.query<Row>(
-        `select id, type, bytes, preview, created_at from pictures where user_id = $1 order by created_at desc, id desc limit $2`,
+        `select p.id, p.type, p.bytes, p.preview, p.created_at,
+                (select count(*)::int from pieces pc where pc.user_id = $1 and p.id = any(pc.picture_ids)) as used_in
+         from pictures p
+         where p.user_id = $1
+         order by p.created_at desc, p.id desc
+         limit $2`,
         [userId, PICTURE_LIST_LIMIT]
       );
-      return rows.map((row) => ({ id: row.id, type: row.type, bytes: row.bytes, preview: row.preview, createdAt: row.created_at.toISOString() }));
+      return rows.map((row) => ({
+        id: row.id,
+        type: row.type,
+        bytes: row.bytes,
+        preview: row.preview,
+        usedIn: row.used_in,
+        createdAt: row.created_at.toISOString()
+      }));
     },
 
     async uses(userId, id) {
@@ -271,7 +283,10 @@ export function memoryPicturesRepo(uses = new Map<string, PictureUse[]>()): Pict
       return [...rows.values()]
         .filter((row) => row.userId === userId)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map(({ userId: _u, fullKey: _f, smallKey: _s, smallBytes: _b, ...row }) => row);
+        .map(({ userId: _u, fullKey: _f, smallKey: _s, smallBytes: _b, ...row }) => ({
+          ...row,
+          usedIn: (uses.get(`${userId}/${row.id}`) ?? []).length
+        }));
     },
     async uses(userId, id) {
       return uses.get(`${userId}/${id}`) ?? [];

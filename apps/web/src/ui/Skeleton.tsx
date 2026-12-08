@@ -115,17 +115,67 @@ export function SidebarSeasonsSkeleton() {
   );
 }
 
-export function PictureGridSkeleton({ count = 6, minWidth = 140 }: { count?: number; minWidth?: number }) {
+function PicturesControlsSkeleton() {
   return (
-    <div
-      role="status"
-      aria-label="Loading your pictures"
-      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` }}
-      className="mt-6 grid gap-3"
-    >
-      {Array.from({ length: count }, (_, i) => (
-        <Skeleton key={i} className="aspect-square w-full rounded-md" />
-      ))}
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex gap-1.5">
+        <Skeleton className="h-8 w-14 rounded-full" />
+        <Skeleton className="h-8 w-24 rounded-full" />
+        <Skeleton className="h-8 w-20 rounded-full" />
+      </div>
+      <Skeleton className="h-8 w-32 rounded-md" />
+    </div>
+  );
+}
+
+export function PictureGridSkeleton({
+  count = 6,
+  minWidth = 140,
+  withControls = false
+}: {
+  count?: number;
+  minWidth?: number;
+  withControls?: boolean;
+}) {
+  return (
+    <div role="status" aria-label="Loading your pictures">
+      {withControls && <PicturesControlsSkeleton />}
+      <div
+        style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` }}
+        className={`${withControls ? "mt-5" : "mt-6"} grid gap-3`}
+      >
+        {Array.from({ length: count }, (_, i) => (
+          <Skeleton key={i} className="aspect-square w-full rounded-md" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PictureListSkeleton() {
+  const rows = ["w-28", "w-32", "w-24", "w-36"];
+  return (
+    <div role="status" aria-label="Loading your pictures">
+      <PicturesControlsSkeleton />
+      <div className="mt-5">
+        <div className="mb-2 border-b border-line pb-1.5">
+          <Skeleton className="h-3.5 w-14" />
+        </div>
+        <div className="flex flex-col gap-1">
+          {rows.map((w, i) => (
+            <div key={i} className="-mx-3 flex items-center justify-between gap-3 px-3 py-2">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-14 w-14 shrink-0 rounded-md" />
+                <div>
+                  <Skeleton className={`h-3.5 ${w}`} />
+                  <Skeleton className="mt-2 h-3 w-36" />
+                </div>
+              </div>
+              <Skeleton className="h-4 w-4 rounded" />
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

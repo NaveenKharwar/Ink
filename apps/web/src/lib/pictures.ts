@@ -172,7 +172,20 @@ export function usePicture(id: string | null, size: PictureSize = "full"): strin
   return cached ?? (id && state.key === key(id, size) ? state.url : null);
 }
 
-/** Opens the device's photos and gives back the file picked (none if the writer cancels). */
+/** Opens the device's photos and gives back the chosen files (empty if the writer cancels). */
+export function choosePictures(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.addEventListener("change", () => resolve([...(input.files ?? [])]), { once: true });
+    input.addEventListener("cancel", () => resolve([]), { once: true });
+    input.click();
+  });
+}
+
+/** Opens the device's photos and gives back one file picked (none if the writer cancels). */
 export function choosePicture(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
