@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/NaveenKharwar/Ink/compare/v0.6.0...v0.7.0) (2026-12-08)
+
+
+### Features
+
+* **web:** refine writing lists, pictures, covers, and mobile layout ([#112](https://github.com/NaveenKharwar/Ink/issues/112)) ([2688404](https://github.com/NaveenKharwar/Ink/commit/2688404832676efaf2187d0f325ffc3bfee790f0))
+
 ## [0.6.0](https://github.com/NaveenKharwar/Ink/compare/v0.5.0...v0.6.0) (2026-12-07)
 
 
