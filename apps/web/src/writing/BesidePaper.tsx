@@ -8,7 +8,7 @@ import type { BesideTab } from "../lib/reading";
 import { prefersReducedMotion } from "../lib/motion";
 import { noteLabel } from "../lib/related";
 import type { SeasonSet } from "../lib/seasons";
-import { ScreenLoader } from "../ui/Loader";
+import { PageSkeleton } from "../ui/Skeleton";
 import { ChevronSideIcon, CloseIcon } from "./icons";
 import { PictureView } from "./PictureView";
 import { FadeScroll } from "../ui/FadeScroll";
@@ -184,8 +184,8 @@ export function BesidePaper({ tabs, active, seasonSet, phone = false, flush = fa
 
       {load.status === "ready" && <Reader key={load.piece.id} piece={load.piece} tab={current} seasonSet={seasonSet} phone={phone} narrow={narrow} />}
       {load.status === "loading" && (
-        <div className="flex grow items-center justify-center">
-          <ScreenLoader label="Opening" />
+        <div className="grow overflow-hidden">
+          <PageSkeleton label="Opening" />
         </div>
       )}
 

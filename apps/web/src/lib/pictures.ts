@@ -86,17 +86,37 @@ export type PictureSize = "full" | "small";
 // Pictures already shown in this visit, by id and size: an object URL for the bytes. A picture
 // the writer just added shows at once from the device, before its upload finishes.
 const shown = new Map<string, Promise<string>>();
+const resolved = new Map<string, string>();
+const dimensions = new Map<string, { width: number; height: number }>();
+const previews = new Map<string, string>();
 const key = (id: string, size: PictureSize) => `${id}|${size}`;
 
+export function cachedPictureDimensions(id: string): { width: number; height: number } | null {
+  return dimensions.get(id) ?? null;
+}
+
+export function rememberPictureDimensions(id: string, size: { width: number; height: number }) {
+  dimensions.set(id, size);
+}
+
+export function cachedPicturePreview(id: string): string | null {
+  return previews.get(id) ?? null;
+}
+
 function load(id: string, size: PictureSize): Promise<string> {
-  let url = shown.get(key(id, size));
+  const k = key(id, size);
+  let url = shown.get(k);
   if (!url) {
     const fetched = pictures.get(id, size).then((blob) => URL.createObjectURL(blob));
     // A picture added before small copies existed has none: show the picture itself instead.
-    url = size === "small" ? fetched.catch(() => load(id, "full")) : fetched;
+    const next = (size === "small" ? fetched.catch(() => load(id, "full")) : fetched).then((u) => {
+      if (shown.get(k) === next) resolved.set(k, u);
+      return u;
+    });
+    url = next;
     // A failed load is forgotten, so the picture is tried again next time it is shown.
-    url.catch(() => shown.delete(key(id, size)));
-    shown.set(key(id, size), url);
+    url.catch(() => shown.delete(k));
+    shown.set(k, url);
   }
   return url;
 }
@@ -111,8 +131,13 @@ export async function addPicture(file: Blob): Promise<{ id: string; uploaded: Pr
   if (!navigator.onLine) throw new PictureError("offline");
   const picture = await preparePicture(file);
   const id = newId();
-  shown.set(key(id, "full"), Promise.resolve(URL.createObjectURL(picture.full)));
-  shown.set(key(id, "small"), Promise.resolve(URL.createObjectURL(picture.small)));
+  const fullUrl = URL.createObjectURL(picture.full);
+  const smallUrl = URL.createObjectURL(picture.small);
+  previews.set(id, picture.preview);
+  resolved.set(key(id, "full"), fullUrl);
+  resolved.set(key(id, "small"), smallUrl);
+  shown.set(key(id, "full"), Promise.resolve(fullUrl));
+  shown.set(key(id, "small"), Promise.resolve(smallUrl));
   const uploaded = (async () => {
     await uploadPictureCopies(
       () => pictures.put(id, picture.full, { preview: picture.preview }),
@@ -131,9 +156,10 @@ export async function addPicture(file: Blob): Promise<{ id: string; uploaded: Pr
  * small copy; nothing loads while `id` is null (a tile not yet near the screen).
  */
 export function usePicture(id: string | null, size: PictureSize = "full"): string | null | "failed" {
+  const cached = id ? resolved.get(key(id, size)) ?? null : null;
   const [state, setState] = useState<{ key: string | null; url: string | null | "failed" }>({ key: null, url: null });
   useEffect(() => {
-    if (!id) return;
+    if (!id || cached) return;
     let live = true;
     load(id, size).then(
       (url) => live && setState({ key: key(id, size), url }),
@@ -142,11 +168,24 @@ export function usePicture(id: string | null, size: PictureSize = "full"): strin
     return () => {
       live = false;
     };
-  }, [id, size]);
-  return id && state.key === key(id, size) ? state.url : null;
+  }, [id, size, cached]);
+  return cached ?? (id && state.key === key(id, size) ? state.url : null);
 }
 
-/** Opens the device's photos and gives back the file picked (none if the writer cancels). */
+/** Opens the device's photos and gives back the chosen files (empty if the writer cancels). */
+export function choosePictures(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.addEventListener("change", () => resolve([...(input.files ?? [])]), { once: true });
+    input.addEventListener("cancel", () => resolve([]), { once: true });
+    input.click();
+  });
+}
+
+/** Opens the device's photos and gives back one file picked (none if the writer cancels). */
 export function choosePicture(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
@@ -160,14 +199,51 @@ export function choosePicture(): Promise<File | null> {
 
 /** Forgets a deleted picture's bytes in this visit. */
 export function forgetPicture(id: string) {
+  dimensions.delete(id);
+  previews.delete(id);
   for (const size of ["full", "small"] as const) {
-    const url = shown.get(key(id, size));
-    shown.delete(key(id, size));
+    const k = key(id, size);
+    resolved.delete(k);
+    const url = shown.get(k);
+    shown.delete(k);
     void url?.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
   }
 }
 
 /** The writer's pictures (the Pictures page, the picker), newest first. */
+const PICTURE_COUNT_EVENT = "ink:picture-count";
+
+function pictureCountKey(userId: string) {
+  return `ink:picture-count:${userId}`;
+}
+
+function readPictureCount(userId: string): number | null {
+  try {
+    const raw = sessionStorage.getItem(pictureCountKey(userId));
+    if (raw === null) return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePictureCount(userId: string, count: number) {
+  try {
+    sessionStorage.setItem(pictureCountKey(userId), String(count));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function clearPictureCountCache(userId: string) {
+  try {
+    sessionStorage.removeItem(pictureCountKey(userId));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function usePictureList() {
   const [items, setItems] = useState<PictureSummary[] | null>(null);
   const [totalBytes, setTotalBytes] = useState(0);
@@ -175,9 +251,13 @@ export function usePictureList() {
   const refresh = useCallback(async () => {
     try {
       const list = await pictures.list();
+      for (const item of list.items) {
+        if (item.preview) previews.set(item.id, item.preview);
+      }
       setItems(list.items);
       setTotalBytes(list.totalBytes);
       setFailed(false);
+      window.dispatchEvent(new CustomEvent<number>(PICTURE_COUNT_EVENT, { detail: list.items.length }));
     } catch {
       setFailed(true);
     }
@@ -186,6 +266,45 @@ export function usePictureList() {
     void refresh();
   }, [refresh]);
   return { items, totalBytes, failed, refresh };
+}
+
+export function usePictureCount(userId: string) {
+  const [count, setCount] = useState<number | null>(() => readPictureCount(userId));
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    setCount(readPictureCount(userId));
+  }, [userId]);
+
+  useEffect(() => {
+    const onEvent = (e: Event) => {
+      const next = (e as CustomEvent<number>).detail;
+      if (typeof next === "number") {
+        setCount(next);
+        writePictureCount(userId, next);
+      }
+    };
+    window.addEventListener(PICTURE_COUNT_EVENT, onEvent);
+    return () => window.removeEventListener(PICTURE_COUNT_EVENT, onEvent);
+  }, [userId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    pictures.list().then(
+      (list) => {
+        if (cancelled) return;
+        setCount(list.items.length);
+        writePictureCount(userId, list.items.length);
+      },
+      () => undefined
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, tick]);
+
+  const refresh = useCallback(() => setTick((n) => n + 1), []);
+  return { count, refresh };
 }
 
 /** "412 KB", "3.2 MB". */

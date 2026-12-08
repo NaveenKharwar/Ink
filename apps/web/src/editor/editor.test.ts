@@ -1,8 +1,11 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { docToPlainText } from "@ink/schemas";
 import { countCharacters, countWords } from "./counts.ts";
+import { writingExtensions } from "./extensions.ts";
 import { plainTextToDoc } from "./paste.ts";
 
 test("words are counted in English, Hindi and Hinglish", () => {
@@ -35,4 +38,41 @@ test("Windows line endings and a *** line become stanzas and a scene break", () 
 
 test("a line with only spaces between stanzas still separates them", () => {
   assert.equal(plainTextToDoc("a\n   \nb").content?.length, 2);
+});
+
+test("Backspace after a blockquote ending with a horizontal rule does not pull the paragraph back in", () => {
+  const editor = new Editor({
+    extensions: writingExtensions,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "blockquote",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Ok" }] }, { type: "horizontalRule" }]
+        },
+        { type: "paragraph" }
+      ]
+    }
+  });
+  let emptyPos = 0;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "paragraph" && node.content.size === 0) emptyPos = pos + 1;
+  });
+  editor.commands.setTextSelection(emptyPos);
+
+  const blockquoteExt = editor.extensionManager.extensions.find((e) => e.name === "blockquote");
+  const shortcuts = blockquoteExt?.config.addKeyboardShortcuts?.call({
+    name: blockquoteExt.name,
+    options: blockquoteExt.options,
+    storage: blockquoteExt.storage,
+    editor,
+    type: editor.schema.nodes.blockquote as never,
+    parent: undefined
+  });
+  const handled = shortcuts?.Backspace?.({ editor });
+  assert.equal(handled, true);
+  assert.equal(editor.state.doc.childCount, 1);
+  assert.equal(editor.state.doc.firstChild?.type.name, "blockquote");
+  assert.ok(editor.state.selection instanceof NodeSelection);
+  assert.equal(editor.state.selection.node.type.name, "horizontalRule");
 });

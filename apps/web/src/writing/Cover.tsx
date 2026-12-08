@@ -2,8 +2,10 @@ import type { CoverStyle, PieceCover } from "@ink/schemas";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { coverLayout } from "../lib/coverLayout";
 import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
-import { usePicture } from "../lib/pictures";
+import { cachedPictureDimensions, cachedPicturePreview, rememberPictureDimensions, usePicture } from "../lib/pictures";
+import { Loader } from "../ui/Loader";
 import { PictureOptions } from "../ui/PictureOptions";
+import { TrashIcon } from "../ui/TrashIcon";
 import { PictureIcon } from "./icons";
 import { PicturePicker } from "./PicturePicker";
 
@@ -53,7 +55,15 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
       start={picking.start}
       onClose={() => setPicking(null)}
       onPick={(id, crop) => {
-        if (crop) onCover(cover?.style ? { id, crop, style: cover.style } : { id, crop });
+        if (crop) {
+          const preview = cachedPicturePreview(id) ?? (cover?.id === id ? cover.preview : undefined);
+          onCover({
+            id,
+            crop,
+            ...(cover?.style ? { style: cover.style } : {}),
+            ...(preview ? { preview } : {})
+          });
+        }
         setPicking(null);
         setTapped(false);
       }}
@@ -100,9 +110,11 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
             options={[
               { label: "Change", onClick: () => { setFraming(false); setPicking({}); } },
               { label: "Crop", onClick: () => { setFraming(false); setPicking({ start: cover }); } },
-              { label: "Frame", onClick: () => setFraming((f) => !f) },
+              { label: "Style", onClick: () => setFraming((f) => !f) },
               {
                 label: "Remove",
+                icon: <TrashIcon size={14} />,
+                tone: "danger",
                 onClick: () => {
                   setFraming(false);
                   setTapped(false);
@@ -115,14 +127,14 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
             <div
               ref={frameMenu}
               role="listbox"
-              aria-label="Cover frame for this piece"
+              aria-label="Cover style for this piece"
               className="absolute top-12 right-3 z-30 flex min-w-[172px] flex-col gap-1 rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
             >
               {[
                 { value: "default" as const, label: `Default (${COVER_STYLES.find((s) => s.value === defaultStyle)?.label})` },
-                ...COVER_STYLES
+                ...COVER_STYLES.filter((s) => s.value !== defaultStyle)
               ].map((opt) => {
-                const selected = opt.value === "default" ? !cover.style : cover.style === opt.value;
+                const selected = opt.value === "default" ? !cover.style || cover.style === defaultStyle : cover.style === opt.value;
                 return (
                   <button
                     key={opt.value}
@@ -160,7 +172,10 @@ function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle
   const url = usePicture(cover.id);
   const band = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const [natural, setNatural] = useState<{ id: string; width: number; height: number } | null>(() => {
+    const cached = cachedPictureDimensions(cover.id);
+    return cached ? { id: cover.id, ...cached } : null;
+  });
 
   useLayoutEffect(() => {
     const el = band.current;
@@ -172,7 +187,8 @@ function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle
     return () => observer.disconnect();
   }, [coverStyle]);
 
-  const at = size && natural ? coverLayout(natural, cover.crop, size) : null;
+  const activeNatural = natural?.id === cover.id ? natural : cachedPictureDimensions(cover.id);
+  const at = size && url && url !== "failed" && activeNatural ? coverLayout(activeNatural, cover.crop, size) : null;
   const maskStyle: React.CSSProperties | undefined =
     coverStyle === "curve"
       ? { WebkitMaskImage: CURVE_MASK, maskImage: CURVE_MASK, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }
@@ -186,16 +202,42 @@ function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle
         ref={band}
         onClick={onTap}
         style={maskStyle}
-        className={`relative h-[var(--cover-height)] overflow-hidden bg-ground ${
+        className={`relative h-[var(--cover-height)] overflow-hidden ${
           coverStyle === "mounted" ? "mx-auto max-w-[640px] rounded-panel" : "w-full"
         }`}
       >
+        {!at && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            {url === "failed" ? (
+              <span className="font-sans text-[13px] text-ink-muted">This picture couldn’t be loaded.</span>
+            ) : (
+              <>
+                {(cover.preview ?? cachedPicturePreview(cover.id)) && (
+                  <img
+                    src={(cover.preview ?? cachedPicturePreview(cover.id))!}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 block h-full w-full scale-110 object-cover blur-md"
+                    style={{
+                      objectPosition: `${cover.crop.x + cover.crop.width / 2}% ${cover.crop.y + cover.crop.height / 2}%`
+                    }}
+                  />
+                )}
+                <Loader delayMs={150} size={20} label="Loading the cover" className="relative" />
+              </>
+            )}
+          </div>
+        )}
         {url && url !== "failed" && (
           <img
             src={url}
             alt=""
             draggable={false}
-            onLoad={(e) => setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+            onLoad={(e) => {
+              const dims = { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight };
+              rememberPictureDimensions(cover.id, dims);
+              setNatural({ id: cover.id, ...dims });
+            }}
             className={`pointer-events-none absolute max-w-none select-none ${at ? "" : "opacity-0"}`}
             style={at ? { width: at.width, height: at.height, left: at.left, top: at.top } : undefined}
           />

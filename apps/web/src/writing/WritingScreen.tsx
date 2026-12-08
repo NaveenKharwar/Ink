@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PieceStatus, PieceStyle, RelatedNote } from "@ink/schemas";
 import { TETHER_VISITS, countTetherVisit, type Account } from "../lib/account";
-import { sync } from "../lib/localSave";
+import { pieces } from "../lib/api";
+import { bufferKey } from "../lib/buffer";
+import { buffer, sync } from "../lib/localSave";
 import { onSaved } from "../lib/savedEvents";
 import { allAddress, PICTURES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
 import { deviceTimeZone, groupBySeason, resolveSeasonSet, seasonText } from "../lib/seasons";
@@ -22,7 +24,9 @@ import { UpdateNotice } from "./UpdateNotice";
 import { Sidebar } from "./Sidebar";
 import { Tether, type TetherState } from "./Tether";
 import { useDesktopLayout } from "./useDesktopLayout";
-import { useLibrary } from "./useLibrary";
+import { clearPictureCountCache, usePictureCount } from "../lib/pictures";
+import { clearLibraryCache, useLibrary } from "./useLibrary";
+import { clearNoticedCache } from "./useNoticed";
 import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
@@ -209,7 +213,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const narrowPage = pageWidth < NARROW_PAPER;
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
-  const library = useLibrary();
+  const library = useLibrary(userId);
+  const pictureCount = usePictureCount(userId);
   const pieceDates = usePieceDates(openPieceId, library.items);
   // On a writer's first visits, a thread invites them to Echoes (then never again).
   // In development, `?tether` in the address shows it anyway, without counting a visit.
@@ -307,9 +312,11 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   // The desktop menu can stay open, so moving to another piece or screen fetches it too.
   const menuShown = wide ? menuVisible : pos === "menu";
   const { refresh } = library;
+  const { refresh: refreshPictures } = pictureCount;
   useEffect(() => {
     if (menuShown || view.kind === "all" || view.kind === "profile" || searchOpen) refresh();
-  }, [menuShown, view, searchOpen, refresh]);
+    if (menuShown) refreshPictures();
+  }, [menuShown, view, searchOpen, refresh, refreshPictures]);
 
   // Send what is still on the device before the token goes away (never wait more than 2s).
   const signOut = async () => {
@@ -322,6 +329,9 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       if (session.error || session.data.session) return false;
     }
     // The next writer must not land on this one's piece.
+    clearLibraryCache(userId);
+    clearNoticedCache(userId);
+    clearPictureCountCache(userId);
     window.history.replaceState(null, "", "/");
     return true;
   };
@@ -462,6 +472,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     activeSeason: menuSeason,
     activeFilter,
     counts,
+    pictureCount: pictureCount.count,
     loaded: library.items !== null,
     onSearch: openSearch,
     onWrite: newPiece,
@@ -500,16 +511,45 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       <NotHere what="page" showMenuButton={!wide || !menuVisible} onMenu={onMenu} onWrite={newPiece} />
     ) : view.kind === "all" ? (
       <AllWriting
+        userId={userId}
         wide={wide}
         showMenuButton={!wide || !menuVisible}
         onMenu={onMenu}
         seasonSet={seasonSet}
         groups={shownGroups}
+        fresh={library.fresh}
         narrowedTo={seasonGroup ? { label: seasonGroup.text, clear: `Show all seasons, not only ${seasonGroup.text}` } : activeFilter ? { label: activeFilter === "draft" ? "Drafts" : "Finished", clear: `Show all writing, not only ${activeFilter === "draft" ? "drafts" : "finished pieces"}` } : null}
         onClearNarrowing={() => narrowAll({ season: null, filter: null, style: view.style })}
         style={view.style}
         onStyle={(style) => narrowAll({ season: view.season, filter: view.filter, style })}
         onOpen={openPiece}
+        onSetStatus={async (id, status) => {
+          const prev = library.items?.find((x) => x.id === id)?.status;
+          library.patchItem(id, { status });
+          try {
+            await pieces.setStatus(id, status);
+          } catch {
+            if (prev) library.patchItem(id, { status: prev });
+            library.refresh();
+          }
+        }}
+        onSetInMemory={async (id, includeInMemory) => {
+          const prev = library.items?.find((x) => x.id === id)?.includeInMemory;
+          library.patchItem(id, { includeInMemory });
+          try {
+            await pieces.setInMemory(id, includeInMemory);
+          } catch {
+            if (prev !== undefined) library.patchItem(id, { includeInMemory: prev });
+            library.refresh();
+          }
+        }}
+        onDelete={async (id) => {
+          await pieces.remove(id);
+          await buffer.remove(bufferKey(userId, id)).catch(() => undefined);
+          library.removeItem(id);
+          shell.close(id);
+          library.refresh();
+        }}
       />
     ) : (
       <PieceView

@@ -29,6 +29,9 @@ import { FadeScroll } from "../ui/FadeScroll";
 import { FinishedPrompt } from "./FinishedPrompt";
 import { useFinishedPrompt } from "./useFinishedPrompt";
 
+const FOCUS_SLIDE = "transition-[translate,opacity] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none";
+const FOCUS_COLLAPSE = "transition-[grid-template-rows,translate,opacity] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none";
+
 type Props = {
   pieceId: string;
   userId: string;
@@ -214,64 +217,78 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       }
       caretAnchorTop.current = null;
     }
-    if (editor) {
+    if (wide && editor) {
       requestAnimationFrame(() => {
         if (!editor.isDestroyed) editor.view.dom.focus({ preventScroll: true });
       });
     }
-  }, [inFocus, editor]);
+  }, [inFocus, editor, wide]);
 
   return (
     <>
       <h1 className="sr-only">{title ?? (firstLine || "Untitled")}</h1>
-      {inFocus ? (
-        <div className="pointer-events-none absolute top-3 right-[calc(var(--scrollbar-w)+12px)] z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)]">
-          {(save.state === "device" || save.state === "refused") && (
-            <span
-              role="status"
-              className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-line bg-surface/95 px-2.5 py-1 font-sans text-[12px] text-ink-muted"
-            >
-              {save.state === "refused" && <NoteIcon size={14} />}
-              {save.state === "refused" ? "Not saved" : "On this device"}
-            </span>
-          )}
-          <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
-          <button
-            type="button"
-            onClick={() => toggleFocus(false)}
-            aria-label="Exit focus"
-            title="Exit focus (Esc)"
-            className="touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[var(--shadow-control)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+      <div
+        inert={!inFocus}
+        aria-hidden={!inFocus}
+        className={`absolute top-3 right-[calc(var(--scrollbar-w)+12px)] z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)] ${FOCUS_SLIDE} ${
+          inFocus ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0"
+        }`}
+      >
+        {(save.state === "device" || save.state === "refused") && (
+          <span
+            role="status"
+            className="flex items-center gap-1.5 rounded-md border border-line bg-surface/95 px-2.5 py-1 font-sans text-[12px] text-ink-muted"
           >
-            <ExitFocusIcon />
-          </button>
+            {save.state === "refused" && <NoteIcon size={14} />}
+            {save.state === "refused" ? "Not saved" : "On this device"}
+          </span>
+        )}
+        <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
+        <button
+          type="button"
+          onClick={() => toggleFocus(false)}
+          aria-label="Exit focus"
+          title="Exit focus (Esc)"
+          className="touch-44 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[var(--shadow-control)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+        >
+          <ExitFocusIcon />
+        </button>
+      </div>
+      <div
+        inert={inFocus}
+        aria-hidden={inFocus}
+        className={`mx-auto grid w-full shrink-0 grid-cols-[minmax(0,1fr)] wide:max-w-[var(--paper-width)] ${FOCUS_COLLAPSE} ${
+          inFocus ? "pointer-events-none grid-rows-[0fr] -translate-y-2 opacity-0" : "grid-rows-[1fr] translate-y-0 opacity-100"
+        }`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <TopBar
+            wide={wide}
+            season={season}
+            dates={dates}
+            title={title}
+            firstLine={firstLine}
+            onRename={setTitle}
+            language={language}
+            onLanguage={setLanguage}
+            style={showCards ? null : style}
+            onStyle={changeStyle}
+            save={save.state}
+            panelOpen={panelOpen}
+            onPanelToggle={onPanelToggle}
+            showMenuButton={showMenuButton}
+            onMenu={onMenu}
+            note={note}
+            hasCover={Boolean(cover)}
+            onFocus={() => toggleFocus(true)}
+          />
         </div>
-      ) : (
-        <TopBar
-          wide={wide}
-          season={season}
-          dates={dates}
-          title={title}
-          firstLine={firstLine}
-          onRename={setTitle}
-          language={language}
-          onLanguage={setLanguage}
-          style={showCards ? null : style}
-          onStyle={changeStyle}
-          save={save.state}
-          panelOpen={panelOpen}
-          onPanelToggle={onPanelToggle}
-          showMenuButton={showMenuButton}
-          onMenu={onMenu}
-          note={note}
-          onFocus={() => toggleFocus(true)}
-        />
-      )}
+      </div>
       {!wide && toolbar}
       <FadeScroll ref={scroller} scrollbar="visible" className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />
-        <div className={`px-[var(--page-gutter)] ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
+        <div className={`px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
           <div className="mx-auto max-w-[640px]">
             <EditorContent editor={editor} />
             <LinkCard editor={editor} />

@@ -186,3 +186,27 @@ export const ChevronSideIcon = ({ size = 14, dir }: P & { dir: "left" | "right" 
     <path d={dir === "left" ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} />
   </svg>
 );
+
+export const GridIcon = ({ size = 15 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.2" />
+    <rect x="13.5" y="3.5" width="7" height="7" rx="1.2" />
+    <rect x="3.5" y="13.5" width="7" height="7" rx="1.2" />
+    <rect x="13.5" y="13.5" width="7" height="7" rx="1.2" />
+  </svg>
+);
+
+export const ListIcon = ({ size = 15 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+    <path d="M9 6h11M9 12h11M9 18h11" />
+    <circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const DownloadIcon = ({ size = 15 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16" />
+  </svg>
+);

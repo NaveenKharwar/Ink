@@ -20,7 +20,12 @@ export const pictureCrop = z.object({ x: percent, y: percent, width: percent.pos
 export type PictureCrop = z.infer<typeof pictureCrop>;
 export const coverStyle = z.enum(["crisp", "mounted", "deckled", "curve", "vignette"]);
 export type CoverStyle = z.infer<typeof coverStyle>;
-export const pieceCover = z.object({ id: z.string().uuid(), crop: pictureCrop, style: coverStyle.optional() });
+export const pieceCover = z.object({
+  id: z.string().uuid(),
+  crop: pictureCrop,
+  style: coverStyle.optional(),
+  preview: z.string().max(2048).optional()
+});
 export type PieceCover = z.infer<typeof pieceCover>;
 
 // The writer's pictures, as the Pictures page lists them.
@@ -30,6 +35,7 @@ export const pictureSummary = z.object({
   bytes: z.number().int().nonnegative(),
   // A tiny blurred preview (a data: URL of a few hundred bytes), shown while the picture loads.
   preview: z.string().nullable(),
+  usedIn: z.number().int().nonnegative().optional(),
   createdAt: z.string()
 });
 export type PictureSummary = z.infer<typeof pictureSummary>;
@@ -130,7 +136,7 @@ export type ListPiecesResponse = { items: PieceSummary[]; nextCursor: string | n
 
 // The writer's whole library in one light list (no paging): each piece's first two lines,
 // newest first. Seasons are worked out on the device from `createdAt`.
-export type LibraryItem = Pick<Piece, "id" | "title" | "status" | "language" | "style" | "isFragment" | "createdAt" | "updatedAt"> & {
+export type LibraryItem = Pick<Piece, "id" | "title" | "status" | "language" | "style" | "isFragment" | "includeInMemory" | "createdAt" | "updatedAt"> & {
   lines: string[];
 };
 export type LibraryResponse = { items: LibraryItem[] };

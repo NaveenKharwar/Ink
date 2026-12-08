@@ -70,14 +70,14 @@ export function AccountFoot({ email, items, wide, timeZone, set }: Props) {
     <>
       <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Your data</h2>
       <div className="-mx-3 mt-2">
-        <MenuRow tall className="hover:bg-surface-hover" icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" /></svg>} aria-busy={download.state.kind === "working" || undefined} aria-disabled={download.state.kind === "working" || undefined} onClick={() => void download.start()}>
+        <MenuRow tall className="py-2.5 hover:bg-surface-hover" icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" /></svg>} aria-busy={download.state.kind === "working" || undefined} aria-disabled={download.state.kind === "working" || undefined} onClick={() => void download.start()}>
           <span className="block font-medium">Download all my writing</span>
           <span className="block text-[13px] leading-[18px] text-ink-muted">One ZIP with your synced writing as Markdown and your pictures.</span>
         </MenuRow>
         {!deleting && <div className="px-3">
           <DownloadStatus state={download.state} />
         </div>}
-        <MenuRow tone="danger" icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" /></svg>} className="mt-1 hover:bg-surface-hover" onClick={() => setDeleting(true)}>
+        <MenuRow tall tone="danger" icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" /></svg>} className="mt-1 py-2.5 hover:bg-surface-hover" onClick={() => setDeleting(true)}>
           <span className="block font-medium">Delete account</span>
           <span className="block text-[13px] leading-[18px] text-danger/75">Permanently remove your account and saved data.</span>
         </MenuRow>

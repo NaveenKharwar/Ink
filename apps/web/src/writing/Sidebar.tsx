@@ -2,7 +2,7 @@ import type { PieceStatus } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
 import { groupByYear } from "../lib/seasons";
 import { FadeScroll } from "../ui/FadeScroll";
-import { ScreenLoader } from "../ui/Loader";
+import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
 import { MenuCount, MenuDivider, MenuFoot, MenuLabel, MenuRow } from "../ui/MenuRow";
 import { ChevronIcon, DocumentIcon, MenuIcon, PencilIcon, PictureIcon, SearchIcon, SeasonIcon } from "./icons";
 
@@ -24,6 +24,8 @@ type Props = {
   activeFilter: PieceStatus | null;
   /** How many pieces are drafts and how many are finished. */
   counts: Record<PieceStatus, number>;
+  /** How many pictures the writer has saved. */
+  pictureCount?: number | null;
   /** The library has answered. Until then the counts and the seasons are not known, and say nothing. */
   loaded: boolean;
   onClose: () => void;
@@ -52,7 +54,7 @@ function readOpenYears(): string[] {
 // The menu: search, Write, All writing, Pictures and the seasons, with the account at the foot.
 // Desktop: a side sheet from the left edge. Phone: the left side of the sliding track.
 export function Sidebar(props: Props) {
-  const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, loaded, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
+  const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, pictureCount = null, loaded, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
   const [openYears, setOpenYears] = useState(readOpenYears);
   useEffect(() => {
     try {
@@ -119,82 +121,94 @@ export function Sidebar(props: Props) {
       </div>
 
       <MenuDivider className="mt-3" />
-      <FadeScroll ref={list} className="-mx-3 min-h-0 grow px-3 pt-3 pb-2">
+      <FadeScroll ref={list} className="min-h-0 grow pt-3 pb-2">
         <MenuLabel>Library</MenuLabel>
-        <MenuRow icon={<DocumentIcon />} onClick={onAll} selected={screen === "all" && !activeSeason && !activeFilter}>
-          All writing
-        </MenuRow>
-        {/* Drafts and Finished narrow All writing, like a season does. Nothing in any list is labelled. */}
-        {(["draft", "finished"] as const).map((status) => {
-          const active = screen === "all" && activeFilter === status;
-          return (
-            <MenuRow key={status} indent selected={active} onClick={() => onFilter(status)} trailing={loaded && <MenuCount>{counts[status]}</MenuCount>}>
-              {status === "draft" ? "Drafts" : "Finished"}
-            </MenuRow>
-          );
-        })}
-        <MenuRow icon={<PictureIcon size={17} />} onClick={onPictures} selected={screen === "pictures"}>
-          Pictures
-        </MenuRow>
+        <div className="flex flex-col gap-1">
+          <MenuRow icon={<DocumentIcon />} onClick={onAll} selected={screen === "all" && !activeSeason && !activeFilter}>
+            All writing
+          </MenuRow>
+          {/* Drafts and Finished narrow All writing, like a season does. Nothing in any list is labelled. */}
+          {(["draft", "finished"] as const).map((status) => {
+            const active = screen === "all" && activeFilter === status;
+            return (
+              <MenuRow key={status} indent selected={active} onClick={() => onFilter(status)} trailing={loaded && <MenuCount>{counts[status]}</MenuCount>}>
+                {status === "draft" ? "Drafts" : "Finished"}
+              </MenuRow>
+            );
+          })}
+          <MenuRow icon={<PictureIcon size={17} />} onClick={onPictures} selected={screen === "pictures"} trailing={pictureCount !== null && <MenuCount>{pictureCount}</MenuCount>}>
+            Pictures
+          </MenuRow>
+        </div>
 
         {!loaded && (
           <>
             <MenuDivider className="my-3" />
-            <ScreenLoader label="Loading your seasons" className="py-6" />
+            <SidebarSeasonsSkeleton />
           </>
         )}
         {loaded && seasons.length > 0 && (
           <>
             <MenuDivider className="my-3" />
             <MenuLabel>Seasons</MenuLabel>
-            {groupByYear(seasons).map((group) => {
-              // This year's seasons are always listed. An earlier year is one quiet row that opens in
-              // place (see the effect above: arriving at a season in a folded year opens that year).
-              const open = group.thisYear || openYears.includes(group.year);
-              return (
-                <div key={group.year}>
-                  {!group.thisYear && (
-                    <MenuRow
-                      tone={open ? "ink" : "muted"}
-                      selected={false}
-                      onClick={(e) => {
-                        toggleYear(group.year, open);
-                        if (!open) showYear(e.currentTarget);
-                      }}
-                      aria-expanded={open}
-                      className={open ? "font-semibold" : ""}
-                      trailing={
-                        <>
-                          <MenuCount>{group.items.reduce((n, s) => n + s.count, 0)}</MenuCount>
-                          <ChevronIcon up={open} />
-                        </>
-                      }
-                    >
-                      {group.year}
-                    </MenuRow>
-                  )}
-                  {open && (
-                    <div className={group.thisYear ? undefined : "year-open"}>
-                      {group.items.map((s) => {
-                        const active = s.key === activeSeason;
-                        return (
+            <div className="flex flex-col gap-1">
+              {(() => {
+                let rowIndex = 0;
+                return groupByYear(seasons).map((group) => {
+                  // This year's seasons are always listed. An earlier year is one quiet row that opens in
+                  // place (see the effect above: arriving at a season in a folded year opens that year).
+                  const open = group.thisYear || openYears.includes(group.year);
+                  const yearDelay = Math.min(rowIndex++, 12) * 28;
+                  return (
+                    <div key={group.year} className="flex flex-col gap-1">
+                      {!group.thisYear && (
+                        <div className="year-open" style={{ animationDelay: `${yearDelay}ms` }}>
                           <MenuRow
-                            key={s.key}
-                            icon={<SeasonIcon name={s.key.split("-")[1] ?? ""} />}
-                            onClick={() => onSeason(s.key)}
-                            selected={active}
-                            aria-current={active ? "true" : undefined}
-                            trailing={<MenuCount>{s.count}</MenuCount>}
+                            tone={open ? "ink" : "muted"}
+                            selected={false}
+                            onClick={(e) => {
+                              toggleYear(group.year, open);
+                              if (!open) showYear(e.currentTarget);
+                            }}
+                            aria-expanded={open}
+                            className={open ? "font-semibold" : ""}
+                            trailing={
+                              <>
+                                <MenuCount>{group.items.reduce((n, s) => n + s.count, 0)}</MenuCount>
+                                <ChevronIcon up={open} />
+                              </>
+                            }
                           >
-                            {s.label}
+                            {group.year}
                           </MenuRow>
-                        );
-                      })}
+                        </div>
+                      )}
+                      {open && (
+                        <div className={`flex flex-col gap-1 ${group.thisYear ? "" : "year-open"}`}>
+                          {group.items.map((s) => {
+                            const active = s.key === activeSeason;
+                            const delay = Math.min(rowIndex++, 12) * 28;
+                            return (
+                              <div key={s.key} className="year-open" style={{ animationDelay: `${delay}ms` }}>
+                                <MenuRow
+                                  icon={<SeasonIcon name={s.key.split("-")[1] ?? ""} />}
+                                  onClick={() => onSeason(s.key)}
+                                  selected={active}
+                                  aria-current={active ? "true" : undefined}
+                                  trailing={<MenuCount>{s.count}</MenuCount>}
+                                >
+                                  {s.label}
+                                </MenuRow>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                  );
+                });
+              })()}
+            </div>
           </>
         )}
       </FadeScroll>

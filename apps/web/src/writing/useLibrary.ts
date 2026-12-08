@@ -3,19 +3,57 @@ import { useCallback, useEffect, useState } from "react";
 import { pieces } from "../lib/api";
 
 export type Library = {
-  /** Null until the first answer arrives. */
+  /** Null until the first answer arrives (or cached for this session). */
   items: LibraryItem[] | null;
+  /** True once a fresh library response has arrived from the server. */
+  fresh: boolean;
   refresh: () => void;
+  patchItem: (id: string, patch: Partial<Pick<LibraryItem, "status" | "includeInMemory">>) => void;
+  removeItem: (id: string) => void;
 };
 
+const cacheKey = (userId: string) => `ink:library:${userId}`;
+
+function readCache(userId: string): LibraryItem[] | null {
+  try {
+    const raw = sessionStorage.getItem(cacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LibraryItem[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(userId: string, items: LibraryItem[]) {
+  try {
+    sessionStorage.setItem(cacheKey(userId), JSON.stringify(items));
+  } catch {
+    // Ignore storage quota / private-browsing errors.
+  }
+}
+
+export function clearLibraryCache(userId: string) {
+  try {
+    sessionStorage.removeItem(cacheKey(userId));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 /**
- * The writer's whole library, light (first two lines per piece). Fetched once, and again
- * whenever `refresh` is called: when the menu or All writing opens, so a piece written
- * a moment ago is there.
+ * The writer's whole library, light (first two lines per piece). Hydrates immediately from
+ * the session cache when available, and refreshes silently in the background.
  */
-export function useLibrary(): Library {
-  const [items, setItems] = useState<LibraryItem[] | null>(null);
+export function useLibrary(userId: string): Library {
+  const [items, setItems] = useState<LibraryItem[] | null>(() => readCache(userId));
+  const [fresh, setFresh] = useState(false);
   const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    setItems(readCache(userId));
+    setFresh(false);
+  }, [userId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -23,14 +61,38 @@ export function useLibrary(): Library {
       (res) => {
         if (cancelled) return;
         setItems(res.items);
+        setFresh(true);
+        writeCache(userId, res.items);
       },
       () => undefined
     );
     return () => {
       cancelled = true;
     };
-  }, [tick]);
+  }, [userId, tick]);
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
-  return { items, refresh };
+  const patchItem = useCallback(
+    (id: string, patch: Partial<Pick<LibraryItem, "status" | "includeInMemory">>) => {
+      setItems((prev) => {
+        if (!prev) return prev;
+        const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
+        writeCache(userId, next);
+        return next;
+      });
+    },
+    [userId]
+  );
+  const removeItem = useCallback(
+    (id: string) => {
+      setItems((prev) => {
+        if (!prev) return prev;
+        const next = prev.filter((item) => item.id !== id);
+        writeCache(userId, next);
+        return next;
+      });
+    },
+    [userId]
+  );
+  return { items, fresh, refresh, patchItem, removeItem };
 }

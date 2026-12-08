@@ -5,6 +5,7 @@ import { PEN_NAME_MAX, saveCoverStyle, savePenName, saveSeasons, sendPasswordLin
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
 import { Button } from "../ui/Button";
+import { RadioMark } from "../ui/RadioMark";
 import { AccountFoot } from "./AccountFoot";
 import { ColourSchemes } from "./ColourSchemes";
 import { CoverStyles } from "./CoverStyles";
@@ -85,7 +86,7 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
       </div>
 
       <FadeScroll scrollbar="scrolling" className="grow">
-        <div className={`mx-auto max-w-[560px] box-content px-[var(--page-gutter)] ${wide ? "pt-12 pb-12" : "pt-7 pb-10"}`}>
+        <div className={`mx-auto max-w-[560px] box-content px-[var(--page-gutter)] ${wide ? "pt-12 pb-12" : "pt-6 pb-14"}`}>
           <h1 tabIndex={-1} className={`m-0 w-fit rounded-sm font-display font-normal leading-[1.2] ${wide ? "text-[30px]" : "text-[26px]"} ${focusRing}`}>Profile</h1>
           <PenName initial={account.penName ?? ""} />
           <Section>
@@ -157,7 +158,7 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
   // the bottom, then the pen name signed in white below it.
   return (
     <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,rgba(16,18,34,0.78)_0%,rgba(16,18,34,0.55)_55%,rgba(16,18,34,0)_100%)] px-7 pt-24 pb-6 text-white [text-shadow:0_1px_8px_rgba(10,12,28,0.45)]">
-      {items && (
+      {items ? (
         <div className="flex flex-col gap-3 font-serif text-[15px] leading-[24px] text-white/85">
           <p className="m-0">
             {sinceText.before}
@@ -170,6 +171,11 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
               {languages.length > 0 && <>, in {listOf(languages)}</>}.
             </p>
           )}
+        </div>
+      ) : (
+        <div role="status" aria-label="Loading your writing summary" className="flex flex-col gap-2.5">
+          <div className="h-3.5 w-4/5 animate-pulse rounded bg-white/20 motion-reduce:animate-none" />
+          <div className="h-3.5 w-2/3 animate-pulse rounded bg-white/20 motion-reduce:animate-none" />
         </div>
       )}
       {account.penName ? (
@@ -189,7 +195,7 @@ function listOf(names: string[]): string {
 }
 
 function Section({ children }: { children: ReactNode }) {
-  return <section className="mt-8 border-t border-line pt-5">{children}</section>;
+  return <section className="mt-7 border-t border-line pt-6">{children}</section>;
 }
 
 function Note({ children }: { children: ReactNode }) {
@@ -210,10 +216,10 @@ type SaveState = "idle" | "saving" | "saved" | "failed";
 function SaveStatus({ state, onRetry }: { state: SaveState; onRetry?: () => void }) {
   return (
     <>
-      <div role="status" className="min-h-[18px]">
-        {state === "saving" && <div className="mt-2 text-[13px] leading-[18px] text-ink-muted">Saving…</div>}
+      <div role="status" className="mt-2 min-h-[18px]">
+        {state === "saving" && <div className="text-[13px] leading-[18px] text-ink-muted">Saving…</div>}
         {state === "saved" && (
-          <div className="mt-2 flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-muted">
+          <div className="flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-muted">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
               <path d="M8 12.5l2.7 2.7L16 9.8" />
@@ -268,7 +274,7 @@ function PenName({ initial }: { initial: string }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   return (
-    <section className="mt-7">
+    <section className="mt-6">
       <label htmlFor="pen-name" className="block font-semibold">
         Pen name <span className="font-normal text-ink-muted">(optional)</span>
       </label>
@@ -327,7 +333,7 @@ function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChan
       <p id="seasons-help" className="mt-2 mb-0 max-w-[440px] text-ink-muted">
         Ink groups your writing by season. This choice follows your account. Automatic uses each device’s time zone.
       </p>
-      <div className="mt-3 flex flex-col gap-1">
+      <div className="mt-3 flex flex-col gap-1.5">
         {SEASON_OPTIONS.map((o) => (
           <ChoiceRow key={o.value} name="seasons" value={o.value} label={o.label} sub={o.sub} checked={choice === o.value} onChoose={() => pick(o.value)} />
         ))}
@@ -341,8 +347,11 @@ function Seasons({ initial, onChange, preview }: { initial: SeasonChoice; onChan
 // One choice among several (Seasons): a radio, its name and one line of what it means.
 function ChoiceRow({ name, value, label, sub, checked, onChoose }: { name: string; value: string; label: string; sub: string; checked: boolean; onChoose: () => void }) {
   return (
-    <label className={`-mx-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
-      <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="mt-[3px] h-4 w-4 shrink-0 accent-ink" />
+    <label className={`relative -mx-3 flex min-h-12 cursor-pointer items-start gap-3 rounded-md px-3 py-3 transition-colors duration-150 hover:bg-row-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}>
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChoose} className="peer sr-only top-1/2 left-3" />
+      <span className="mt-[3px]">
+        <RadioMark checked={checked} />
+      </span>
       <span>
         <span className="block font-medium">{label}</span>
         <span className="block text-[13px] leading-[18px] text-ink-muted">{sub}</span>
@@ -361,7 +370,7 @@ function Memory() {
         Ink uses what you write to find related pieces and bring old lines back. Your writing is private in Ink and is never
         used to train models. To keep a piece out of these suggestions, open its Echoes panel and turn off “Ink remembers this”
         when the option is available.{" "}
-        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={`touch-44 font-medium text-ink underline underline-offset-2 ${focusRing}`}>
+        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className={`touch-44 inline-block font-medium text-ink underline underline-offset-2 ${focusRing}`}>
           Privacy<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </p>
@@ -522,7 +531,7 @@ const linkButton = `min-h-11 min-w-11 max-w-full shrink-0 cursor-pointer border-
 
 function WayIn({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <li className="flex min-h-8 flex-wrap items-center gap-x-2.5">
+    <li className="flex min-h-11 flex-wrap items-center gap-x-2.5">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-muted" aria-hidden="true">
         <path d="M5 12.5l4.5 4.5L19 7.5" />
       </svg>

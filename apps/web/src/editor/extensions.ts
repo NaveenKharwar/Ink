@@ -13,7 +13,7 @@ import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import { Placeholder, TrailingNode } from "@tiptap/extensions";
 import { Slice, type Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { plainTextToDoc } from "./paste";
 import { Picture } from "./picture";
@@ -227,6 +227,41 @@ const NotesOrderedList = OrderedList.extend({
   }
 });
 
+const QuoteBlock = Blockquote.extend({
+  addKeyboardShortcuts() {
+    const base = this.parent?.() ?? {};
+    return {
+      ...base,
+      Backspace: (props) => {
+        const { selection } = this.editor.state;
+        const { $from, empty } = selection;
+        if (empty && $from.parentOffset === 0 && $from.depth >= 1) {
+          const parentDepth = $from.depth - 1;
+          const parent = $from.node(parentDepth);
+          const index = $from.index(parentDepth);
+          if (parent.type !== this.type && index > 0) {
+            const previous = parent.child(index - 1);
+            const last = previous.lastChild;
+            if (previous.type === this.type && last && !last.isTextblock) {
+              const lastChildPos = $from.before() - 1 - last.nodeSize;
+              const emptyParent = $from.parent.content.size === 0;
+              const start = $from.before();
+              const end = $from.after();
+              return this.editor.commands.command(({ tr, dispatch }) => {
+                if (!dispatch) return true;
+                if (emptyParent) tr.delete(start, end);
+                tr.setSelection(NodeSelection.create(tr.doc, lastChildPos)).scrollIntoView();
+                return true;
+              });
+            }
+          }
+        }
+        return base.Backspace ? base.Backspace(props) : false;
+      }
+    };
+  }
+});
+
 // Every style shares one set of nodes, so a piece can change style (and merge across devices)
 // without losing anything; what each style offers is decided by its keys, tool bar and look.
 // Undo and redo come from the Yjs collaboration extension (it only undoes your own changes).
@@ -238,7 +273,7 @@ export const writingExtensions = [
   Bold,
   Italic,
   Heading.configure({ levels: [1, 2, 3] }),
-  Blockquote,
+  QuoteBlock,
   HorizontalRule,
   NotesBulletList,
   NotesOrderedList,

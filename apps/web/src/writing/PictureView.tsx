@@ -4,6 +4,7 @@ import { usePicture } from "../lib/pictures";
 import { useWide } from "../lib/layout";
 import { Loader } from "../ui/Loader";
 import { PictureOptions } from "../ui/PictureOptions";
+import { TrashIcon } from "../ui/TrashIcon";
 import { PicturePicker } from "./PicturePicker";
 
 // A picture in a Notes piece: the column's full width at its own shape, no caption. Replace ·
@@ -28,7 +29,7 @@ export function PictureView({ node, selected, editor, updateAttributes, deleteNo
           shown={selected}
           options={[
             { label: "Replace", onClick: () => setPicking(true) },
-            { label: "Remove", onClick: deleteNode }
+            { label: "Remove", icon: <TrashIcon size={14} />, tone: "danger", onClick: deleteNode }
           ]}
         />
       )}
