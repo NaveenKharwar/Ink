@@ -24,7 +24,9 @@ import { UpdateNotice } from "./UpdateNotice";
 import { Sidebar } from "./Sidebar";
 import { Tether, type TetherState } from "./Tether";
 import { useDesktopLayout } from "./useDesktopLayout";
+import { clearPictureCountCache, usePictureCount } from "../lib/pictures";
 import { clearLibraryCache, useLibrary } from "./useLibrary";
+import { clearNoticedCache } from "./useNoticed";
 import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
@@ -212,6 +214,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
   const library = useLibrary(userId);
+  const pictureCount = usePictureCount(userId);
   const pieceDates = usePieceDates(openPieceId, library.items);
   // On a writer's first visits, a thread invites them to Echoes (then never again).
   // In development, `?tether` in the address shows it anyway, without counting a visit.
@@ -309,9 +312,11 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   // The desktop menu can stay open, so moving to another piece or screen fetches it too.
   const menuShown = wide ? menuVisible : pos === "menu";
   const { refresh } = library;
+  const { refresh: refreshPictures } = pictureCount;
   useEffect(() => {
     if (menuShown || view.kind === "all" || view.kind === "profile" || searchOpen) refresh();
-  }, [menuShown, view, searchOpen, refresh]);
+    if (menuShown) refreshPictures();
+  }, [menuShown, view, searchOpen, refresh, refreshPictures]);
 
   // Send what is still on the device before the token goes away (never wait more than 2s).
   const signOut = async () => {
@@ -325,6 +330,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     }
     // The next writer must not land on this one's piece.
     clearLibraryCache(userId);
+    clearNoticedCache(userId);
+    clearPictureCountCache(userId);
     window.history.replaceState(null, "", "/");
     return true;
   };
@@ -465,6 +472,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     activeSeason: menuSeason,
     activeFilter,
     counts,
+    pictureCount: pictureCount.count,
     loaded: library.items !== null,
     onSearch: openSearch,
     onWrite: newPiece,
@@ -503,6 +511,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       <NotHere what="page" showMenuButton={!wide || !menuVisible} onMenu={onMenu} onWrite={newPiece} />
     ) : view.kind === "all" ? (
       <AllWriting
+        userId={userId}
         wide={wide}
         showMenuButton={!wide || !menuVisible}
         onMenu={onMenu}

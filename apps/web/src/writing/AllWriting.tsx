@@ -22,6 +22,7 @@ const SWIPE_WIDTH = 210;
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 type Props = {
+  userId: string;
   wide: boolean;
   showMenuButton: boolean;
   onMenu: () => void;
@@ -43,6 +44,7 @@ type Props = {
 // Each row is the writer's own first lines, with Marginalia Glide (desktop) and Swipe (phone)
 // for quick actions without opening the piece.
 export function AllWriting({
+  userId,
   wide,
   showMenuButton,
   onMenu,
@@ -57,7 +59,7 @@ export function AllWriting({
   onSetInMemory,
   onDelete
 }: Props) {
-  const noticed = useNoticed();
+  const noticed = useNoticed(userId);
   const counts = useMemo(() => styleCounts(all?.flatMap((g) => g.items) ?? []), [all]);
   const activeStyle = style && counts.some((c) => c.style === style) ? style : null;
   useEffect(() => {
