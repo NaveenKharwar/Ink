@@ -228,7 +228,7 @@ export function AllWriting({
 
           {/* Style filter pills */}
           {all && counts.length > 0 && (
-            <div role="group" aria-label="Writing style" className="mt-4 flex flex-wrap gap-x-1.5 gap-y-2.5 border-b border-line pb-3 text-[13px] leading-5">
+            <div role="group" aria-label="Writing style" className="mt-4 flex flex-wrap gap-x-1.5 gap-y-2.5 text-[13px] leading-5">
               {[{ style: null, label: "All", count: null }, ...counts.map((c) => ({ style: c.style, label: STYLE_PLURAL[c.style], count: c.count }))].map((option) => {
                 const on = option.style === activeStyle;
                 return (
@@ -279,7 +279,7 @@ export function AllWriting({
               ) : (
                 <>
                   {group.divider && <div className="mt-7 text-center text-[12px] text-ink-muted">{group.divider}</div>}
-                  <h2 className={`-mx-3 m-0 border-b border-line px-3 pt-2 pb-2 text-[13px] leading-[18px] font-normal text-ink-muted ${group.divider ? "mt-1" : "mt-5"}`}>
+                  <h2 className={`-mx-3 m-0 border-b border-line/60 px-3 pt-2 pb-2 text-[13px] leading-[18px] font-normal text-ink-muted ${group.divider ? "mt-1" : "mt-5"}`}>
                     {group.text} · {group.items.length}
                   </h2>
                 </>
@@ -610,7 +610,7 @@ function RollingSeason({ groups, reading, first }: { groups: SeasonGroup<Library
     <div
       aria-hidden="true"
       style={{ height: ROLL_BAR_HEIGHT }}
-      className={`sticky top-0 z-20 -mx-3 box-border overflow-hidden border-b border-line bg-[var(--glass-bg)] px-3 text-[13px] leading-[18px] text-ink-muted backdrop-blur-md ${first ? "mt-5" : "mt-1"}`}
+      className={`sticky top-0 z-20 -mx-3 box-border overflow-hidden border-b border-line/60 bg-[var(--glass-bg)] px-3 text-[13px] leading-[18px] text-ink-muted backdrop-blur-md ${first ? "mt-5" : "mt-1"}`}
     >
       {roll.from && roll.step > 0 && (
         <div key={`out-${roll.step}`} className={`absolute inset-x-3 top-2 ${roll.dir === "up" ? "season-roll-out-up" : "season-roll-out-down"}`}>
