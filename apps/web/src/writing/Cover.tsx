@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { coverLayout } from "../lib/coverLayout";
 import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
 import { usePicture } from "../lib/pictures";
+import { Loader } from "../ui/Loader";
 import { PictureOptions } from "../ui/PictureOptions";
 import { TrashIcon } from "../ui/TrashIcon";
 import { PictureIcon } from "./icons";
@@ -165,6 +166,10 @@ function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
 
+  useEffect(() => {
+    setNatural(null);
+  }, [cover.id]);
+
   useLayoutEffect(() => {
     const el = band.current;
     if (!el) return;
@@ -189,10 +194,19 @@ function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle
         ref={band}
         onClick={onTap}
         style={maskStyle}
-        className={`relative h-[var(--cover-height)] overflow-hidden bg-ground ${
+        className={`relative h-[var(--cover-height)] overflow-hidden ${
           coverStyle === "mounted" ? "mx-auto max-w-[640px] rounded-panel" : "w-full"
         }`}
       >
+        {!at && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            {url === "failed" ? (
+              <span className="font-sans text-[13px] text-ink-muted">This picture couldn’t be loaded.</span>
+            ) : (
+              <Loader size={20} label="Loading the cover" />
+            )}
+          </div>
+        )}
         {url && url !== "failed" && (
           <img
             src={url}
