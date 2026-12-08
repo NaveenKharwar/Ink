@@ -70,7 +70,7 @@ export const FadeScroll = forwardRef<HTMLDivElement, Props>(function FadeScroll(
       data-active={active || undefined}
       className={`fade-scroll overflow-y-auto ${className}`}
     >
-      {children}
+      <div className="min-h-full">{children}</div>
     </div>
   );
 });
