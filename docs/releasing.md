@@ -57,7 +57,7 @@ Merging the release pull request changes `version.txt` on `main`. The same Relea
    - `ghcr.io/naveenkharwar/ink-web`
    - `ghcr.io/naveenkharwar/ink-api`
    - `ghcr.io/naveenkharwar/ink-embedder`
-3. Waits for and verifies that full `CI` (`hygiene`, `preflight`, `build`, and all mandatory integration phases of `api-checks`) succeeds on the exact release commit.
+3. Waits for and verifies that full `CI` (`preflight`, `build`, and all mandatory integration phases of `api-checks`) succeeds on the exact release commit.
 4. Re-verifies `CI`, checks stable semver ordering, existing tag ownership, merged Release Please pull request origin, candidate manifests, and exact-version digest immutability, then promotes every candidate to three tags:
    - `0.1.0` is the exact release.
    - `0.1` follows the highest patch release in that minor series.

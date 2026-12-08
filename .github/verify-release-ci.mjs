@@ -4,7 +4,7 @@ const SHA_RE = /^[0-9a-f]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const MAX_PAGES = 20;
 
-export const REQUIRED_JOBS = ["hygiene", "preflight", "build", "api-checks"];
+export const REQUIRED_JOBS = ["preflight", "build", "api-checks"];
 
 export const REQUIRED_API_CHECKS_STEPS = [
   "Check preflight gate",

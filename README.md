@@ -94,7 +94,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Every pull request runs these and more in CI. A job starts a local Supabase and the API and web app from their Docker images, then runs the database tests, the Bruno collection in `apps/api/bruno` and the browser tests. Bruno signs in as two different writers and checks that neither can read or change the other's data, and that expired, broken and signed-out tokens are refused. The embedder's own tests run with the real model inside its image, and a hygiene check reads every file and commit.
+Every pull request runs these and more in CI. A job starts a local Supabase and the API and web app from their Docker images, then runs the database tests, the Bruno collection in `apps/api/bruno` and the browser tests. Bruno signs in as two different writers and checks that neither can read or change the other's data, and that expired, broken and signed-out tokens are refused. The embedder's own tests run with the real model inside its image.
 
 ## Status
 

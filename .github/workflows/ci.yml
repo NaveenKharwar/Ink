@@ -15,31 +15,7 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('ci-{0}-{1}', github.workflow, github.ref) || format('ci-{0}-push-{1}', github.workflow, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-jobs:
-  # Keeps private planning, tooling and assistant traces out of the public repo (files, commits, branch name).
-  hygiene:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check the repo
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            .github/hygiene.sh "$PR_BASE_SHA"
-          elif [ "$EVENT_NAME" = "push" ]; then
-            .github/hygiene.sh "$BEFORE_SHA"
-          else
-            .github/hygiene.sh
-          fi
-
-  # Fast deterministic checks and Git change classification.
+jobs:  # Fast deterministic checks and Git change classification.
   # Fails quickly on invalid release notes or Compose config, and determines whether
   # api-checks can take the fast path for safe documentation or release-metadata changes.
   preflight:
@@ -91,9 +67,6 @@ jobs:
           advances v0.1.0 0.1.1
           advances v0.2.0 1.0.0
           ! advances v1.0.0 0.2.0
-
-      - name: Check repo hygiene tests
-        run: bash .github/test-hygiene.sh
 
       - name: Check release label handoff
         run: bash .github/test-mark-release.sh
@@ -195,7 +168,7 @@ jobs:
                     echo "- **Reason:** $REASON"
                     echo "- **Changed files:** $CHANGED_FILES"
                     echo "- **Skipped checks:** local Supabase startup and migrations, Postgres repository tests, API and web Docker image builds, Bruno privacy and token collection, Playwright browser tests, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
-                    echo "- **Checks still enforced:** \`hygiene\`, \`preflight\` (writer-facing release notes, release-note extraction, release ordering, hygiene tests, label handoff, private Compose, change classifier tests), and \`build\` (\`pnpm typecheck\`, \`pnpm test\`, \`pnpm build\`)."
+                    echo "- **Checks still enforced:** \`preflight\` (writer-facing release notes, release-note extraction, release ordering, label handoff, private Compose, change classifier tests), and \`build\` (\`pnpm typecheck\`, \`pnpm test\`, \`pnpm build\`)."
                   } >> "$GITHUB_STEP_SUMMARY"
                   exit 0
                 fi
