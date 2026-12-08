@@ -297,7 +297,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
                 })}
               </div>
 
-              <div role="group" aria-label="View" className="flex items-center gap-0.5 rounded-md border border-line bg-sheet p-0.5">
+              <div role="group" aria-label="View" className="flex items-center gap-1 rounded-md border border-line bg-sheet p-0.5">
                 {(
                   [
                     { id: "grid", label: "Grid", icon: <GridIcon /> },
@@ -311,7 +311,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
                       type="button"
                       aria-pressed={on}
                       onClick={() => changeView(opt.id)}
-                      className={`touch-44 flex h-7 cursor-pointer items-center gap-1.5 rounded-[5px] border-0 px-2.5 text-[12.5px] transition-colors duration-150 motion-reduce:transition-none ${
+                      className={`touch-44 flex h-8 cursor-pointer items-center gap-1.5 rounded-[5px] border-0 px-3 text-[12.5px] transition-colors duration-150 motion-reduce:transition-none ${
                         on ? "bg-surface font-medium text-ink shadow-[var(--shadow-control)]" : "bg-transparent text-ink-muted hover:text-ink"
                       } ${focusRing}`}
                     >
@@ -534,6 +534,7 @@ function PictureViewer({
   const [uses, setUses] = useState<PictureUsesResponse["items"] | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const [size, setSize] = useState<{ id: string; width: number; height: number } | null>(() => {
     const cached = cachedPictureDimensions(picture.id);
     return cached ? { id: picture.id, ...cached } : null;
@@ -597,7 +598,24 @@ function PictureViewer({
   return (
     <Dialog title="Picture" wide={wide} onClose={onClose} className="h-[720px] w-[1040px]">
       <div className={`flex min-h-0 grow ${wide ? "flex-row" : "flex-col overflow-y-auto"}`}>
-        <div className={`relative flex items-center justify-center bg-ground p-6 ${wide ? "min-w-0 grow" : "min-h-[280px]"}`}>
+        <div
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+          }}
+          onTouchEnd={(e) => {
+            const start = swipeStart.current;
+            const end = e.changedTouches[0];
+            swipeStart.current = null;
+            if (!start || !end) return;
+            const dx = end.clientX - start.x;
+            const dy = end.clientY - start.y;
+            if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy)) return;
+            if (dx > 0 && hasPrev) onPrev();
+            else if (dx < 0 && hasNext) onNext();
+          }}
+          className={`relative flex items-center justify-center bg-ground p-6 ${wide ? "min-w-0 grow" : "min-h-[280px]"}`}
+        >
           {url && url !== "failed" ? (
             <img
               src={url}
@@ -672,7 +690,7 @@ function PictureViewer({
                         e.preventDefault();
                         onOpenPiece(use.id);
                       }}
-                      className={`block truncate font-serif text-[16px] leading-6 text-accent no-underline hover:underline hover:underline-offset-4 ${focusRing}`}
+                      className={`touch-44 block truncate py-1.5 font-serif text-[16px] leading-6 text-accent no-underline hover:underline hover:underline-offset-4 ${focusRing}`}
                     >
                       {pieceName(use)}
                     </a>

@@ -123,7 +123,7 @@ export function PictureTile({
           }}
           aria-label={`Delete picture${usedIn > 0 ? ` (used in ${usedIn} ${usedIn === 1 ? "piece" : "pieces"})` : ""}`}
           title="Delete picture"
-          className={`touch-44 absolute top-1.5 right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-line-strong bg-surface/90 p-0 text-ink/75 shadow-[var(--shadow-control)] backdrop-blur-sm transition-[opacity,color] duration-150 hover:text-danger focus-visible:opacity-100 focus-visible:text-danger motion-reduce:transition-none ${
+          className={`touch-44 absolute top-1.5 right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-line-strong bg-surface/90 p-0 text-ink/75 shadow-[var(--shadow-control)] backdrop-blur-sm transition-[opacity,color] duration-150 hover:text-danger focus-visible:opacity-100 focus-visible:text-danger [@media(hover:none)]:opacity-100 motion-reduce:transition-none ${
             wide ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "opacity-100"
           } ${focusRing}`}
         >
@@ -151,7 +151,7 @@ export function PictureTile({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={busy}
