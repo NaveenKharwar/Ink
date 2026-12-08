@@ -15,6 +15,7 @@ import {
   usePictureList
 } from "../lib/pictures";
 import { parsePictureQuery, pictureAddress, PICTURES } from "../lib/route";
+import { ActionPill } from "../ui/ActionPill";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { FadeScroll } from "../ui/FadeScroll";
@@ -462,47 +463,60 @@ function PictureListRow({
         </span>
       </button>
 
-      {confirming ? (
-        <div
-          role="group"
-          aria-label="Confirm delete picture"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              onCancelDelete();
-            }
-          }}
-          className="flex shrink-0 items-center gap-1.5"
-        >
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onConfirmDelete}
-            className={`touch-44 h-8 cursor-pointer rounded-md border-0 bg-danger px-2.5 text-[12.5px] font-medium text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 ${focusRing}`}
-          >
-            {busy ? "…" : "Delete"}
-          </button>
-          <button
-            ref={keepBtn}
-            type="button"
-            disabled={busy}
-            onClick={onCancelDelete}
-            className={`touch-44 h-8 cursor-pointer rounded-md border border-line-strong bg-surface px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-150 hover:bg-row-hover ${focusRing}`}
-          >
-            Keep
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={onRequestDelete}
-          aria-label={`Delete picture (${usageText.toLowerCase()})`}
-          title="Delete picture"
-          className={`touch-44 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-danger focus-visible:text-danger motion-reduce:transition-none ${focusRing}`}
-        >
-          <TrashIcon size={15} />
-        </button>
-      )}
+      <ActionPill
+        look="glass"
+        placement="inline"
+        shown
+        actions={
+          confirming
+            ? []
+            : [
+                {
+                  key: "delete",
+                  label: "Delete picture",
+                  icon: <TrashIcon size={15} />,
+                  iconOnly: true,
+                  tone: "danger",
+                  ariaLabel: `Delete picture (${usageText.toLowerCase()})`,
+                  title: "Delete picture",
+                  onClick: onRequestDelete
+                }
+              ]
+        }
+        trailing={
+          confirming ? (
+            <div
+              role="group"
+              aria-label="Confirm delete picture"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  onCancelDelete();
+                }
+              }}
+              className="flex shrink-0 items-center gap-1"
+            >
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onConfirmDelete}
+                className={`touch-44 h-7 cursor-pointer rounded-full border-0 bg-danger px-2.5 text-[12px] font-medium text-on-ink transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 ${focusRing}`}
+              >
+                {busy ? "…" : "Delete?"}
+              </button>
+              <button
+                ref={keepBtn}
+                type="button"
+                disabled={busy}
+                onClick={onCancelDelete}
+                className={`touch-44 h-7 cursor-pointer rounded-full border-0 bg-transparent px-2 text-[12px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink ${focusRing}`}
+              >
+                Keep
+              </button>
+            </div>
+          ) : undefined
+        }
+      />
     </div>
   );
 }

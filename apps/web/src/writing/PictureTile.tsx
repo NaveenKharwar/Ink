@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePicture } from "../lib/pictures";
 import { useNearScreen } from "../lib/useNearScreen";
+import { ActionPill } from "../ui/ActionPill";
 import { Loader } from "../ui/Loader";
 import { Skeleton } from "../ui/Skeleton";
 import { TrashIcon } from "../ui/TrashIcon";
@@ -115,20 +116,24 @@ export function PictureTile({
       </button>
 
       {!confirming && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRequestDelete();
-          }}
-          aria-label={`Delete picture${usedIn > 0 ? ` (used in ${usedIn} ${usedIn === 1 ? "piece" : "pieces"})` : ""}`}
-          title="Delete picture"
-          className={`touch-44 absolute top-1.5 right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-line-strong bg-surface/90 p-0 text-ink/75 shadow-[var(--shadow-control)] backdrop-blur-sm transition-[opacity,color] duration-150 hover:text-danger focus-visible:opacity-100 focus-visible:text-danger [@media(hover:none)]:opacity-100 motion-reduce:transition-none ${
-            wide ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" : "opacity-100"
-          } ${focusRing}`}
-        >
-          <TrashIcon size={14} />
-        </button>
+        <ActionPill
+          look="chip"
+          placement="corner"
+          shown={!wide}
+          className="!top-1.5 !right-1.5"
+          actions={[
+            {
+              key: "delete",
+              label: "Delete picture",
+              icon: <TrashIcon size={14} />,
+              iconOnly: true,
+              tone: "danger",
+              ariaLabel: `Delete picture${usedIn > 0 ? ` (used in ${usedIn} ${usedIn === 1 ? "piece" : "pieces"})` : ""}`,
+              title: "Delete picture",
+              onClick: onRequestDelete
+            }
+          ]}
+        />
       )}
 
       {confirming && (

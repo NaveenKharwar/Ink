@@ -6,6 +6,7 @@ import type { SeasonGroup, SeasonSet } from "../lib/seasons";
 import { STYLE_PLURAL, styleCounts, withStyle } from "../lib/styleFilter";
 import { AdSlot } from "./AdSlot";
 import { FadeScroll } from "../ui/FadeScroll";
+import { ActionPill, type ActionPillItem } from "../ui/ActionPill";
 import { TrashIcon } from "../ui/TrashIcon";
 import { CheckCircleIcon, CloseIcon, MenuIcon } from "./icons";
 import { SeasonPainting } from "./SeasonPainting";
@@ -451,45 +452,58 @@ export function AllWriting({
 
                       {/* Desktop Marginalia Glide frosted pill */}
                       {wide && (onSetStatus || onSetInMemory || onDelete) && (
-                        <div
-                          className={`absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)] px-1.5 py-1 shadow-[var(--shadow-glass)] backdrop-blur-md backdrop-saturate-110 transition-all duration-150 motion-reduce:transition-none ${
-                            isConfirming
-                              ? "pointer-events-auto translate-x-0 opacity-100"
-                              : "pointer-events-none translate-x-1.5 opacity-0 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100"
-                          }`}
-                        >
-                          {onSetStatus && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleStatus(item)}
-                              aria-label={`${finLabel}: ${titleText}`}
-                              title={item.status === "finished" ? "Mark unfinished" : "Mark finished"}
-                              className={`flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-row-hover ${
-                                item.status === "finished" ? "text-accent" : "text-ink-muted hover:text-ink"
-                              } ${focusRing}`}
-                            >
-                              <CheckCircleIcon size={14} />
-                              <span>{finLabel}</span>
-                            </button>
-                          )}
-                          {onSetInMemory && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleMemory(item)}
-                              aria-label={`${item.includeInMemory ? "Keep out of Echoes" : "Let Ink remember this"}: ${titleText}`}
-                              title={item.includeInMemory ? "Keep out of Echoes" : "Let Ink remember this"}
-                              className={`flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-row-hover ${
-                                !item.includeInMemory ? "text-ink" : "text-ink-muted hover:text-ink"
-                              } ${focusRing}`}
-                            >
-                              <MemoryDotIcon off={!item.includeInMemory} />
-                              <span>{memLabel}</span>
-                            </button>
-                          )}
-                          {onDelete && (
-                            isConfirming ? (
+                        <ActionPill
+                          look="glass"
+                          placement="corner"
+                          shown={isConfirming}
+                          actions={[
+                            ...(onSetStatus
+                              ? [
+                                  {
+                                    key: "status",
+                                    label: finLabel,
+                                    icon: <CheckCircleIcon size={14} />,
+                                    active: item.status === "finished",
+                                    disabled: isBusy,
+                                    ariaLabel: `${finLabel}: ${titleText}`,
+                                    title: item.status === "finished" ? "Mark unfinished" : "Mark finished",
+                                    onClick: () => void handleToggleStatus(item)
+                                  } satisfies ActionPillItem
+                                ]
+                              : []),
+                            ...(onSetInMemory
+                              ? [
+                                  {
+                                    key: "memory",
+                                    label: memLabel,
+                                    icon: <MemoryDotIcon off={!item.includeInMemory} />,
+                                    active: !item.includeInMemory,
+                                    tone: !item.includeInMemory ? ("default" as const) : undefined,
+                                    disabled: isBusy,
+                                    ariaLabel: `${item.includeInMemory ? "Keep out of Echoes" : "Let Ink remember this"}: ${titleText}`,
+                                    title: item.includeInMemory ? "Keep out of Echoes" : "Let Ink remember this",
+                                    onClick: () => void handleToggleMemory(item)
+                                  } satisfies ActionPillItem
+                                ]
+                              : []),
+                            ...(onDelete && !isConfirming
+                              ? [
+                                  {
+                                    key: "delete",
+                                    label: "Delete piece",
+                                    icon: <TrashIcon size={14} />,
+                                    iconOnly: true,
+                                    tone: "danger" as const,
+                                    disabled: isBusy,
+                                    ariaLabel: `Delete: ${titleText}`,
+                                    title: "Delete piece",
+                                    onClick: () => setConfirmDeleteId(item.id)
+                                  } satisfies ActionPillItem
+                                ]
+                              : [])
+                          ]}
+                          trailing={
+                            onDelete && isConfirming ? (
                               <div className="flex items-center gap-1 pl-0.5">
                                 <button
                                   type="button"
@@ -508,20 +522,9 @@ export function AllWriting({
                                   Keep
                                 </button>
                               </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setConfirmDeleteId(item.id)}
-                                aria-label={`Delete: ${titleText}`}
-                                title="Delete piece"
-                                className={`flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2 text-[12px] font-medium whitespace-nowrap text-danger transition-colors hover:bg-row-hover ${focusRing}`}
-                              >
-                                <TrashIcon size={14} />
-                              </button>
-                            )
-                          )}
-                        </div>
+                            ) : undefined
+                          }
+                        />
                       )}
                     </div>
                   );
