@@ -81,10 +81,15 @@ export function Dropdown<T extends string>({
     };
   }, [open, placement, align, minW]);
 
-  // Opening lands on the current choice; clicking outside closes it.
+  const shut = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+
+  // Opening lands on the current choice; clicking outside or pressing Escape closes it.
   useEffect(() => {
     if (!open) return;
-    requestAnimationFrame(() => {
+    const raf = requestAnimationFrame(() => {
       const target =
         list.current?.querySelector<HTMLElement>("[aria-selected='true']") ??
         list.current?.querySelector<HTMLElement>("[role='option']");
@@ -95,14 +100,21 @@ export function Dropdown<T extends string>({
       if (wrap.current?.contains(target) || list.current?.contains(target)) return;
       setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      shut();
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey, true);
+    };
   }, [open]);
 
-  const shut = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
   const pick = (next: T) => {
     setOpen(false);
     if (next !== value) onChange(next);
@@ -120,11 +132,7 @@ export function Dropdown<T extends string>({
     else if (e.key === "ArrowUp") move(at - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(items.length - 1);
-    else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      shut();
-    } else if (e.key === "Tab") setOpen(false);
+    else if (e.key === "Tab") setOpen(false);
   };
 
   const optionRows = options.map((o) => {
