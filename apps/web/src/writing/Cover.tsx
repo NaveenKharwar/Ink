@@ -4,6 +4,7 @@ import { coverLayout } from "../lib/coverLayout";
 import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
 import { usePicture } from "../lib/pictures";
 import { PictureOptions } from "../ui/PictureOptions";
+import { TrashIcon } from "../ui/TrashIcon";
 import { PictureIcon } from "./icons";
 import { PicturePicker } from "./PicturePicker";
 
@@ -100,9 +101,11 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
             options={[
               { label: "Change", onClick: () => { setFraming(false); setPicking({}); } },
               { label: "Crop", onClick: () => { setFraming(false); setPicking({ start: cover }); } },
-              { label: "Frame", onClick: () => setFraming((f) => !f) },
+              { label: "Style", onClick: () => setFraming((f) => !f) },
               {
                 label: "Remove",
+                icon: <TrashIcon size={14} />,
+                tone: "danger",
                 onClick: () => {
                   setFraming(false);
                   setTapped(false);
@@ -115,14 +118,14 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
             <div
               ref={frameMenu}
               role="listbox"
-              aria-label="Cover frame for this piece"
+              aria-label="Cover style for this piece"
               className="absolute top-12 right-3 z-30 flex min-w-[172px] flex-col gap-1 rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
             >
               {[
                 { value: "default" as const, label: `Default (${COVER_STYLES.find((s) => s.value === defaultStyle)?.label})` },
-                ...COVER_STYLES
+                ...COVER_STYLES.filter((s) => s.value !== defaultStyle)
               ].map((opt) => {
-                const selected = opt.value === "default" ? !cover.style : cover.style === opt.value;
+                const selected = opt.value === "default" ? !cover.style || cover.style === defaultStyle : cover.style === opt.value;
                 return (
                   <button
                     key={opt.value}

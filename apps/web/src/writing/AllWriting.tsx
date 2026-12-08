@@ -6,6 +6,7 @@ import type { SeasonGroup, SeasonSet } from "../lib/seasons";
 import { STYLE_PLURAL, styleCounts, withStyle } from "../lib/styleFilter";
 import { AdSlot } from "./AdSlot";
 import { FadeScroll } from "../ui/FadeScroll";
+import { TrashIcon } from "../ui/TrashIcon";
 import { CheckCircleIcon, CloseIcon, MenuIcon } from "./icons";
 import { SeasonPainting } from "./SeasonPainting";
 import { Noticed } from "./Noticed";
@@ -577,14 +578,6 @@ function MemoryDotIcon({ off }: { off: boolean }) {
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
       <circle cx="12" cy="12" r="8" strokeDasharray={off ? "3 3" : undefined} />
       {!off && <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />}
-    </svg>
-  );
-}
-
-function TrashIcon({ size = 14 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7" />
     </svg>
   );
 }

@@ -1,7 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Loader } from "./Loader";
 
-type Option = { label: string; onClick: () => void };
+type Option = { label: string; onClick: () => void; icon?: ReactNode; tone?: "danger" };
 
 type Props = {
   options: Option[];
@@ -32,13 +32,21 @@ export function PictureOptions({ options, busy = false, shown = false, className
             {i > 0 && <span aria-hidden="true" className="h-3.5 w-px bg-line-strong" />}
             <button
               type="button"
+              aria-label={option.icon ? option.label : undefined}
+              title={option.icon ? option.label : undefined}
               onClick={(e) => {
                 e.stopPropagation();
                 option.onClick();
               }}
-              className="touch-44 h-7 cursor-pointer rounded-md border-0 bg-transparent px-2.5 font-sans text-[13px] font-medium text-ink/70 transition-colors duration-150 hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+              className={`touch-44 flex h-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent font-sans text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
+                option.icon ? "px-2" : "px-2.5"
+              } ${
+                option.tone === "danger"
+                  ? "text-ink/70 hover:text-danger focus-visible:text-danger"
+                  : "text-ink/70 hover:text-ink focus-visible:text-ink"
+              }`}
             >
-              {option.label}
+              {option.icon ?? option.label}
             </button>
           </Fragment>
         ))

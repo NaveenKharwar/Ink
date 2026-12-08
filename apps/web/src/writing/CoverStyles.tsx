@@ -36,7 +36,7 @@ export function CoverStyles({
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby="cover-style-help">
       <legend className="p-0">
-        <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Covers</h2>
+        <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Cover style</h2>
       </legend>
       <p id="cover-style-help" className="mt-2 mb-0 max-w-[440px] text-ink-muted">
         How a cover banner sits at the top of a piece. This choice follows your account.
