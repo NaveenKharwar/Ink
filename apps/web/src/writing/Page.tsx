@@ -255,7 +255,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       </div>
       <div
         inert={inFocus}
-        className={`mx-auto grid w-full max-w-[var(--paper-width)] shrink-0 ${FOCUS_COLLAPSE} ${
+        className={`mx-auto grid w-full shrink-0 grid-cols-[minmax(0,1fr)] wide:max-w-[var(--paper-width)] ${FOCUS_COLLAPSE} ${
           inFocus ? "pointer-events-none grid-rows-[0fr] -translate-y-2 opacity-0" : "grid-rows-[1fr] translate-y-0 opacity-100"
         }`}
       >

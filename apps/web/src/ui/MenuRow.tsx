@@ -88,5 +88,5 @@ export function MenuLabel({ children }: { children: ReactNode }) {
 
 /** A count at the end of a row. */
 export function MenuCount({ children }: { children: ReactNode }) {
-  return <span className="text-[13px] font-normal text-ink-muted">{children}</span>;
+  return <span className="shrink-0 text-[13px] font-normal text-ink-muted">{children}</span>;
 }

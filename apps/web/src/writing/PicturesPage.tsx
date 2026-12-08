@@ -724,14 +724,9 @@ function PictureViewer({
                       : `Delete this picture? It will also be taken out of ${usedIn} pieces. This can't be undone.`}
                 </p>
                 <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={() => void remove()}
-                    className={`touch-44 h-10 cursor-pointer rounded-md border-0 bg-danger px-4 text-[14px] font-medium text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 ${focusRing}`}
-                  >
-                    {deleting ? "Deleting…" : "Delete"}
-                  </button>
+                  <Button look="main" busy={deleting} onClick={() => void remove()} className="h-10 text-[14px]">
+                    Delete
+                  </Button>
                   <Button onClick={() => setConfirming(false)} disabled={deleting} className="h-10 text-[14px]">
                     Keep it
                   </Button>
