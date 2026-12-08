@@ -42,6 +42,7 @@ type Props = {
   onMenu: () => void;
   /** A short sentence about something that just happened: it takes the place of the name for a moment. */
   note: string | null;
+  hasCover?: boolean;
   onFocus?: () => void;
 };
 
@@ -65,10 +66,11 @@ export function TopBar({
   showMenuButton,
   onMenu,
   note,
+  hasCover = false,
   onFocus
 }: Props) {
   return (
-    <div className={`flex shrink-0 items-center justify-between gap-2 ${wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
+    <div className={`flex shrink-0 items-center justify-between gap-2 ${hasCover ? "" : "border-b border-line"} ${wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
       <div className={`flex min-w-0 items-center ${wide ? "gap-2.5" : "gap-1.5"}`}>
         {showMenuButton && (
           <button type="button" onClick={onMenu} aria-label="Open menu" className={`touch-44 h-10 w-10 shrink-0 ${iconButton}`}>

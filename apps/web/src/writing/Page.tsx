@@ -264,6 +264,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           showMenuButton={showMenuButton}
           onMenu={onMenu}
           note={note}
+          hasCover={Boolean(cover)}
           onFocus={() => toggleFocus(true)}
         />
       )}
