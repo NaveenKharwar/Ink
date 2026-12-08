@@ -466,7 +466,7 @@ function PictureListRow({
       <ActionPill
         look="glass"
         placement="inline"
-        shown
+        shown={confirming || busy}
         actions={
           confirming
             ? []
