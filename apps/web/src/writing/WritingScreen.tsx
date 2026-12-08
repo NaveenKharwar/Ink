@@ -24,7 +24,7 @@ import { UpdateNotice } from "./UpdateNotice";
 import { Sidebar } from "./Sidebar";
 import { Tether, type TetherState } from "./Tether";
 import { useDesktopLayout } from "./useDesktopLayout";
-import { useLibrary } from "./useLibrary";
+import { clearLibraryCache, useLibrary } from "./useLibrary";
 import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
@@ -211,7 +211,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const narrowPage = pageWidth < NARROW_PAPER;
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
-  const library = useLibrary();
+  const library = useLibrary(userId);
   const pieceDates = usePieceDates(openPieceId, library.items);
   // On a writer's first visits, a thread invites them to Echoes (then never again).
   // In development, `?tether` in the address shows it anyway, without counting a visit.
@@ -324,6 +324,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       if (session.error || session.data.session) return false;
     }
     // The next writer must not land on this one's piece.
+    clearLibraryCache(userId);
     window.history.replaceState(null, "", "/");
     return true;
   };

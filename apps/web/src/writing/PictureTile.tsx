@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { usePicture } from "../lib/pictures";
 import { useNearScreen } from "../lib/useNearScreen";
 import { Loader } from "../ui/Loader";
+import { Skeleton } from "../ui/Skeleton";
 
 type Props = {
   id: string;
@@ -47,7 +48,7 @@ export function PictureTile({ id, preview, label, onClick }: Props) {
       )}
       {!preview && !ready && (
         <span className="absolute inset-0 flex items-center justify-center text-[12px] text-ink-muted">
-          {url === "failed" ? "Couldn't load" : <Loader size={14} delayMs={300} label="Loading the picture" />}
+          {url === "failed" ? "Couldn't load" : <Skeleton className="h-full w-full rounded-none" />}
         </span>
       )}
     </button>

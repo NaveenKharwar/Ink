@@ -6,6 +6,7 @@ import { addPicture, choosePicture, PictureError, PICTURE_MESSAGES, usePicture, 
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Loader } from "../ui/Loader";
+import { Skeleton } from "../ui/Skeleton";
 import { NoteIcon } from "./icons";
 import { PictureTile, UploadTile } from "./PictureTile";
 import { FadeScroll } from "../ui/FadeScroll";
@@ -73,15 +74,15 @@ export function PicturePicker({ wide, purpose, start, onPick, onClose }: Props) 
           )}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-3">
             <UploadTile busy={uploading} onClick={() => void upload()} />
-            {list.items?.map((item) => (
-              <PictureTile key={item.id} id={item.id} preview={item.preview} label="Use this picture" onClick={() => choose(item.id)} />
-            ))}
+            {list.items
+              ? list.items.map((item) => (
+                  <PictureTile key={item.id} id={item.id} preview={item.preview} label="Use this picture" onClick={() => choose(item.id)} />
+                ))
+              : !list.failed &&
+                Array.from({ length: 5 }, (_, i) => (
+                  <Skeleton key={i} className="aspect-square w-full rounded-md" />
+                ))}
           </div>
-          {!list.items && !list.failed && (
-            <div className="flex justify-center py-8">
-              <Loader delayMs={300} label="Loading your pictures" />
-            </div>
-          )}
           {list.failed && (
             <p className="m-0 mt-4 text-[13px] text-ink-muted">Ink couldn't load your pictures. You can still upload a new one.</p>
           )}

@@ -5,7 +5,8 @@ import { addPicture, choosePicture, forgetPicture, formatBytes, ON_PICTURES_PAGE
 import { parsePictureQuery, pictureAddress, PICTURES } from "../lib/route";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { Loader, ScreenLoader } from "../ui/Loader";
+import { Loader } from "../ui/Loader";
+import { PictureGridSkeleton } from "../ui/Skeleton";
 import { AdSlot } from "./AdSlot";
 import { MenuIcon, NoteIcon } from "./icons";
 import { PictureTile } from "./PictureTile";
@@ -134,7 +135,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
           )}
 
           {!list.items ? (
-            <ScreenLoader className="py-16" label="Loading your pictures" />
+            <PictureGridSkeleton />
           ) : count === 0 ? (
             <p className="m-0 mt-10 max-w-[420px] text-[14px] leading-[22px] text-ink-muted">
               No pictures yet. Covers and pictures you add to your writing show up here, and so does anything you upload.

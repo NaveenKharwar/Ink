@@ -1,6 +1,6 @@
 import type { LibraryItem, PieceLanguage, PieceStatus, PieceStyle } from "@ink/schemas";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScreenLoader } from "../ui/Loader";
+import { AllWritingSideSkeleton, AllWritingSkeleton } from "../ui/Skeleton";
 import { prefersReducedMotion } from "../lib/motion";
 import type { SeasonGroup, SeasonSet } from "../lib/seasons";
 import { STYLE_PLURAL, styleCounts, withStyle } from "../lib/styleFilter";
@@ -255,7 +255,7 @@ export function AllWriting({
           {/* Only on the whole list: narrowed to a season, a filter or a style, the list starts under the title. */}
           {!narrowedTo && !activeStyle && groups && total > 0 && noticed && <Noticed noticed={noticed} seasonSet={seasonSet} />}
 
-          {!groups && <ScreenLoader label="Loading your writing" className="pt-16" />}
+          {!groups && <AllWritingSkeleton />}
           {groups && total === 0 && <p className="mt-7 mb-0 text-ink-muted">Nothing here yet.</p>}
 
           {groups && groups.length > 0 && (
@@ -531,6 +531,7 @@ export function AllWriting({
 
       {wide && (
         <SideColumn>
+          {!groups && <AllWritingSideSkeleton />}
           {groups && groups.length > 0 && <SeasonPainting reading={readingNow!} />}
           {groups && groups.length > 0 && (
             <nav aria-label="Seasons on this page" className="mt-6 flex min-h-0 flex-col">

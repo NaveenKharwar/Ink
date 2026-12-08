@@ -10,7 +10,7 @@ import { RelatedNoteView } from "./RelatedNoteView";
 import { useDismissals, useRelated } from "./useRelated";
 import { FadeScroll } from "../ui/FadeScroll";
 import { MenuDivider, MenuFoot, MenuRow, MenuSwitch } from "../ui/MenuRow";
-import { ScreenLoader } from "../ui/Loader";
+import { EchoesSkeleton } from "../ui/Skeleton";
 
 const RELATED_SHOWN = 3;
 
@@ -196,7 +196,7 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
       </div>
       <FadeScroll className="grow">
         {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
-        {!keptOut && found.loading && <ScreenLoader label="Looking through your writing" className="py-10" />}
+        {!keptOut && found.loading && <EchoesSkeleton />}
         {empty && (
           <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
             {found.looked ? "Nothing close to this yet." : "Nothing yet. Once you have written a few lines, related writing appears here."}

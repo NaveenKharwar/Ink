@@ -157,7 +157,7 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
   // the bottom, then the pen name signed in white below it.
   return (
     <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,rgba(16,18,34,0.78)_0%,rgba(16,18,34,0.55)_55%,rgba(16,18,34,0)_100%)] px-7 pt-24 pb-6 text-white [text-shadow:0_1px_8px_rgba(10,12,28,0.45)]">
-      {items && (
+      {items ? (
         <div className="flex flex-col gap-3 font-serif text-[15px] leading-[24px] text-white/85">
           <p className="m-0">
             {sinceText.before}
@@ -170,6 +170,11 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
               {languages.length > 0 && <>, in {listOf(languages)}</>}.
             </p>
           )}
+        </div>
+      ) : (
+        <div role="status" aria-label="Loading your writing summary" className="flex flex-col gap-2.5">
+          <div className="h-3.5 w-4/5 animate-pulse rounded bg-white/20 motion-reduce:animate-none" />
+          <div className="h-3.5 w-2/3 animate-pulse rounded bg-white/20 motion-reduce:animate-none" />
         </div>
       )}
       {account.penName ? (

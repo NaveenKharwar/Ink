@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { pieceAddress } from "../lib/route";
-import { ScreenLoader } from "../ui/Loader";
-import { NotHere, QuietPage } from "./NotHere";
+import { PageSkeleton } from "../ui/Skeleton";
+import { MenuIcon } from "./icons";
+import { NotHere } from "./NotHere";
 import { Page } from "./Page";
 import { usePieceLoad } from "./usePieceLoad";
 
@@ -30,8 +31,26 @@ export function PieceView({ open, onWrite, onMissing, ...page }: Props) {
   if (load.status === "missing") return <NotHere what="piece" showMenuButton={page.showMenuButton} onMenu={page.onMenu} onWrite={onWrite} />;
 
   return (
-    <QuietPage showMenuButton={page.showMenuButton} onMenu={page.onMenu}>
-      {load.status === "loading" && <ScreenLoader label="Opening" />}
-    </QuietPage>
+    <>
+      <div className={`flex shrink-0 items-center justify-between gap-2 ${page.wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {page.showMenuButton && (
+            <button
+              type="button"
+              onClick={page.onMenu}
+              aria-label="Open menu"
+              className="touch-44 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <MenuIcon />
+            </button>
+          )}
+          <div className={`h-3.5 w-36 animate-pulse rounded bg-surface-hover motion-reduce:animate-none ${page.showMenuButton ? "" : "ml-2.5"}`} />
+        </div>
+        <div className="h-7 w-20 animate-pulse rounded-md bg-surface-hover motion-reduce:animate-none" />
+      </div>
+      <div className="grow overflow-hidden">
+        {load.status === "loading" && <PageSkeleton label="Opening" />}
+      </div>
+    </>
   );
 }

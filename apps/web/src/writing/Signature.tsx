@@ -57,8 +57,8 @@ export function Signature({
           textAlign: "left",
           width: ONE_LINE,
           // Longer names take a little longer to write; wait for the note to settle first.
-          duration: reduce ? 1 : Math.min(2600, 700 + name.length * 180),
-          delay: reduce ? 0 : 500
+          duration: reduce ? 1 : Math.min(1100, 350 + name.length * 80),
+          delay: reduce ? 0 : 80
         }
       ]);
       // Once laid out: crop the drawing to the name itself, then fit it to the box.

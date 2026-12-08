@@ -2,7 +2,7 @@ import type { PieceStatus } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
 import { groupByYear } from "../lib/seasons";
 import { FadeScroll } from "../ui/FadeScroll";
-import { ScreenLoader } from "../ui/Loader";
+import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
 import { MenuCount, MenuDivider, MenuFoot, MenuLabel, MenuRow } from "../ui/MenuRow";
 import { ChevronIcon, DocumentIcon, MenuIcon, PencilIcon, PictureIcon, SearchIcon, SeasonIcon } from "./icons";
 
@@ -140,61 +140,69 @@ export function Sidebar(props: Props) {
         {!loaded && (
           <>
             <MenuDivider className="my-3" />
-            <ScreenLoader label="Loading your seasons" className="py-6" />
+            <SidebarSeasonsSkeleton />
           </>
         )}
         {loaded && seasons.length > 0 && (
           <>
             <MenuDivider className="my-3" />
             <MenuLabel>Seasons</MenuLabel>
-            {groupByYear(seasons).map((group) => {
-              // This year's seasons are always listed. An earlier year is one quiet row that opens in
-              // place (see the effect above: arriving at a season in a folded year opens that year).
-              const open = group.thisYear || openYears.includes(group.year);
-              return (
-                <div key={group.year}>
-                  {!group.thisYear && (
-                    <MenuRow
-                      tone={open ? "ink" : "muted"}
-                      selected={false}
-                      onClick={(e) => {
-                        toggleYear(group.year, open);
-                        if (!open) showYear(e.currentTarget);
-                      }}
-                      aria-expanded={open}
-                      className={open ? "font-semibold" : ""}
-                      trailing={
-                        <>
-                          <MenuCount>{group.items.reduce((n, s) => n + s.count, 0)}</MenuCount>
-                          <ChevronIcon up={open} />
-                        </>
-                      }
-                    >
-                      {group.year}
-                    </MenuRow>
-                  )}
-                  {open && (
-                    <div className={group.thisYear ? undefined : "year-open"}>
-                      {group.items.map((s) => {
-                        const active = s.key === activeSeason;
-                        return (
-                          <MenuRow
-                            key={s.key}
-                            icon={<SeasonIcon name={s.key.split("-")[1] ?? ""} />}
-                            onClick={() => onSeason(s.key)}
-                            selected={active}
-                            aria-current={active ? "true" : undefined}
-                            trailing={<MenuCount>{s.count}</MenuCount>}
-                          >
-                            {s.label}
-                          </MenuRow>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {(() => {
+              let rowIndex = 0;
+              return groupByYear(seasons).map((group) => {
+                // This year's seasons are always listed. An earlier year is one quiet row that opens in
+                // place (see the effect above: arriving at a season in a folded year opens that year).
+                const open = group.thisYear || openYears.includes(group.year);
+                const yearDelay = Math.min(rowIndex++, 12) * 28;
+                return (
+                  <div key={group.year}>
+                    {!group.thisYear && (
+                      <div className="year-open" style={{ animationDelay: `${yearDelay}ms` }}>
+                        <MenuRow
+                          tone={open ? "ink" : "muted"}
+                          selected={false}
+                          onClick={(e) => {
+                            toggleYear(group.year, open);
+                            if (!open) showYear(e.currentTarget);
+                          }}
+                          aria-expanded={open}
+                          className={open ? "font-semibold" : ""}
+                          trailing={
+                            <>
+                              <MenuCount>{group.items.reduce((n, s) => n + s.count, 0)}</MenuCount>
+                              <ChevronIcon up={open} />
+                            </>
+                          }
+                        >
+                          {group.year}
+                        </MenuRow>
+                      </div>
+                    )}
+                    {open && (
+                      <div className={group.thisYear ? undefined : "year-open"}>
+                        {group.items.map((s) => {
+                          const active = s.key === activeSeason;
+                          const delay = Math.min(rowIndex++, 12) * 28;
+                          return (
+                            <div key={s.key} className="year-open" style={{ animationDelay: `${delay}ms` }}>
+                              <MenuRow
+                                icon={<SeasonIcon name={s.key.split("-")[1] ?? ""} />}
+                                onClick={() => onSeason(s.key)}
+                                selected={active}
+                                aria-current={active ? "true" : undefined}
+                                trailing={<MenuCount>{s.count}</MenuCount>}
+                              >
+                                {s.label}
+                              </MenuRow>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              });
+            })()}
           </>
         )}
       </FadeScroll>
