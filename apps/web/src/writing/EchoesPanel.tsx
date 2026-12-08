@@ -39,7 +39,7 @@ type Props = {
   onDeleted: () => void;
 };
 
-const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const focus = "focus-ring";
 
 // The dotted-underline link ("Show 2 more", "Undo").
 const linkClass =
@@ -122,7 +122,7 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
           selected={selected === n.id}
           dimmed={selected !== null && selected !== n.id}
           reading={reading.includes(n.id)}
-          onSelect={() => setSelected(n.id)}
+          onSelect={() => setSelected((cur) => (cur === n.id ? null : n.id))}
           onOpenBeside={() => {
             // Desktop: the words move to the reading paper beside the page, so nothing here stays
             // chosen or faded. Phone: the reader is a screen of its own, and coming back the note
@@ -136,9 +136,22 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
           }}
         />
       ) : (
-        <p className="m-0 mb-5 py-2.5 text-[13px] leading-5 text-ink-muted">
+        <p
+          role="status"
+          aria-live="polite"
+          onMouseEnter={() => dismissals.pause(n.id)}
+          onMouseLeave={() => dismissals.resume(n.id)}
+          onFocus={() => dismissals.pause(n.id)}
+          onBlur={() => dismissals.resume(n.id)}
+          className="m-0 py-2 text-[13px] leading-5 text-ink-muted"
+        >
           Won’t show this here again.{" "}
-          <button type="button" onClick={() => dismissals.restore(n)} className={linkClass}>
+          <button
+            type="button"
+            ref={(el) => el?.focus({ preventScroll: true })}
+            onClick={() => dismissals.restore(n)}
+            className={linkClass}
+          >
             Undo
           </button>
         </p>
@@ -149,32 +162,41 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
   const bar = (title: string, count: number, tint: boolean, key: string, first: boolean): ReactNode => {
     const open = !folded[key];
     return (
-      <button
-        type="button"
-        onClick={() => setFolded((f) => ({ ...f, [key]: open }))}
-        aria-expanded={open}
-        className={`flex w-full cursor-pointer items-center justify-between border-0 border-b border-line px-6 text-left text-[14px] font-semibold text-ink h-14 ${first ? "" : "border-t"} ${tint ? "bg-accent-soft" : "bg-transparent"} ${focus}`}
-      >
-        <span className="flex items-center">
-          <span aria-hidden="true" className={`mr-2.5 h-[7px] w-[7px] rounded-full ${tint ? "bg-accent" : "bg-ink-muted opacity-55"}`} />
-          {title}
-          <span className="ml-1.5 font-normal text-ink-muted">{count}</span>
-        </span>
-        <span className="text-ink-muted">
-          <ChevronIcon up={open} />
-        </span>
-      </button>
+      <h3 className="m-0 font-normal">
+        <button
+          type="button"
+          onClick={() => setFolded((f) => ({ ...f, [key]: open }))}
+          aria-expanded={open}
+          aria-label={`${title}, ${count} ${count === 1 ? "note" : "notes"}`}
+          className={`flex min-h-11 w-full cursor-pointer items-center justify-between border-0 px-6 text-left text-[13px] font-medium text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none ${first ? "" : "border-t border-line"} bg-transparent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent`}
+        >
+          <span className="flex items-center">
+            <span aria-hidden="true" className={`mr-2.5 h-1.5 w-1.5 rounded-full ${tint ? "bg-accent" : "bg-ink-muted opacity-55"}`} />
+            {title}
+            <span className="ml-1.5 font-normal text-ink-muted">{count}</span>
+          </span>
+          <span className="text-ink-muted">
+            <ChevronIcon size={15} up={open} />
+          </span>
+        </button>
+      </h3>
     );
   };
 
   // Also true on a new page that is not saved yet (nothing asked, nothing loading): never a bare panel.
-  const empty = !keptOut && !found.loading && sections.length === 0;
+  const empty = !keptOut && !found.loading && !found.failed && sections.length === 0;
 
   return (
     <aside
       ref={panel}
-      aria-label="Echoes"
+      aria-labelledby="echoes-heading"
       data-tether="panel"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && selected) {
+          e.stopPropagation();
+          setSelected(null);
+        }
+      }}
       className={`box-border flex h-full shrink-0 flex-col overflow-hidden bg-sheet ${
         phone
           ? "w-[var(--phone-sheet-width)] border-l border-line"
@@ -183,13 +205,15 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
             : "w-[var(--sheet-width)] rounded-l-panel border border-r-0 border-line"
       }`}
     >
-      <div className={`flex h-14 shrink-0 items-center justify-between border-b border-line pr-3 pl-6`}>
-        <span className="font-display text-[16px] leading-[22px]">Echoes</span>
+      <div className={`flex shrink-0 items-center justify-between border-b border-line pr-3 pl-6 ${phone ? "h-[52px]" : "h-14"}`}>
+        <h2 id="echoes-heading" className="m-0 font-display text-[17px] leading-[22px] font-medium text-ink">
+          Echoes
+        </h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close panel"
-          className={`flex cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none h-11 w-11 ${focus}`}
+          className={`touch-44 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none ${focus}`}
         >
           <CloseIcon />
         </button>
@@ -197,6 +221,14 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
       <FadeScroll className="grow">
         {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
         {!keptOut && found.loading && <EchoesSkeleton />}
+        {!keptOut && found.failed && (
+          <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
+            Couldn’t load echoes right now.{" "}
+            <button type="button" onClick={found.retry} className={linkClass}>
+              Try again
+            </button>
+          </p>
+        )}
         {empty && (
           <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
             {found.looked ? "Nothing close to this yet." : "Nothing yet. Once you have written a few lines, related writing appears here."}
@@ -210,12 +242,14 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
             <section key={section.key} aria-label={section.title}>
               {bar(section.title, visible, section.tint, section.key, index === 0)}
               {!folded[section.key] && (
-                <div className="px-6 pt-7 pb-8">
+                <div className="flex flex-col gap-3 px-6 pt-2 pb-5">
                   {shown.map(note)}
                   {more > 0 && (
-                    <button type="button" onClick={() => setShowAll(true)} className={`${linkClass} mt-1`}>
-                      Show {more} more
-                    </button>
+                    <div className="pt-1">
+                      <button type="button" onClick={() => setShowAll(true)} className={linkClass}>
+                        Show {more} more
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
@@ -224,19 +258,19 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
         })}
       </FadeScroll>
       {pieceId && (found.known || keptOut || found.onServer) && (
-        <MenuFoot aria-live="polite" className="px-5 pb-3 pt-2">
-          {phone && dates && <p className="m-0 px-3 pb-1 pt-2 text-[12px] leading-4 text-ink-muted">{dates}</p>}
+        <MenuFoot className="px-3 pb-3 pt-2">
+          {phone && dates && <p className="m-0 px-3 pb-2 pt-1 text-[12px] leading-4 text-ink-muted">{dates}</p>}
           {/* Settings first (switches, each with one line of what it does), then any actions, and
               Delete last, set apart. A new option is another row in the right group. */}
           {(found.known || keptOut) && (
             <MenuRow tall tone="muted" role="switch" aria-checked={!keptOut} onClick={() => void changeKeepOut()} trailing={<MenuSwitch on={!keptOut} />}>
               <span className="block text-ink">{MEMORY_LABEL}</span>
-              <span className="block text-[12px] leading-4 text-ink-muted">{memoryHint(keptOut)}</span>
+              <span aria-live="polite" className="block text-[12px] leading-4 text-ink-muted">{memoryHint(keptOut)}</span>
             </MenuRow>
           )}
           {found.onServer && (
             <>
-              <MenuDivider />
+              {(found.known || keptOut) && <MenuDivider />}
               <DeletePiece pieceId={pieceId} userId={userId} onDeleted={onDeleted} />
             </>
           )}

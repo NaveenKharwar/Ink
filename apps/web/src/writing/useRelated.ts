@@ -146,5 +146,18 @@ export function useDismissals(pieceId: string | null, undoMs = 5000) {
     void (sending.current.get(note.id) ?? Promise.resolve()).then(() => pieces.restore(pieceId, note.id)).catch(() => undefined);
   };
 
-  return { state, dismiss, restore };
+  const pause = (id: string) => {
+    clearTimeout(timers.current.get(id));
+  };
+
+  const resume = (id: string) => {
+    if (state[id] !== "undo") return;
+    clearTimeout(timers.current.get(id));
+    timers.current.set(
+      id,
+      setTimeout(() => setState((s) => (s[id] === "undo" ? { ...s, [id]: "gone" } : s)), undoMs)
+    );
+  };
+
+  return { state, dismiss, restore, pause, resume };
 }

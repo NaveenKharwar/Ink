@@ -37,7 +37,7 @@ export function MenuRow({ icon, trailing, selected = false, tone = "ink", tall =
       type="button"
       aria-current={selected ? "page" : undefined}
       {...rest}
-      className={`box-border flex ${tall ? "min-h-14" : "min-h-11"} ${inline ? "w-auto" : "w-full"} cursor-pointer items-center gap-3 rounded-md text-left text-[14px] leading-5 transition-colors duration-150 motion-reduce:transition-none disabled:cursor-default ${
+      className={`box-border flex ${tall ? "min-h-14 py-2" : "min-h-11"} ${inline ? "w-auto" : "w-full"} cursor-pointer items-center gap-3 rounded-md text-left text-[14px] leading-5 transition-colors duration-150 motion-reduce:transition-none disabled:cursor-default ${
         indent ? "pr-3 pl-10" : "px-3"
       } ${
         field
@@ -56,7 +56,7 @@ export function MenuRow({ icon, trailing, selected = false, tone = "ink", tall =
 
 /** The hairline between groups of rows. */
 export function MenuDivider({ className = "" }: { className?: string }) {
-  return <div role="separator" className={`mx-1 h-px shrink-0 bg-line ${className}`} />;
+  return <div role="separator" className={`mx-1 my-1.5 h-px shrink-0 bg-line ${className}`} />;
 }
 
 /**

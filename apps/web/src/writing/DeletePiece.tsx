@@ -35,15 +35,25 @@ export function DeletePiece({ pieceId, userId, onDeleted }: Props) {
 
   // The question on the left, its two answers on the right: one row, each answer a 44px tap area.
   return (
-    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 px-3 text-[14px] leading-5">
+    <div className="flex min-h-11 items-center justify-between gap-2 px-3 text-[14px] leading-5">
       <span className="text-ink">Delete for good?</span>
-      <span className="-mr-3 flex items-center">
-        <MenuRow inline tone="danger" disabled={busy} onClick={() => void remove()} className="font-medium">
+      <span className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void remove()}
+          className="touch-44 cursor-pointer rounded-md border-0 bg-danger px-2.5 py-1 text-[13px] font-medium text-on-ink transition-opacity duration-150 hover:opacity-90 disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+        >
           Delete
-        </MenuRow>
-        <MenuRow inline tone="muted" disabled={busy} onClick={() => setAsking(false)}>
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setAsking(false)}
+          className="touch-44 cursor-pointer rounded-md border border-line-strong bg-surface px-2.5 py-1 text-[13px] text-ink-muted transition-colors duration-150 hover:text-ink disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+        >
           Keep
-        </MenuRow>
+        </button>
       </span>
     </div>
   );

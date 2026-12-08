@@ -77,18 +77,18 @@ export function EchoesSkeleton() {
   ];
   return (
     <div role="status" aria-label="Looking through your writing">
-      <div className="flex h-10 items-center gap-2 bg-accent-soft px-6">
-        <Skeleton className="h-2 w-2 rounded-full" />
-        <Skeleton className="h-3.5 w-16" />
+      <div className="flex min-h-11 items-center gap-2.5 px-6">
+        <Skeleton className="h-1.5 w-1.5 rounded-full bg-line/80" />
+        <Skeleton className="h-3.5 w-16 bg-line/80" />
       </div>
-      <div className="flex flex-col gap-7 px-6 pt-7 pb-8">
+      <div className="flex flex-col gap-6 px-6 pt-3 pb-5">
         {widths.map((w, i) => (
           <div key={i}>
-            <Skeleton className={`h-3 ${w.head}`} />
+            <Skeleton className={`h-3 bg-line/80 ${w.head}`} />
             <div className="mt-2.5 flex flex-col gap-2">
-              <Skeleton className={`h-3.5 ${w.l1}`} />
-              <Skeleton className={`h-3.5 ${w.l2}`} />
-              <Skeleton className={`h-3.5 ${w.l3}`} />
+              <Skeleton className={`h-3.5 bg-line/80 ${w.l1}`} />
+              <Skeleton className={`h-3.5 bg-line/80 ${w.l2}`} />
+              <Skeleton className={`h-3.5 bg-line/80 ${w.l3}`} />
             </div>
           </div>
         ))}
