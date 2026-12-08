@@ -291,8 +291,8 @@ export function AllWriting({
                   const isBusy = busyId === item.id;
                   const titleText = headline(item) ?? "Untitled";
                   const subText = excerpt(item);
-                  const finLabel = item.status === "finished" ? "Finished" : "Finish";
-                  const memLabel = item.includeInMemory ? "Echoes" : "Out of Echoes";
+                  const finLabel = item.status === "finished" ? "Unfinish" : "Finish";
+                  const memLabel = item.includeInMemory ? "Keep out" : "Remember";
 
                   return (
                     <div
@@ -475,8 +475,8 @@ export function AllWriting({
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleToggleMemory(item)}
-                              aria-label={`${item.includeInMemory ? "Turn off Ink remembers" : "Turn on Ink remembers"}: ${titleText}`}
-                              title={item.includeInMemory ? "Turn off Ink remembers" : "Turn on Ink remembers"}
+                              aria-label={`${item.includeInMemory ? "Keep out of Echoes" : "Let Ink remember this"}: ${titleText}`}
+                              title={item.includeInMemory ? "Keep out of Echoes" : "Let Ink remember this"}
                               className={`flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-row-hover ${
                                 !item.includeInMemory ? "text-ink" : "text-ink-muted hover:text-ink"
                               } ${focusRing}`}
