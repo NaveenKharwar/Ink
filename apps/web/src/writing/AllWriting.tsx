@@ -29,6 +29,8 @@ type Props = {
   onMenu: () => void;
   seasonSet: SeasonSet;
   groups: SeasonGroup<LibraryItem>[] | null;
+  /** True once the library has synced from the server (not only session cache). */
+  fresh?: boolean;
   /** What the list is narrowed to: a season as it reads on its own ("Monsoon 2025"), or Drafts or Finished. */
   narrowedTo: { label: string; clear: string } | null;
   onClearNarrowing: () => void;
@@ -51,6 +53,7 @@ export function AllWriting({
   onMenu,
   seasonSet,
   groups: all,
+  fresh = true,
   narrowedTo,
   onClearNarrowing,
   style,
@@ -64,8 +67,8 @@ export function AllWriting({
   const counts = useMemo(() => styleCounts(all?.flatMap((g) => g.items) ?? []), [all]);
   const activeStyle = style && counts.some((c) => c.style === style) ? style : null;
   useEffect(() => {
-    if (all && style && !activeStyle) onStyle(null);
-  }, [all, style, activeStyle, onStyle]);
+    if (fresh && all && style && !activeStyle) onStyle(null);
+  }, [fresh, all, style, activeStyle, onStyle]);
   const groups = useMemo(() => (all ? withStyle(all, activeStyle) : null), [all, activeStyle]);
   const total = groups?.reduce((n, g) => n + g.items.length, 0) ?? 0;
 

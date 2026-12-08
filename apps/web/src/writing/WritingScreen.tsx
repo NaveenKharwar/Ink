@@ -517,6 +517,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         onMenu={onMenu}
         seasonSet={seasonSet}
         groups={shownGroups}
+        fresh={library.fresh}
         narrowedTo={seasonGroup ? { label: seasonGroup.text, clear: `Show all seasons, not only ${seasonGroup.text}` } : activeFilter ? { label: activeFilter === "draft" ? "Drafts" : "Finished", clear: `Show all writing, not only ${activeFilter === "draft" ? "drafts" : "finished pieces"}` } : null}
         onClearNarrowing={() => narrowAll({ season: null, filter: null, style: view.style })}
         style={view.style}

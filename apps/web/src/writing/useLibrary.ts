@@ -5,6 +5,8 @@ import { pieces } from "../lib/api";
 export type Library = {
   /** Null until the first answer arrives (or cached for this session). */
   items: LibraryItem[] | null;
+  /** True once a fresh library response has arrived from the server. */
+  fresh: boolean;
   refresh: () => void;
   patchItem: (id: string, patch: Partial<Pick<LibraryItem, "status" | "includeInMemory">>) => void;
   removeItem: (id: string) => void;
@@ -45,10 +47,12 @@ export function clearLibraryCache(userId: string) {
  */
 export function useLibrary(userId: string): Library {
   const [items, setItems] = useState<LibraryItem[] | null>(() => readCache(userId));
+  const [fresh, setFresh] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     setItems(readCache(userId));
+    setFresh(false);
   }, [userId]);
 
   useEffect(() => {
@@ -57,6 +61,7 @@ export function useLibrary(userId: string): Library {
       (res) => {
         if (cancelled) return;
         setItems(res.items);
+        setFresh(true);
         writeCache(userId, res.items);
       },
       () => undefined
@@ -89,5 +94,5 @@ export function useLibrary(userId: string): Library {
     },
     [userId]
   );
-  return { items, refresh, patchItem, removeItem };
+  return { items, fresh, refresh, patchItem, removeItem };
 }

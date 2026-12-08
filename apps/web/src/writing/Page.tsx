@@ -229,6 +229,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       <h1 className="sr-only">{title ?? (firstLine || "Untitled")}</h1>
       <div
         inert={!inFocus}
+        aria-hidden={!inFocus}
         className={`absolute top-3 right-[calc(var(--scrollbar-w)+12px)] z-20 flex items-center gap-2 wide:right-[calc(var(--scrollbar-w)+16px)] ${FOCUS_SLIDE} ${
           inFocus ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0"
         }`}
@@ -255,6 +256,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       </div>
       <div
         inert={inFocus}
+        aria-hidden={inFocus}
         className={`mx-auto grid w-full shrink-0 grid-cols-[minmax(0,1fr)] wide:max-w-[var(--paper-width)] ${FOCUS_COLLAPSE} ${
           inFocus ? "pointer-events-none grid-rows-[0fr] -translate-y-2 opacity-0" : "grid-rows-[1fr] translate-y-0 opacity-100"
         }`}

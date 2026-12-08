@@ -224,6 +224,8 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
       </div>
 
       <FadeScroll
+        inert={Boolean(open)}
+        aria-hidden={Boolean(open)}
         onDragEnter={onDragEnter}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
@@ -628,7 +630,7 @@ function PictureViewer({
             if (dx > 0 && hasPrev) onPrev();
             else if (dx < 0 && hasNext) onNext();
           }}
-          className={`relative flex items-center justify-center bg-ground p-6 ${wide ? "min-w-0 grow" : "min-h-[280px]"}`}
+          className={`relative flex min-h-0 items-center justify-center overflow-hidden bg-ground p-6 ${wide ? "min-w-0 grow" : "min-h-[280px]"}`}
         >
           {url && url !== "failed" ? (
             <img
@@ -745,6 +747,7 @@ function PictureViewer({
                 </button>
                 <button
                   type="button"
+                  aria-label="Delete picture"
                   onClick={() => setConfirming(true)}
                   disabled={uses === null}
                   className={`touch-44 flex h-8 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[13.5px] text-ink/75 transition-colors duration-150 hover:text-danger focus-visible:text-danger disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none ${focusRing}`}
