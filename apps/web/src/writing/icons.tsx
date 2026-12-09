@@ -10,8 +10,9 @@ export const MenuIcon = ({ size = 20 }: P) => (
 );
 
 export const PencilIcon = ({ size = 17 }: P) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5 4 20z" />
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 20l1.2-4.4L15.8 5a2 2 0 0 1 2.8 2.8L8.4 18.4 4 20z" />
+    <path d="M13.5 7.3l2.8 2.8" />
   </svg>
 );
 

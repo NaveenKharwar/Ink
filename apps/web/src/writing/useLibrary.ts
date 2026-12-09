@@ -7,6 +7,8 @@ export type Library = {
   items: LibraryItem[] | null;
   /** True once a fresh library response has arrived from the server. */
   fresh: boolean;
+  /** True when the latest library fetch failed. */
+  failed: boolean;
   refresh: () => void;
   patchItem: (id: string, patch: Partial<Pick<LibraryItem, "status" | "includeInMemory">>) => void;
   removeItem: (id: string) => void;
@@ -48,23 +50,29 @@ export function clearLibraryCache(userId: string) {
 export function useLibrary(userId: string): Library {
   const [items, setItems] = useState<LibraryItem[] | null>(() => readCache(userId));
   const [fresh, setFresh] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     setItems(readCache(userId));
     setFresh(false);
+    setFailed(false);
   }, [userId]);
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     pieces.library().then(
       (res) => {
         if (cancelled) return;
         setItems(res.items);
         setFresh(true);
+        setFailed(false);
         writeCache(userId, res.items);
       },
-      () => undefined
+      () => {
+        if (!cancelled) setFailed(true);
+      }
     );
     return () => {
       cancelled = true;
@@ -94,5 +102,5 @@ export function useLibrary(userId: string): Library {
     },
     [userId]
   );
-  return { items, fresh, refresh, patchItem, removeItem };
+  return { items, fresh, failed, refresh, patchItem, removeItem };
 }
