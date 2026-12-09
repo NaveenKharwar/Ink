@@ -1,13 +1,14 @@
 import type { PieceStatus } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
+import { ALL_WRITING, PICTURES, PROFILE, allAddress } from "../lib/route";
 import { groupByYear } from "../lib/seasons";
 import { FadeScroll } from "../ui/FadeScroll";
 import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
 import { MenuCount, MenuDivider, MenuFoot, MenuLabel, MenuRow } from "../ui/MenuRow";
-import { ChevronIcon, DocumentIcon, MenuIcon, PencilIcon, PictureIcon, SearchIcon, SeasonIcon } from "./icons";
+import { ChevronIcon, CloseIcon, DocumentIcon, PencilIcon, PictureIcon, SearchIcon, SeasonIcon } from "./icons";
 
 // Which screen is open. "write" is a new page (the only time Write is marked); "piece" is a saved
-// piece, marked by its season instead. Profile has no item of its own, so nothing is marked there.
+// piece, marked by its season instead.
 export type Screen = "write" | "piece" | "all" | "pictures" | "profile";
 
 export type SeasonLink = { key: string; label: string; divider: string | null; count: number };
@@ -18,7 +19,7 @@ type Props = {
   name: string;
   screen: Screen;
   seasons: SeasonLink[];
-  /** The season All writing is narrowed to, marked with the accent dot. */
+  /** The season All writing is narrowed to. */
   activeSeason: string | null;
   /** Drafts or Finished, when All writing is narrowed to one of them (never together with a season). */
   activeFilter: PieceStatus | null;
@@ -28,6 +29,9 @@ type Props = {
   pictureCount?: number | null;
   /** The library has answered. Until then the counts and the seasons are not known, and say nothing. */
   loaded: boolean;
+  /** True when the library request failed. */
+  failed?: boolean;
+  onRetry?: () => void;
   onClose: () => void;
   onSearch: () => void;
   onWrite: () => void;
@@ -40,6 +44,8 @@ type Props = {
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const YEARS_KEY = "ink-menu-years";
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+const MOD_KEY = isMac ? "⌘" : "Ctrl";
 
 // The earlier years the writer has opened, remembered on this device.
 function readOpenYears(): string[] {
@@ -54,8 +60,9 @@ function readOpenYears(): string[] {
 // The menu: search, Write, All writing, Pictures and the seasons, with the account at the foot.
 // Desktop: a side sheet from the left edge. Phone: the left side of the sliding track.
 export function Sidebar(props: Props) {
-  const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, pictureCount = null, loaded, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
+  const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, pictureCount = null, loaded, failed = false, onRetry, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
   const [openYears, setOpenYears] = useState(readOpenYears);
+  const [justOpenedYear, setJustOpenedYear] = useState<string | null>(null);
   useEffect(() => {
     try {
       localStorage.setItem(YEARS_KEY, JSON.stringify(openYears));
@@ -78,155 +85,211 @@ export function Sidebar(props: Props) {
       const top = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
       box.scrollTo({ top, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
-  const toggleYear = (year: string, open: boolean) => setOpenYears((years) => (open ? years.filter((y) => y !== year) : [...years.filter((y) => y !== year), year]));
+  const toggleYear = (year: string, open: boolean) => {
+    setJustOpenedYear(open ? null : year);
+    setOpenYears((years) => (open ? years.filter((y) => y !== year) : [...years.filter((y) => y !== year), year]));
+  };
+
+  const totalWriting = counts.draft + counts.finished;
+  const initial = (name.trim()[0] ?? "I").toUpperCase();
 
   return (
     <nav
       aria-label="Main"
-      className={`box-border flex h-full shrink-0 flex-col overflow-hidden bg-sheet px-3 py-4 ${
+      tabIndex={-1}
+      className={`box-border flex h-full shrink-0 flex-col overflow-hidden bg-sheet px-3 py-4 outline-none ${
         phone ? "w-[var(--phone-sheet-width)] border-r border-line" : "w-[var(--sheet-width)] rounded-r-panel border border-l-0 border-line"
       }`}
     >
-      {/* The top stays put: ☰, the name, Search and Write. Only the list below scrolls. */}
+      {/* The top stays put: Ink, close/hide, Search and Write. Only the list below scrolls. */}
       <div className="shrink-0">
-        <div className="flex items-start gap-3 px-2 pt-1 pb-[18px]">
+        <div className="flex items-center justify-between px-2 pt-0.5 pb-3">
+          <div className="font-display text-[1.5rem] leading-none font-medium">Ink</div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none before:absolute before:-inset-1.5 before:content-[''] ${focusRing}`}
+            title={phone ? "Close menu" : `Hide menu (${MOD_KEY}\\)`}
+            className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink motion-reduce:transition-none before:absolute before:-inset-1.5 before:content-[''] ${focusRing}`}
           >
-            <MenuIcon />
+            <CloseIcon size={18} />
           </button>
-          <div>
-            <div className="font-display text-[25px] leading-[25px] font-medium">Ink</div>
-            <div className="mt-1 text-[12px] leading-4 text-ink-muted">Write. Remember. Rediscover.</div>
-          </div>
         </div>
 
         <MenuRow
           field
           icon={<SearchIcon />}
           onClick={onSearch}
-          trailing={!phone && <kbd className="rounded-sm border border-line-strong bg-surface px-1.5 font-sans text-[12px] text-ink">⌘ K</kbd>}
+          trailing={<kbd className="hidden rounded-sm border border-line-strong bg-ground px-1.5 font-sans text-[0.75rem] text-ink-muted [@media(pointer:fine)]:inline">{MOD_KEY} K</kbd>}
         >
-          Search
+          <span className="text-ink-muted">Search</span>
         </MenuRow>
 
-        <div className="mt-2">
+        <div className="mt-1.5">
           <MenuRow icon={<PencilIcon />} onClick={onWrite} selected={screen === "write"}>
             Write
           </MenuRow>
         </div>
       </div>
 
-      <MenuDivider className="mt-3" />
-      <FadeScroll ref={list} className="min-h-0 grow pt-3 pb-2">
+      <MenuDivider className="mt-2.5" />
+      <FadeScroll ref={list} scrollbar="scrolling" className="-mx-3 min-h-0 grow px-3 pt-2.5 pb-2">
         <MenuLabel>Library</MenuLabel>
-        <div className="flex flex-col gap-1">
-          <MenuRow icon={<DocumentIcon />} onClick={onAll} selected={screen === "all" && !activeSeason && !activeFilter}>
-            All writing
-          </MenuRow>
-          {/* Drafts and Finished narrow All writing, like a season does. Nothing in any list is labelled. */}
-          {(["draft", "finished"] as const).map((status) => {
-            const active = screen === "all" && activeFilter === status;
-            return (
-              <MenuRow key={status} indent selected={active} onClick={() => onFilter(status)} trailing={loaded && <MenuCount>{counts[status]}</MenuCount>}>
-                {status === "draft" ? "Drafts" : "Finished"}
-              </MenuRow>
-            );
-          })}
-          <MenuRow icon={<PictureIcon size={17} />} onClick={onPictures} selected={screen === "pictures"} trailing={pictureCount !== null && <MenuCount>{pictureCount}</MenuCount>}>
-            Pictures
-          </MenuRow>
-        </div>
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+          <li>
+            <MenuRow
+              href={ALL_WRITING}
+              icon={<DocumentIcon />}
+              onClick={onAll}
+              selected={screen === "all" && !activeSeason && !activeFilter}
+              trailing={loaded && totalWriting > 0 && <MenuCount>{totalWriting}</MenuCount>}
+            >
+              All writing
+            </MenuRow>
+          </li>
+          {/* Drafts and Finished narrow All writing, in an indented sub-list so active pills wrap cleanly. */}
+          <li>
+            <ul className="m-0 ml-4 flex list-none flex-col gap-0.5 border-l border-line py-0.5 pl-2">
+              {(["draft", "finished"] as const).map((status) => {
+                const active = screen === "all" && activeFilter === status;
+                return (
+                  <li key={status}>
+                    <MenuRow
+                      href={allAddress({ filter: status })}
+                      selected={active}
+                      onClick={() => onFilter(status)}
+                      trailing={loaded && counts[status] > 0 && <MenuCount>{counts[status]}</MenuCount>}
+                    >
+                      {status === "draft" ? "Drafts" : "Finished"}
+                    </MenuRow>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+          <li>
+            <MenuRow
+              href={PICTURES}
+              icon={<PictureIcon size={17} />}
+              onClick={onPictures}
+              selected={screen === "pictures"}
+              trailing={pictureCount !== null && pictureCount > 0 && <MenuCount>{pictureCount}</MenuCount>}
+            >
+              Pictures
+            </MenuRow>
+          </li>
+        </ul>
 
-        {!loaded && (
+        {!loaded && !failed && (
           <>
-            <MenuDivider className="my-3" />
+            <MenuDivider className="my-2.5" />
             <SidebarSeasonsSkeleton />
+          </>
+        )}
+        {!loaded && failed && (
+          <>
+            <MenuDivider className="my-2.5" />
+            <div className="px-3 py-2 text-[0.8125rem] leading-5 text-ink-muted">
+              <p className="m-0">Couldn’t load seasons.</p>
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className={`mt-1 cursor-pointer border-0 bg-transparent p-0 text-[0.8125rem] font-medium text-accent underline underline-offset-2 ${focusRing}`}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
           </>
         )}
         {loaded && seasons.length > 0 && (
           <>
-            <MenuDivider className="my-3" />
+            <MenuDivider className="my-2.5" />
             <MenuLabel>Seasons</MenuLabel>
-            <div className="flex flex-col gap-1">
-              {(() => {
-                let rowIndex = 0;
-                return groupByYear(seasons).map((group) => {
-                  // This year's seasons are always listed. An earlier year is one quiet row that opens in
-                  // place (see the effect above: arriving at a season in a folded year opens that year).
-                  const open = group.thisYear || openYears.includes(group.year);
-                  const yearDelay = Math.min(rowIndex++, 12) * 28;
-                  return (
-                    <div key={group.year} className="flex flex-col gap-1">
-                      {!group.thisYear && (
-                        <div className="year-open" style={{ animationDelay: `${yearDelay}ms` }}>
-                          <MenuRow
-                            tone={open ? "ink" : "muted"}
-                            selected={false}
-                            onClick={(e) => {
-                              toggleYear(group.year, open);
-                              if (!open) showYear(e.currentTarget);
-                            }}
-                            aria-expanded={open}
-                            className={open ? "font-semibold" : ""}
-                            trailing={
-                              <>
-                                <MenuCount>{group.items.reduce((n, s) => n + s.count, 0)}</MenuCount>
-                                <ChevronIcon up={open} />
-                              </>
-                            }
-                          >
-                            {group.year}
-                          </MenuRow>
-                        </div>
-                      )}
-                      {open && (
-                        <div className={`flex flex-col gap-1 ${group.thisYear ? "" : "year-open"}`}>
-                          {group.items.map((s) => {
-                            const active = s.key === activeSeason;
-                            const delay = Math.min(rowIndex++, 12) * 28;
-                            return (
-                              <div key={s.key} className="year-open" style={{ animationDelay: `${delay}ms` }}>
-                                <MenuRow
-                                  icon={<SeasonIcon name={s.key.split("-")[1] ?? ""} />}
-                                  onClick={() => onSeason(s.key)}
-                                  selected={active}
-                                  aria-current={active ? "true" : undefined}
-                                  trailing={<MenuCount>{s.count}</MenuCount>}
-                                >
-                                  {s.label}
-                                </MenuRow>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                });
-              })()}
-            </div>
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+              {groupByYear(seasons).map((group) => {
+                // This year's seasons are always listed. An earlier year is one quiet row that opens in
+                // place (arriving at a season in a folded year opens that year).
+                const open = group.thisYear || openYears.includes(group.year);
+                const animate = !group.thisYear && justOpenedYear === group.year;
+                const yearListId = `season-year-${group.year}`;
+                return (
+                  <li key={group.year} className="flex flex-col gap-0.5">
+                    {!group.thisYear && (
+                      <MenuRow
+                        tone={open ? "ink" : "muted"}
+                        selected={false}
+                        icon={
+                          <span className={`inline-flex transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-0" : "-rotate-90"}`}>
+                            <ChevronIcon size={14} />
+                          </span>
+                        }
+                        onClick={(e) => {
+                          toggleYear(group.year, open);
+                          if (!open) showYear(e.currentTarget);
+                        }}
+                        aria-expanded={open}
+                        aria-controls={yearListId}
+                        className={open ? "font-medium" : ""}
+                        trailing={<MenuCount>{group.items.reduce((n, s) => n + s.count, 0)}</MenuCount>}
+                      >
+                        {group.year}
+                      </MenuRow>
+                    )}
+                    {open && (
+                      <ul
+                        id={yearListId}
+                        className={`m-0 flex list-none flex-col gap-0.5 ${
+                          group.thisYear ? "p-0" : `ml-4 border-l border-line pl-2 ${animate ? "year-open" : ""}`
+                        }`}
+                      >
+                        {group.items.map((s) => {
+                          const active = s.key === activeSeason;
+                          return (
+                            <li key={s.key}>
+                              <MenuRow
+                                href={allAddress({ season: s.key })}
+                                icon={<SeasonIcon name={s.key.split("-")[1] ?? ""} />}
+                                onClick={() => onSeason(s.key)}
+                                selected={active}
+                                trailing={<MenuCount>{s.count}</MenuCount>}
+                              >
+                                {s.label}
+                              </MenuRow>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           </>
         )}
       </FadeScroll>
 
-      {/* The way to the profile: the writer's name once, "Profile" under it, and a chevron that says it opens. */}
+      {/* The way to the profile: quiet monogram, the writer's name, "Profile" under it, and a chevron. */}
       <MenuFoot>
         <MenuRow
+          href={PROFILE}
           tall
           selected={screen === "profile"}
           onClick={onProfile}
+          icon={
+            <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface-hover font-sans text-[0.75rem] font-medium text-ink-muted">
+              {initial}
+            </span>
+          }
           trailing={
             <span className="shrink-0 -rotate-90 text-ink-muted">
               <ChevronIcon size={16} />
             </span>
           }
         >
-          <span className="block truncate font-serif text-[17px] leading-[22px]">{name}</span>
-          <span className="block text-[12px] font-normal leading-4 text-ink-muted">Profile</span>
+          <span className="block truncate text-[0.875rem] font-medium leading-5">{name}</span>
+          <span className="block text-[0.75rem] font-normal leading-4 text-ink-muted">Profile</span>
         </MenuRow>
       </MenuFoot>
     </nav>

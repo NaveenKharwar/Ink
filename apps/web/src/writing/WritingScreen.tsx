@@ -122,6 +122,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   };
   const [pos, setPos] = useState<PhonePos>("page");
   const pageMain = useRef<HTMLElement>(null);
+  const mobileDrawer = useRef<HTMLDivElement>(null);
   const previousView = useRef<View["kind"]>(view.kind);
   useLayoutEffect(() => {
     const wasProfile = previousView.current === "profile";
@@ -156,6 +157,29 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     }
   }, [focusMode]);
   const inFocus = focusMode && pieceShown;
+  useEffect(() => {
+    if (wide || inFocus || pos !== "menu") return;
+    requestAnimationFrame(() => {
+      mobileDrawer.current?.querySelector<HTMLElement>('button[aria-label="Close menu"]')?.focus({ preventScroll: true });
+    });
+  }, [wide, inFocus, pos]);
+  useEffect(() => {
+    if (wide || inFocus || pos === "page") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || searchOpen || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('[role="dialog"]:not([data-mobile-drawer]), [role="listbox"], [role="menu"]')) return;
+      e.preventDefault();
+      const wasMenu = pos === "menu";
+      setPos("page");
+      if (wasMenu) {
+        requestAnimationFrame(() => {
+          pageMain.current?.querySelector<HTMLElement>('button[aria-label="Open menu"]')?.focus({ preventScroll: true });
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [wide, inFocus, pos, searchOpen]);
   useEffect(() => {
     if (!inFocus) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -313,7 +337,12 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const menuShown = wide ? menuVisible : pos === "menu";
   const { refresh } = library;
   const { refresh: refreshPictures } = pictureCount;
+  const didMountRefresh = useRef(false);
   useEffect(() => {
+    if (!didMountRefresh.current) {
+      didMountRefresh.current = true;
+      return;
+    }
     if (menuShown || view.kind === "all" || view.kind === "profile" || searchOpen) refresh();
     if (menuShown) refreshPictures();
   }, [menuShown, view, searchOpen, refresh, refreshPictures]);
@@ -406,7 +435,10 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     () => (library.items ? groupBySeason(library.items, new Date(), timeZone, seasonSet) : null),
     [library.items, timeZone, seasonSet]
   );
-  const seasons = (groups ?? []).map((g) => ({ key: g.key, label: g.label, divider: g.divider, count: g.items.length }));
+  const seasons = useMemo(
+    () => (groups ?? []).map((g) => ({ key: g.key, label: g.label, divider: g.divider, count: g.items.length })),
+    [groups]
+  );
   const recent = useMemo(
     () => [...(library.items ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5),
     [library.items]
@@ -474,6 +506,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     counts,
     pictureCount: pictureCount.count,
     loaded: library.items !== null,
+    failed: library.failed,
+    onRetry: library.refresh,
     onSearch: openSearch,
     onWrite: newPiece,
     onAll: () => openAll(),
@@ -692,7 +726,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
                   setPos("page");
                 }
               }}
-              className="absolute inset-0 z-10 cursor-pointer border-0 bg-ground/45 p-0"
+              className="absolute inset-0 z-10 cursor-pointer border-0 bg-scrim p-0"
             />
           )}
         </main>
@@ -719,7 +753,15 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         {/* Track sheets for phone, tablet (<1200px), and Focus mode on any screen width. */}
         {useTrack && (
           <>
-            <div inert={inFocus || effectivePos !== "menu"} className="-order-1 h-full">
+            <div
+              ref={mobileDrawer}
+              data-mobile-drawer
+              inert={inFocus || effectivePos !== "menu"}
+              role={effectivePos === "menu" ? "dialog" : undefined}
+              aria-modal={effectivePos === "menu" ? true : undefined}
+              aria-label={effectivePos === "menu" ? "Navigation" : undefined}
+              className="-order-1 h-full"
+            >
               <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
             </div>
             <div inert={effectivePos !== "panel"} className="h-full">

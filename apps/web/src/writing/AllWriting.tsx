@@ -547,7 +547,7 @@ export function AllWriting({
           {groups && groups.length > 0 && <SeasonPainting reading={readingNow!} />}
           {groups && groups.length > 0 && (
             <nav aria-label="Seasons on this page" className="mt-6 flex min-h-0 flex-col">
-              <div className="shrink-0 pb-2 text-[13px] text-ink-muted">Seasons</div>
+              <div className="shrink-0 pb-2 text-[0.8125rem] text-ink-muted">Timeline</div>
               <FadeScroll ref={seasonList} className="relative -mx-1 min-h-0 px-1">
                 <ul className="m-0 list-none border-l border-line p-0">
                   {groups.map((g, i) => {
