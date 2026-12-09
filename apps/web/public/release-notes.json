@@ -1,4 +1,9 @@
 {
+  "0.7.1": [
+    "Improved left sidebar hierarchy, spacing, and keyboard accessibility across Paper, Saffron, and Night.",
+    "Refined Echoes sidebar spacing, layout, and accessibility.",
+    "Closed dropdowns cleanly on Escape before focus lands."
+  ],
   "0.7.0": [
     "Added quick actions on All writing to mark pieces finished, keep them out of Echoes, or delete them without opening each piece.",
     "Added Grid and List views, usage filters (All, In writing, Unused), multi-file and drag-and-drop uploads, and next/previous navigation on Pictures.",
