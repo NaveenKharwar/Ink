@@ -40,7 +40,7 @@ test("All writing keeps its narrowing in the address through refresh and Back", 
   const menu = page.getByRole("button", { name: "Open menu" });
   await expect(menu).toBeVisible();
   await menu.click();
-  const drafts = page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /^Drafts/ });
+  const drafts = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Drafts/ });
   await expect(drafts).toBeInViewport();
   await drafts.click();
   await expect(page).toHaveURL(/\/all\?filter=draft$/);
@@ -174,7 +174,7 @@ test("a mistyped address says the page isn't here and offers a new piece", async
     await expect(page.getByRole("button", { name: "Delete this piece" })).toHaveCount(0);
     const menu = page.getByRole("button", { name: "Open menu" });
     if (await menu.isVisible()) await menu.click();
-    await expect(page.getByRole("button", { name: /^All writing/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^All writing/ })).toBeVisible();
     await expect(page.locator('[aria-current="page"]')).toHaveCount(0);
   }
 });
