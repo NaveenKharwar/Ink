@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.1](https://github.com/NaveenKharwar/Ink/compare/v0.7.0...v0.7.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **web:** close dropdown on Escape before focus lands ([a7d8bee](https://github.com/NaveenKharwar/Ink/commit/a7d8bee5b45e10ce970a92107ce5d14b65eb9964))
+* **web:** polish Echoes sidebar spacing, layout, and accessibility ([#115](https://github.com/NaveenKharwar/Ink/issues/115)) ([f00805a](https://github.com/NaveenKharwar/Ink/commit/f00805a09380da4c5a1cee0f665b9033fd599ac0))
+* **web:** polish sidebar hierarchy, accessibility, and density ([#116](https://github.com/NaveenKharwar/Ink/issues/116)) ([28e819e](https://github.com/NaveenKharwar/Ink/commit/28e819e00f967440495ef3f9a17eec3116cb521e))
+
 ## [0.7.0](https://github.com/NaveenKharwar/Ink/compare/v0.6.0...v0.7.0) (2026-12-08)
 
 
