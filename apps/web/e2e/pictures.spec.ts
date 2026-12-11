@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, signIn, test } from "./watch";
 
 const SAMPLE = fileURLToPath(new URL("../../api/bruno/4 Pictures/sample.jpg", import.meta.url));
 
-test("a writer adds a picture, sees it on the Pictures page and deletes it", async ({ page }) => {
+test("a writer drops a cover picture, sees it on the Pictures page and deletes it", async ({ page }) => {
   await signIn(page);
   await page.goto("/pictures");
   // "0 pictures", or "4 pictures · 1.3 MB" once there are some.
@@ -22,9 +23,24 @@ test("a writer adds a picture, sees it on the Pictures page and deletes it", asy
   });
   const smallCopy = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/pictures\/[0-9a-f-]{36}\?size=small$/.test(r.url()));
   await page.getByRole("button", { name: "Add a cover" }).click();
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Upload a picture" }).click();
-  await (await chooser).setFiles(SAMPLE);
+  const picker = page.getByRole("dialog", { name: "Choose a cover" });
+  const dropArea = picker.locator(".fade-scroll");
+  const nonPicture = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["Text file"], "notes.txt", { type: "text/plain" }));
+    return transfer;
+  });
+  await dropArea.dispatchEvent("drop", { dataTransfer: nonPicture });
+  await expect(picker.getByRole("status")).toContainText("Ink can't open this file as a picture.");
+
+  const picture = await page.evaluateHandle((bytes) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(bytes)], "sample.jpg", { type: "image/jpeg" }));
+    return transfer;
+  }, [...readFileSync(SAMPLE)]);
+  await dropArea.dispatchEvent("dragenter", { dataTransfer: picture });
+  await expect(picker.getByText("Drop one picture to upload")).toBeVisible();
+  await dropArea.dispatchEvent("drop", { dataTransfer: picture });
   await expect(page.getByText("Crop the cover")).toBeVisible();
   await smallCopy;
   // Uploaded in the background: the picture first, then its small copy.

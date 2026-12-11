@@ -1,5 +1,5 @@
 import type { PictureSummary, PictureUsesResponse } from "@ink/schemas";
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { pictures as picturesApi } from "../lib/api";
 import {
   addPicture,
@@ -24,6 +24,7 @@ import { PictureGridSkeleton, PictureListSkeleton, Skeleton } from "../ui/Skelet
 import { TrashIcon } from "../ui/TrashIcon";
 import { AdSlot } from "./AdSlot";
 import { ChevronSideIcon, DownloadIcon, GridIcon, ListIcon, MenuIcon, NoteIcon } from "./icons";
+import { PictureDropHint, PictureGrid, pictureDropHighlight, usePictureDrop } from "./PictureLibrary";
 import { PictureThumb, PictureTile } from "./PictureTile";
 import { SideColumn } from "./SideColumn";
 
@@ -102,8 +103,6 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const dragDepth = useRef(0);
   const [message, setMessage] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
@@ -114,7 +113,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
   };
 
   const upload = async (files: File[]) => {
-    if (!files.length) return;
+    if (!files.length || uploadProgress) return;
     setMessage(null);
     setUploadProgress({ current: 1, total: files.length });
     let uploadedCount = 0;
@@ -139,30 +138,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
     if (files.length) await upload(files);
   };
 
-  const isFileDrag = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
-  const onDragEnter = (e: DragEvent) => {
-    if (!isFileDrag(e)) return;
-    e.preventDefault();
-    dragDepth.current++;
-    setDragging(true);
-  };
-  const onDragOver = (e: DragEvent) => {
-    if (!isFileDrag(e)) return;
-    e.preventDefault();
-  };
-  const onDragLeave = (e: DragEvent) => {
-    if (!isFileDrag(e)) return;
-    dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (dragDepth.current === 0) setDragging(false);
-  };
-  const onDrop = (e: DragEvent) => {
-    dragDepth.current = 0;
-    setDragging(false);
-    const files = [...e.dataTransfer.files].filter((file) => file.type.startsWith("image/"));
-    if (!files.length) return;
-    e.preventDefault();
-    void upload(files);
-  };
+  const { dragging, dropHandlers } = usePictureDrop((files) => void upload(files));
 
   const deleteInline = async (id: string) => {
     setDeletingId(id);
@@ -226,11 +202,8 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
       <FadeScroll
         inert={Boolean(open)}
         aria-hidden={Boolean(open)}
-        onDragEnter={onDragEnter}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        onDrop={onDrop}
-        className={`grow px-[var(--page-gutter)] transition-colors duration-150 ${dragging ? "bg-accent-soft/25 ring-2 ring-inset ring-accent/40" : ""} ${
+        {...dropHandlers}
+        className={`grow px-[var(--page-gutter)] transition-colors duration-150 ${dragging ? pictureDropHighlight : ""} ${
           wide ? "pb-12" : "pb-10"
         }`}
       >
@@ -257,9 +230,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
           </div>
 
           {dragging && (
-            <div role="status" className="mt-4 rounded-md border border-dashed border-accent bg-surface px-4 py-3 text-[13px] text-accent">
-              Drop pictures to upload
-            </div>
+            <PictureDropHint className="mt-4">Drop pictures to upload</PictureDropHint>
           )}
 
           {message && (
@@ -342,7 +313,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
               {filter === "unused" ? "Every picture is currently used in your writing." : "No pictures are used in your writing yet."}
             </p>
           ) : viewMode === "grid" ? (
-            <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
+            <PictureGrid className="mt-5">
               {filtered.map((item) => (
                 <PictureTile
                   key={item.id}
@@ -359,7 +330,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
                   onCancelDelete={() => setConfirmDeleteId(null)}
                 />
               ))}
-            </div>
+            </PictureGrid>
           ) : (
             <div className="mt-5 flex flex-col gap-6">
               {seasonGroups.map((group) => (
