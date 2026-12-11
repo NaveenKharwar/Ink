@@ -1,0 +1,19 @@
+meta {
+  name: Search without sign-in
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{baseUrl}}/api/search?q=kettle
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("search requires sign-in", () => expect(res.status).to.equal(401));
+}

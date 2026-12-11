@@ -150,6 +150,8 @@ export type SearchQuery = z.infer<typeof searchQuery>;
 export type MarkedLine = { text: string; marks: [number, number][] };
 export type SearchResult = Pick<Piece, "id" | "language" | "style" | "isFragment" | "createdAt" | "updatedAt"> & {
   firstLine: MarkedLine;
+  /** Title when it contains a searched word. */
+  titleMatch: MarkedLine | null;
   /** The line the words were found in, when it is not the first line. */
   match: MarkedLine | null;
 };

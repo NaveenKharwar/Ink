@@ -19,6 +19,9 @@ assert {
 }
 
 tests {
+  test("the second writer finds their own piece", () => {
+    expect(res.body.items.map((item) => item.id)).to.include(bru.interpolate("{{secondPieceId}}"));
+  });
   test("none of the first writer's pieces", () => {
     const body = JSON.stringify(res.body);
     [expect(bru.interpolate("{{pieceId}}")).to.have.length(36), expect(body).to.not.include(bru.interpolate("{{pieceId}}"))];

@@ -1,0 +1,23 @@
+meta {
+  name: Search with an invalid token
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{baseUrl}}/api/search?q=kettle
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: invalid-token
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("search rejects an invalid token", () => expect(res.status).to.equal(401));
+}

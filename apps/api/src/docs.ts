@@ -24,7 +24,7 @@ const libraryBody = z.object({
 const markedLine = z.object({ text: z.string(), marks: z.array(z.tuple([z.number().int(), z.number().int()])) });
 const searchResult = piece
   .pick({ id: true, language: true, style: true, isFragment: true, createdAt: true, updatedAt: true })
-  .extend({ firstLine: markedLine, match: markedLine.nullable() });
+  .extend({ firstLine: markedLine, match: markedLine.nullable(), titleMatch: markedLine.nullable() });
 const searchBody = z.object({ items: z.array(searchResult), close: z.array(searchResult) });
 const relatedNote = piece.pick({ id: true, title: true, language: true, style: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) });
 const relatedBody = z.object({ related: z.array(relatedNote), forgotten: z.array(relatedNote), loose: z.array(relatedNote), looked: z.boolean(), keptOut: z.boolean() });

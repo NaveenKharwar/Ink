@@ -113,7 +113,12 @@ test("the open picture is in the address (/pictures?id=<id>): Back closes it, a 
 test("open search is in the address as ?search, never the words typed: Back closes it, a piece from it replaces it", async ({ page }) => {
   await signIn(page);
   const word = `searchaddress${Date.now()}`;
-  const id = await write(page, "Notes", `A search address note ${word}`);
+  const line = "A search address note";
+  const id = await write(page, "Notes", line);
+  await page.getByRole("button", { name: `Rename: ${line}` }).click();
+  await page.getByRole("textbox", { name: "Name of this piece" }).fill(word);
+  await page.getByRole("textbox", { name: "Name of this piece" }).press("Enter");
+  await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/all?style=notes");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -125,7 +130,18 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await expect(page).toHaveURL(/\/all\?style=notes&search$/);
   await dialog.getByRole("combobox", { name: "Search" }).fill(word);
   await expect(dialog.getByRole("option").first()).toContainText(word);
+  await expect(dialog.getByRole("option").first()).toContainText(line);
+  await expect(dialog.getByRole("option").first().locator("mark")).toHaveText(word);
   expect(page.url()).not.toContain(word);
+
+  // Enter on Close closes the dialog instead of opening the active result.
+  await dialog.getByRole("button", { name: "Close search" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/all\?style=notes$/);
+  await page.keyboard.press("ControlOrMeta+k");
+  await dialog.getByRole("combobox", { name: "Search" }).fill(word);
+  await expect(dialog.getByRole("option").first()).toContainText(word);
 
   // Back closes search and keeps the list as it was.
   await page.goBack();
@@ -135,7 +151,8 @@ test("open search is in the address as ?search, never the words typed: Back clos
   // A piece opened from search takes the search step's place: Back returns to the list without search.
   await page.keyboard.press("ControlOrMeta+k");
   await dialog.getByRole("combobox", { name: "Search" }).fill(word);
-  await dialog.getByRole("option").first().click();
+  await expect(dialog.getByRole("option").first()).toContainText(word);
+  await dialog.getByRole("combobox", { name: "Search" }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`/p/${id}$`));
   await page.goBack();
   await expect(page).toHaveURL(/\/all\?style=notes$/);

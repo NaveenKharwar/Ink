@@ -659,6 +659,23 @@ test("search forgives a typo only when the exact words find nothing, and only in
   assert.equal((await search("moonlight")).length, 1);
 });
 
+test("search shows a matching title only to its writer, including typo matches", async () => {
+  const ctx = await setup();
+  const d = device();
+  d.write(["The rain gathers on the glass"]);
+  d.setMeta({ title: "Morning by the window", language: "en" });
+  const id = randomUUID();
+  await syncFrom(ctx, ASHA, id, d, null);
+  const search = async (q: string, user: string) => (await ctx.app.inject({ method: "GET", url: `/api/search?q=${q}&part=words`, headers: ctx.as(user) })).json().items;
+  const exact = await search("morning", ASHA);
+  assert.equal(exact[0].id, id);
+  assert.deepEqual(exact[0].titleMatch, { text: "Morning by the window", marks: [[0, 7]] });
+  assert.equal(exact[0].firstLine.text, "The rain gathers on the glass");
+  assert.deepEqual((await search("mornnig", ASHA))[0].titleMatch, exact[0].titleMatch);
+  assert.equal((await search("gathers", ASHA))[0].titleMatch, null);
+  assert.deepEqual(await search("morning", RAVI), []);
+});
+
 test("English pieces match by their exact words; Hinglish and unlabelled pieces match loosely", async () => {
   const ctx = await setup();
   const save = async (language: string | null, ...lines: string[]) => {
