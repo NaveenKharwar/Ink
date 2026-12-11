@@ -47,14 +47,14 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
   const listId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [before] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   // A modal dialog: focus goes back to where the writer was when it closes.
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
       if (before?.isConnected) before.focus();
     };
-  }, []);
+  }, [before]);
 
   const query = q.trim();
   useEffect(() => {
@@ -118,6 +118,8 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
   const results = [...words, ...close];
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Let the input method finish composing before handling Enter, Escape or arrows.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === "Tab") {
       // Keep Tab inside the dialog: from the last control back to the first, and the other way.
       const focusable = [...(dialog.current?.querySelectorAll<HTMLElement>("input, button") ?? [])];

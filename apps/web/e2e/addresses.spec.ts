@@ -123,8 +123,10 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await page.goto("/all?style=notes");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const dialog = page.getByRole("dialog", { name: "Search your writing" });
+  const menu = page.getByRole("button", { name: "Open menu" });
 
   // Opening adds one step; typing never reaches the address.
+  await menu.focus();
   await page.keyboard.press("ControlOrMeta+k");
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/\/all\?style=notes&search$/);
@@ -132,6 +134,12 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await expect(dialog.getByRole("option").first()).toContainText(word);
   await expect(dialog.getByRole("option").first()).toContainText(line);
   await expect(dialog.getByRole("option").first().locator("mark")).toHaveText(word);
+  // Enter used to accept an input-method composition must not open the result.
+  await dialog.getByRole("combobox", { name: "Search" }).evaluate((element) => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
+  });
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(/\/all\?style=notes&search$/);
   expect(page.url()).not.toContain(word);
 
   // Enter on Close closes the dialog instead of opening the active result.
@@ -139,6 +147,7 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/\/all\?style=notes$/);
+  await expect(menu).toBeFocused();
   await page.keyboard.press("ControlOrMeta+k");
   await dialog.getByRole("combobox", { name: "Search" }).fill(word);
   await expect(dialog.getByRole("option").first()).toContainText(word);
