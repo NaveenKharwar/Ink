@@ -12,9 +12,9 @@ import {
 } from "@ink/schemas";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { describeMatch, isLoose, openingLines, searchWords } from "./fold.js";
+import { describeMatch, excerpt, isLoose, markLine, openingLines, searchWords } from "./fold.js";
 import { InvalidUpdateError } from "./merge.js";
-import { describeNear, NEAR_POOL, nearest } from "./typo.js";
+import { describeNear, markNearLine, NEAR_POOL, nearest } from "./typo.js";
 import type { EmbeddingQueue } from "../embeddings/queue.js";
 import { MIN_CLOSE_SIMILARITY, type Meaning } from "../search/meaning.js";
 import type { PiecesRepo } from "./repo.js";
@@ -142,7 +142,7 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
         const [vector] = await meaning.embedder.embed([query.data.q], gone.signal);
         const found = vector ? await meaning.repo.closeTo(request.userId, vector, rows.map((r) => r.id), MIN_CLOSE_SIMILARITY, CLOSE_LIMIT) : [];
         close = found.map(({ id, text, language, style, isFragment, createdAt, updatedAt }) => ({
-          id, language, style, isFragment, createdAt, updatedAt, firstLine: { text: openingLines(text)[0] ?? "", marks: [] }, match: null
+          id, language, style, isFragment, createdAt, updatedAt, firstLine: { text: openingLines(text)[0] ?? "", marks: [] }, match: null, titleMatch: null
         }));
       } catch (err) {
         request.log.warn({ err }, "Search by meaning is unavailable; answering with words only.");
@@ -153,9 +153,14 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
       items:
         query.data.part === "close"
           ? []
-          : rows.map(({ id, text, language, style, isFragment, createdAt, updatedAt }) => ({
-              id, language, style, isFragment, createdAt, updatedAt, ...(typed ? describeNear(text, words) : describeMatch(text, query.data.q, isLoose(language)))
-            })),
+          : rows.map(({ id, title, text, language, style, isFragment, createdAt, updatedAt }) => {
+              const markedTitle = title ? (typed ? markNearLine(title, words) : markLine(title, words, isLoose(language))) : null;
+              return {
+                id, language, style, isFragment, createdAt, updatedAt,
+                titleMatch: markedTitle?.marks.length ? excerpt(markedTitle) : null,
+                ...(typed ? describeNear(text, words) : describeMatch(text, query.data.q, isLoose(language)))
+              };
+            }),
       close
     };
     return response;

@@ -6,7 +6,7 @@ import { deviceTimeZone, seasonText, type SeasonSet } from "../lib/seasons";
 import { CloseIcon, SearchIcon } from "./icons";
 import { FadeScroll } from "../ui/FadeScroll";
 
-type Result = { id: string; first: MarkedLine; match: MarkedLine | null; season: string; style: string | null };
+type Result = { id: string; first: MarkedLine; titleMatch: MarkedLine | null; match: MarkedLine | null; season: string; style: string | null };
 
 // A piece without a style is a Poem. The meta line names a style only when it is not a Poem, so
 // the usual case stays quiet and a Story or Notes stands out ("Monsoon 2025 · Story").
@@ -65,7 +65,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
     }
     setFailed(false);
     const abort = new AbortController();
-    const toResult = (r: SearchResult): Result => ({ id: r.id, first: r.firstLine, match: r.match, season: season(r.createdAt), style: styleName(r.style) });
+    const toResult = (r: SearchResult): Result => ({ id: r.id, first: r.firstLine, titleMatch: r.titleMatch, match: r.match, season: season(r.createdAt), style: styleName(r.style) });
     const timer = setTimeout(() => {
       pieces.search(query, abort.signal, "words").then(
         (res) => {
@@ -103,6 +103,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
     : recent.map((item) => ({
         id: item.id,
         first: { text: item.lines[0] ?? item.title ?? "Untitled", marks: [] },
+        titleMatch: null,
         match: null,
         season: season(item.createdAt),
         style: styleName(item.style)
@@ -130,13 +131,13 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
         first.focus();
       }
     } else if (e.key === "Escape") onClose();
-    else if (e.key === "ArrowDown" && results.length) {
+    else if (e.target === input.current && e.key === "ArrowDown" && results.length) {
       e.preventDefault();
       setActive((a) => (a + 1) % results.length);
-    } else if (e.key === "ArrowUp" && results.length) {
+    } else if (e.target === input.current && e.key === "ArrowUp" && results.length) {
       e.preventDefault();
       setActive((a) => (a - 1 + results.length) % results.length);
-    } else if (e.key === "Enter" && results[active]) {
+    } else if (e.target === input.current && e.key === "Enter" && results[active]) {
       e.preventDefault();
       onOpen(results[active]!.id);
     }
@@ -173,7 +174,8 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
       onMouseMove={() => active !== i && setActive(i)}
       className={`-mx-2 cursor-pointer rounded-md px-2 py-3 text-ink transition-colors duration-150 motion-reduce:transition-none ${i === active ? "bg-row-hover" : "hover:bg-row-hover"}`}
     >
-      <Marked line={r.first} className="line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]" />
+      {r.titleMatch && <Marked line={r.titleMatch} className="line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]" />}
+      <Marked line={r.first} className={r.titleMatch ? "mt-1 line-clamp-2 font-serif text-[0.9375rem] leading-[1.45] text-ink-muted" : "line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]"} />
       {r.match && <Marked line={r.match} className="mt-1 line-clamp-2 font-serif text-[0.9375rem] leading-[1.45] text-ink-muted" />}
       <div className="mt-1 text-[12px] leading-4 text-ink-muted">{r.style ? `${r.season} · ${r.style}` : r.season}</div>
     </li>

@@ -99,7 +99,7 @@ export async function nearest<T extends { text: string; title?: string | null }>
     .map((s) => s.piece);
 }
 
-function markLine(line: string, words: SearchWords): MarkedLine {
+export function markNearLine(line: string, words: SearchWords): MarkedLine {
   const marks: [number, number][] = [];
   for (const token of line.matchAll(TOKEN)) {
     const folded = evenDevanagari(token[0]);
@@ -112,7 +112,7 @@ function markLine(line: string, words: SearchWords): MarkedLine {
 export function describeNear(text: string, words: SearchWords): MatchDescription {
   const lines = text.split("\n").map((line) => line.trim());
   const first = Math.max(0, lines.findIndex((line) => line));
-  const marked = lines.map((line) => (line ? markLine(line, words) : { text: line, marks: [] as [number, number][] }));
+  const marked = lines.map((line) => (line ? markNearLine(line, words) : { text: line, marks: [] as [number, number][] }));
   const found = marked.findIndex((m) => m.marks.length > 0);
   return {
     firstLine: excerpt(marked[first] ?? { text: "", marks: [] }),

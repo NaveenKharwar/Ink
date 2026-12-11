@@ -140,7 +140,7 @@ const fold = (text: string) => ({ even: evenDevanagari(text), latin: latin(text)
 export type MarkedLine = { text: string; marks: [number, number][] };
 
 // Marks whole words of the line that hold one of the searched words.
-function markLine(line: string, words: SearchWords, loose: boolean): MarkedLine {
+export function markLine(line: string, words: SearchWords, loose: boolean): MarkedLine {
   const marks: [number, number][] = [];
   for (const token of line.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
     const folded = fold(token[0]);
