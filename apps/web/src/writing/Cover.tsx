@@ -1,6 +1,6 @@
 import type { CoverStyle, PieceCover } from "@ink/schemas";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { coverLayout } from "../lib/coverLayout";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { COVER_ASPECT, coverLayout } from "../lib/coverLayout";
 import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
 import { cachedPictureDimensions, cachedPicturePreview, rememberPictureDimensions, usePicture } from "../lib/pictures";
 import { Loader } from "../ui/Loader";
@@ -101,8 +101,7 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
   };
 
   return (
-    <div className="group relative">
-      <CoverBand cover={cover} coverStyle={activeStyle} onTap={() => !wide && setTapped(!tapped)} />
+    <CoverBand cover={cover} coverStyle={activeStyle} onTap={() => !wide && setTapped(!tapped)}>
       {!focusMode && (
         <>
           <PictureOptions
@@ -163,32 +162,29 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
         </>
       )}
       {picker}
-    </div>
+    </CoverBand>
   );
 }
 
 // The picture itself, placed so the writer's crop shows (lib/coverLayout.ts) in this piece's or the device's cover style.
-function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle: CoverStyle; onTap: () => void }) {
+function CoverBand({ cover, coverStyle, onTap, children }: {
+  cover: PieceCover;
+  coverStyle: CoverStyle;
+  onTap: () => void;
+  children: ReactNode;
+}) {
   const url = usePicture(cover.id);
-  const band = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [natural, setNatural] = useState<{ id: string; width: number; height: number } | null>(() => {
     const cached = cachedPictureDimensions(cover.id);
     return cached ? { id: cover.id, ...cached } : null;
   });
 
-  useLayoutEffect(() => {
-    const el = band.current;
-    if (!el) return;
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [coverStyle]);
-
   const activeNatural = natural?.id === cover.id ? natural : cachedPictureDimensions(cover.id);
-  const at = size && url && url !== "failed" && activeNatural ? coverLayout(activeNatural, cover.crop, size) : null;
+  const at = activeNatural ? coverLayout(activeNatural, cover.crop) : null;
+  const aspectRatio = at?.aspectRatio ?? COVER_ASPECT;
+  const imageStyle = at ? { width: at.width, height: at.height, left: at.left, top: at.top } : undefined;
+  const loaded = Boolean(at && url && url !== "failed");
+  const mounted = coverStyle === "mounted";
   const maskStyle: React.CSSProperties | undefined =
     coverStyle === "curve"
       ? { WebkitMaskImage: CURVE_MASK, maskImage: CURVE_MASK, WebkitMaskSize: "100% 100%", maskSize: "100% 100%" }
@@ -197,54 +193,54 @@ function CoverBand({ cover, coverStyle, onTap }: { cover: PieceCover; coverStyle
         : undefined;
 
   return (
-    <div className={coverStyle === "mounted" ? "px-[var(--page-gutter)] pt-2" : undefined}>
-      <div
-        ref={band}
-        onClick={onTap}
-        style={maskStyle}
-        className={`relative h-[var(--cover-height)] overflow-hidden ${
-          coverStyle === "mounted" ? "mx-auto max-w-[640px] rounded-panel" : "w-full"
-        }`}
-      >
-        {!at && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            {url === "failed" ? (
-              <span className="font-sans text-[13px] text-ink-muted">This picture couldn’t be loaded.</span>
-            ) : (
-              <>
-                {(cover.preview ?? cachedPicturePreview(cover.id)) && (
-                  <img
-                    src={(cover.preview ?? cachedPicturePreview(cover.id))!}
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 block h-full w-full scale-110 object-cover blur-md"
-                    style={{
-                      objectPosition: `${cover.crop.x + cover.crop.width / 2}% ${cover.crop.y + cover.crop.height / 2}%`
-                    }}
-                  />
-                )}
-                <Loader delayMs={150} size={20} label="Loading the cover" className="relative" />
-              </>
-            )}
-          </div>
-        )}
-        {url && url !== "failed" && (
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            onLoad={(e) => {
-              const dims = { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight };
-              rememberPictureDimensions(cover.id, dims);
-              setNatural({ id: cover.id, ...dims });
-            }}
-            className={`pointer-events-none absolute max-w-none select-none ${at ? "" : "opacity-0"}`}
-            style={at ? { width: at.width, height: at.height, left: at.left, top: at.top } : undefined}
-          />
-        )}
-        {coverStyle === "vignette" && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/20 to-transparent" />
-        )}
+    <div className={mounted ? "px-[var(--page-gutter)] pt-2" : undefined}>
+      <div className={`group relative w-full${mounted ? " mx-auto max-w-[640px]" : ""}`}>
+        <div
+          data-testid="piece-cover"
+          onClick={onTap}
+          style={{ ...maskStyle, aspectRatio }}
+          className={`relative w-full overflow-hidden${mounted ? " rounded-panel" : ""}`}
+        >
+          {!loaded && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              {url === "failed" ? (
+                <span className="font-sans text-[13px] text-ink-muted">This picture couldn’t be loaded.</span>
+              ) : (
+                <>
+                  {(cover.preview ?? cachedPicturePreview(cover.id)) && (
+                    <img
+                      src={(cover.preview ?? cachedPicturePreview(cover.id))!}
+                      alt=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute block max-w-none blur-md"
+                      style={imageStyle ?? { inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  )}
+                  <Loader delayMs={150} size={20} label="Loading the cover" className="relative" />
+                </>
+              )}
+            </div>
+          )}
+          {url && url !== "failed" && (
+            <img
+              data-testid="cover-image"
+              src={url}
+              alt=""
+              draggable={false}
+              onLoad={(e) => {
+                const dims = { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight };
+                rememberPictureDimensions(cover.id, dims);
+                setNatural({ id: cover.id, ...dims });
+              }}
+              className={`pointer-events-none absolute max-w-none select-none ${loaded ? "" : "opacity-0"}`}
+              style={imageStyle}
+            />
+          )}
+          {coverStyle === "vignette" && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/20 to-transparent" />
+          )}
+        </div>
+        {children}
       </div>
     </div>
   );

@@ -700,12 +700,9 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           }
           style={
             useTrack
-              ? inFocus
-                ? ({ "--cover-height": "clamp(190px, 26vw, 340px)" } as React.CSSProperties)
-                : undefined
+              ? undefined
               : {
                   width: reading ? reading.page : inFocus ? "100%" : "var(--paper-width)",
-                  ...(inFocus ? ({ "--cover-height": "clamp(190px, 26vw, 340px)" } as React.CSSProperties) : null),
                   ...(narrowPage ? ({ "--page-gutter": "24px" } as React.CSSProperties) : null)
                 }
           }

@@ -96,6 +96,7 @@ export function PictureTile({
         type="button"
         onClick={onClick}
         aria-label={label}
+        disabled={busy}
         className={`group relative aspect-square cursor-pointer overflow-hidden rounded-md border-0 bg-ground p-0 ${focusRing}`}
       >
         <PictureThumb id={id} preview={preview} hoverScale />
@@ -198,6 +199,7 @@ export function UploadTile({ busy, onClick }: { busy: boolean; onClick: () => vo
         </svg>
       )}
       {busy ? "Adding…" : "Upload a picture"}
+      {!busy && <span aria-hidden="true" className="hidden text-[12px] wide:block">or drop one here</span>}
     </button>
   );
 }

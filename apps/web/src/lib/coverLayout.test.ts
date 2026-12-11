@@ -1,43 +1,48 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COVER_ASPECT, coverLayout, middleCrop } from "./coverLayout.ts";
+import { COVER_ASPECT, coverLayout, tidyCrop } from "./coverLayout.ts";
 
-const photo = { width: 2400, height: 1600 };
-const desktop = { width: 820, height: 280 };
-const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.01, `${a} ≈ ${b}`);
+const near = (actual: number, expected: number) =>
+  assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} ≈ ${expected}`);
 
-test("on desktop the chosen crop fills the band exactly", () => {
-  // A strip across the top third, in the cover's shape.
-  const crop = { x: 0, y: 0, width: 100, height: ((2400 / COVER_ASPECT) / 1600) * 100 };
-  const at = coverLayout(photo, crop, desktop);
-  near(at.width, 820);
-  near(at.top, 0);
-  near(at.left, 0);
+for (const [shape, photo] of Object.entries({
+  landscape: { width: 2400, height: 1600 },
+  portrait: { width: 900, height: 2400 },
+  square: { width: 1200, height: 1200 },
+  panorama: { width: 2400, height: 200 }
+})) {
+  test(`preserves every edge of a ${shape} crop from phone to desktop`, () => {
+    for (const zoom of [1, 1.75, 3]) {
+      const width = Math.min(100, (100 * COVER_ASPECT * photo.height) / photo.width) / zoom;
+      const height = (width * photo.width) / (COVER_ASPECT * photo.height);
+      const crop = { x: (100 - width) * 0.8, y: 0, width, height };
+      const at = coverLayout(photo, crop);
+
+      for (const frameWidth of [390, 768, 820, 996]) {
+        const frameHeight = frameWidth / at.aspectRatio;
+        const imageWidth = (frameWidth * parseFloat(at.width)) / 100;
+        const imageHeight = (frameHeight * parseFloat(at.height)) / 100;
+        const left = (frameWidth * parseFloat(at.left)) / 100;
+        const top = (frameHeight * parseFloat(at.top)) / 100;
+
+        near(imageWidth / imageHeight, photo.width / photo.height);
+        near((-left / imageWidth) * 100, crop.x);
+        near((-top / imageHeight) * 100, crop.y);
+        near((frameWidth / imageWidth) * 100, crop.width);
+        near((frameHeight / imageHeight) * 100, crop.height);
+      }
+    }
+  });
+}
+
+test("a saved 820:220 crop retains its original shape", () => {
+  const photo = { width: 2400, height: 1600 };
+  const crop = { x: 30, y: 50, width: 50, height: (1200 / (820 / 220) / 1600) * 100 };
+  near(coverLayout(photo, crop).aspectRatio, 820 / 220);
 });
 
-test("a zoomed-in crop is enlarged and centred", () => {
-  const crop = { x: 25, y: 40, width: 50, height: ((1200 / COVER_ASPECT) / 1600) * 100 };
-  const at = coverLayout(photo, crop, desktop);
-  near(at.width, 1640);
-  near(at.left, 410 - 0.5 * 1640);
-});
-
-test("a taller band (phone) shows more around the crop but never an empty edge", () => {
-  const crop = { x: 0, y: 0, width: 100, height: 20 };
-  const at = coverLayout(photo, crop, { width: 390, height: 150 });
-  assert.ok(at.width >= 390 && at.height >= 150);
-  assert.ok(at.left <= 0 && at.left >= 390 - at.width);
-  assert.ok(at.top <= 0 && at.top >= 150 - at.height);
-});
-
-test("the starting crop is the cover's shape across the middle", () => {
-  const wide = middleCrop(photo);
-  assert.equal(wide.x, 0);
-  near(wide.width, 100);
-  near((wide.width / 100) * 2400 / ((wide.height / 100) * 1600), COVER_ASPECT);
-  near(wide.y + wide.height / 2, 50);
-  const panorama = middleCrop({ width: 6000, height: 1000 });
-  near(panorama.height, 100);
-  near(panorama.x + panorama.width / 2, 50);
+test("clamps historical rounding at the picture edge without rounding edits further", () => {
+  const crop = { x: 70.001, y: 85, width: 30, height: 14.123456 };
+  assert.deepEqual(tidyCrop(crop), { ...crop, x: 70 });
 });
