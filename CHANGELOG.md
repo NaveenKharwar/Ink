@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/NaveenKharwar/Ink/compare/v0.7.1...v0.7.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **web:** preserve cover crops and share picker UI ([#117](https://github.com/NaveenKharwar/Ink/issues/117)) ([8deb984](https://github.com/NaveenKharwar/Ink/commit/8deb98447f2e5401c8c541c631b3b1f617bdb36e))
+
 ## [0.7.1](https://github.com/NaveenKharwar/Ink/compare/v0.7.0...v0.7.1) (2026-12-09)
 
 
