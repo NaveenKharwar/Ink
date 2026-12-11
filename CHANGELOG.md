@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.3](https://github.com/NaveenKharwar/Ink/compare/v0.7.2...v0.7.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **search:** clarify matches and keyboard controls ([#119](https://github.com/NaveenKharwar/Ink/issues/119)) ([39d133d](https://github.com/NaveenKharwar/Ink/commit/39d133d16311129236af37dd16b341a6d52fb1dc))
+* **search:** preserve composition and focus ([#121](https://github.com/NaveenKharwar/Ink/issues/121)) ([7ce7899](https://github.com/NaveenKharwar/Ink/commit/7ce789987b334d07c3a961e4acdf3921045b8bd2))
+
 ## [0.7.2](https://github.com/NaveenKharwar/Ink/compare/v0.7.1...v0.7.2) (2026-12-11)
 
 
