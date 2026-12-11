@@ -1,4 +1,8 @@
 {
+  "0.7.3": [
+    "Search shows a matching title so you can see why a piece was found.",
+    "Search keyboard controls respect the focused button and return focus when Search closes."
+  ],
   "0.7.2": [
     "Cover pictures keep the crop you choose across screen sizes.",
     "Choose a picture from the updated picker or drag one in to upload."
