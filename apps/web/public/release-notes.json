@@ -1,4 +1,8 @@
 {
+  "0.7.2": [
+    "Cover pictures keep the crop you choose across screen sizes.",
+    "Choose a picture from the updated picker or drag one in to upload."
+  ],
   "0.7.1": [
     "Improved left sidebar hierarchy, spacing, and keyboard accessibility across Paper, Saffron, and Night.",
     "Refined Echoes sidebar spacing, layout, and accessibility.",
