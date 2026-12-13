@@ -7,7 +7,7 @@ import { memoryPictureStore } from "../pictures/store.js";
 import type { PiecesRepo } from "../pieces/repo.js";
 import { noticeCrosses, noticeOne, noticeRepeats, noticeReturn } from "./noticed.js";
 import { rankRelated, type Candidate } from "./rank.js";
-import type { RelatedRepo } from "./repo.js";
+import { memoryRelatedRepo, type RelatedRepo } from "./repo.js";
 
 const ASHA = "11111111-1111-4111-8111-111111111111";
 const RAVI = "22222222-2222-4222-8222-222222222222";
@@ -347,4 +347,84 @@ test("the log file gets the same lines as the terminal, with a readable time", a
   assert.match(text, /"time":"\d{4}-\d\d-\d\dT[\d:.]+Z"/);
   assert.match(text, /Related looked/);
   assert.doesNotMatch(text, /kettle/);
+});
+
+test("Echoes excludes Hinglish (hi-Latn) symmetrically from semantic and lexical matching, while keeping en, hi, mixed, and NULL eligible", () => {
+  const long = (tail: string) =>
+    `${tail} and the evening stayed quiet over the courtyard while the kettle cooled on the sill and the lantern flickered against the brick wall for a very long time`;
+  const currentEn: Candidate = { ...piece(A, "The kettle and the rain at dusk", "2026-09-29T00:00:00Z"), language: "en" };
+  const currentHiLatn: Candidate = { ...piece(A, "Raat bhar kettle aur rain on the window", "2026-09-29T00:00:00Z"), language: "hi-Latn" };
+  const currentNull: Candidate = { ...piece(A, "The kettle and the rain at dusk", "2026-09-29T00:00:00Z"), language: null };
+
+  const hiLatnRelated: Candidate = { ...piece("hl-rel", long("Raat bhar kettle aur rain"), "2026-09-01T00:00:00Z"), language: "hi-Latn", similarity: 0.92 };
+  const hiLatnForgotten: Candidate = { ...piece("hl-forg", long("Purani kettle aur rain"), "2025-01-01T00:00:00Z"), language: "hi-Latn", similarity: 0.91 };
+  const hiLatnLoose: Candidate = { ...piece("hl-loose", "kettle aur rain shaam ko", "2026-09-10T00:00:00Z"), language: "hi-Latn", similarity: 0.9 };
+  const hiLatnLexical: Candidate = { ...piece("hl-lex", "kettle rain dusk", "2026-09-12T00:00:00Z"), language: "hi-Latn", similarity: null };
+
+  const enMatch: Candidate = { ...piece("en-1", long("A quiet English page"), "2026-09-05T00:00:00Z"), language: "en", similarity: 0.72 };
+  const hiMatch: Candidate = { ...piece("hi-1", long("बारिश और शाम की चाय"), "2026-09-04T00:00:00Z"), language: "hi", similarity: 0.7 };
+  const mixedMatch: Candidate = { ...piece("mix-1", long("Rain और chai on the terrace"), "2026-09-03T00:00:00Z"), language: "mixed", similarity: 0.68 };
+  const nullMatch: Candidate = { ...piece("null-1", long("Unclassified evening notes"), "2026-09-02T00:00:00Z"), language: null, similarity: 0.66 };
+  const lexicalEligible: Candidate = { ...piece("en-lex", "kettle dusk rain", "2026-09-06T00:00:00Z"), language: "en", similarity: null };
+  const oldEligible: Candidate = { ...piece("old-1", long("Old monsoon notebook"), "2025-01-01T00:00:00Z"), language: "hi", similarity: 0.75 };
+
+  // Hinglish current piece gets no Echoes at all (neither semantic nor lexical).
+  const forHiLatn = rankRelated(currentHiLatn, [enMatch, hiMatch, mixedMatch, nullMatch, lexicalEligible, oldEligible, hiLatnRelated], NOW);
+  assert.deepEqual(forHiLatn, { related: [], forgotten: [], loose: [], looked: true });
+
+  // Eligible current piece excludes all hi-Latn candidates across all three sections (embedded or lexical).
+  const forEn = rankRelated(currentEn, [hiLatnRelated, hiLatnForgotten, hiLatnLoose, hiLatnLexical, enMatch, hiMatch, mixedMatch, nullMatch, lexicalEligible, oldEligible], NOW);
+  assert.deepEqual(forEn.forgotten.map((n) => n.id), ["old-1"]);
+  assert.deepEqual(forEn.loose.map((n) => n.id), ["en-lex"]);
+  assert.deepEqual(forEn.related.map((n) => n.id), ["en-1", "hi-1", "mix-1", "null-1"]);
+
+  // NULL-language current piece remains eligible and still excludes hi-Latn candidates.
+  const forNull = rankRelated(currentNull, [hiLatnRelated, hiMatch], NOW);
+  assert.deepEqual(forNull.related.map((n) => n.id), ["hi-1"]);
+});
+
+test("memoryRelatedRepo excludes Hinglish symmetrically, skips Forgotten rest for Hinglish current pieces, and preserves NULL eligibility", async () => {
+  const rows = new Map<string, { id: string; userId: string; title: string | null; text: string; language: Candidate["language"]; style: Candidate["style"]; includeInMemory: boolean; createdAt: string; updatedAt: string }>();
+  const vectors = new Map<string, number[]>();
+  const put = (id: string, text: string, language: Candidate["language"], updatedAt: string) => {
+    rows.set(`${ASHA}|${id}`, { id, userId: ASHA, title: null, text, language, style: "poem", includeInMemory: true, createdAt: updatedAt, updatedAt });
+    vectors.set(id, [1, 0, 0]);
+  };
+  const pieces = {
+    async get(userId: string, id: string) { return rows.get(`${userId}|${id}`) ?? null; },
+    async library(userId: string) { return [...rows.values()].filter((r) => r.userId === userId); }
+  } as unknown as PiecesRepo;
+  const oldBody = "Old monsoon notebook page that stretches well past one hundred and sixty characters so it lands in Forgotten rather than Loose lines when ranked by Echoes";
+  const [HL_CUR, HL_CAND, EN_CUR, NULL_CAND, OLD_EN] = [
+    "10000000-0000-4000-8000-000000000001",
+    "10000000-0000-4000-8000-000000000002",
+    "10000000-0000-4000-8000-000000000003",
+    "10000000-0000-4000-8000-000000000004",
+    "10000000-0000-4000-8000-000000000005"
+  ];
+  put(HL_CUR, "Raat bhar baarish on the roof", "hi-Latn", "2026-09-29T00:00:00Z");
+  put(HL_CAND, "Shaam ki baarish on the roof", "hi-Latn", "2026-09-28T00:00:00Z");
+  put(EN_CUR, "Rain on the tin roof tonight", "en", "2026-09-29T00:00:00Z");
+  put(NULL_CAND, "Unlabelled rain notes on the porch", null, "2026-09-27T00:00:00Z");
+  put(OLD_EN, oldBody, "en", "2025-01-01T00:00:00Z");
+
+  const repo = memoryRelatedRepo(pieces, vectors);
+  const hlFound = await repo.candidates(ASHA, HL_CUR);
+  assert.ok(hlFound);
+  assert.equal(hlFound.keptOut, false);
+  assert.deepEqual(hlFound.others, []);
+
+  // Calling the route for a Hinglish current piece returns empty Echoes and does NOT rest OLD_EN.
+  const verify: VerifyToken = async () => ({ userId: ASHA });
+  const app = await buildApp({ repo: pieces, related: repo, pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() }, verify });
+  const resHl = await app.inject({ method: "GET", url: `/api/pieces/${HL_CUR}/related`, headers: { authorization: "Bearer token" } });
+  assert.equal(resHl.statusCode, 200);
+  assert.deepEqual(resHl.json(), { related: [], forgotten: [], loose: [], looked: true, keptOut: false });
+
+  // Now opening an English piece still receives OLD_EN in Forgotten and NULL_CAND, never HL_CUR or HL_CAND.
+  const enFound = await repo.candidates(ASHA, EN_CUR);
+  assert.ok(enFound);
+  assert.deepEqual(enFound.others.map((o) => o.id).sort(), [NULL_CAND, OLD_EN].sort());
+  assert.equal(enFound.others.find((o) => o.id === OLD_EN)?.shownAt, null);
+  await app.close();
 });

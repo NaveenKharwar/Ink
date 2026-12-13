@@ -82,14 +82,17 @@ export function rankWithPicks(current: Candidate, others: Candidate[], now: Date
   const mine = wordsOf(current.text);
   // A blank or one-word page has nothing to be close to: the panel says "Nothing yet".
   if (mine.size === 0 || wordCount(current.text) < MIN_WORDS) return { ranked: { related: [], forgotten: [], loose: [], looked: false }, trace: { considered: 0, withoutVector: 0, picks: [] } };
+  // Hinglish is left out of Echoes until memory features cover it.
+  if (current.language === "hi-Latn") return { ranked: { related: [], forgotten: [], loose: [], looked: true }, trace: { considered: 0, withoutVector: 0, picks: [] } };
 
-  // Noise out: pieces too short to be a line, copies of the page being written, and the same words
-  // written twice (the newest of those is kept).
+  // Noise out: Hinglish pieces, pieces too short to be a line, copies of the page being written, and
+  // the same words written twice (the newest of those is kept).
   const mineSame = sameness(current.text);
   const seen = new Set<string>();
   const candidates = [...others]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .filter((piece) => {
+      if (piece.language === "hi-Latn") return false;
       if (wordCount(piece.text) < MIN_WORDS) return false;
       const same = sameness(piece.text);
       if (same === mineSame || seen.has(same)) return false;
