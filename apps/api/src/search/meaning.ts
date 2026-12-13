@@ -48,7 +48,7 @@ export function pgMeaningRepo(db: pg.Pool): MeaningRepo {
         `select p.id, left(p.text, 1000) as text, p.language, p.style, p.is_fragment, p.created_at, p.updated_at
          from piece_embeddings e
          join pieces p on p.id = e.piece_id and p.user_id = $1
-         where e.user_id = $1 and p.include_in_memory and p.language <> 'hi-Latn'
+         where e.user_id = $1 and p.include_in_memory and p.language is distinct from 'hi-Latn'
            and cardinality(regexp_split_to_array(btrim(p.text), '\\s+')) >= $6
            and p.id <> all($2::uuid[])
            and 1 - (e.embedding operator(extensions.<=>) $3::extensions.vector) >= $4
