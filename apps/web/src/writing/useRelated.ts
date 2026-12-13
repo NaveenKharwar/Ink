@@ -1,97 +1,54 @@
-import type { RelatedNote, RelatedResponse } from "@ink/schemas";
+import type { RelatedNote } from "@ink/schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pieces } from "../lib/api";
+import { createRelatedLoader, EMPTY_RELATED, type RelatedState } from "../lib/relatedFetch";
 import { onSaved } from "../lib/savedEvents";
 
-const EMPTY: RelatedResponse = { related: [], forgotten: [], loose: [], looked: false, keptOut: false };
-// The panel looks again this long after the writer's last save, so it never shifts while they type.
-const AFTER_SAVE_MS = 8000;
-// Once more after the server has had time to make the piece's vector (it waits for 30 s of quiet),
-// so a new piece stops showing shared-word matches without another save.
-const AFTER_VECTOR_MS = 50000;
-
-export type Related = RelatedResponse & {
-  /** False until the first answer arrives (or when there is no saved piece yet). */
-  ready: boolean;
-  /** Asked, and no answer yet: the panel shows the loader instead of an empty page. */
-  loading: boolean;
-  /** The last look failed and nothing is shown yet (the server could not be reached). */
-  failed: boolean;
-  /** The server has answered for this piece, so it is on the server and the panel can offer to keep it out. */
-  known: boolean;
-  /** The piece has been saved to the server, here or in an earlier visit: it can be deleted. */
-  onServer: boolean;
+export type Related = RelatedState & {
   /** Looks again now. */
   retry: () => void;
 };
 
 /**
- * What Echoes shows beside a piece. Looks when the piece opens and a few seconds
- * after each save. A piece that is not on the server yet (`exists` is false) is not asked about
- * until its first save.
+ * What Echoes shows beside a piece. Looks when Echoes is visible (on open and after saves).
+ * A piece that is not on the server yet (`exists` is false) is not asked about until its first save.
  */
-export function useRelated(pieceId: string | null, exists: boolean): Related {
-  const [data, setData] = useState<RelatedResponse>(EMPTY);
-  const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [known, setKnown] = useState(false);
-  const [tick, setTick] = useState(0);
-  const [saved, setSaved] = useState(false);
-  const refresh = useCallback(() => setTick((n) => n + 1), []);
+export function useRelated(pieceId: string | null, exists: boolean, visible = true): Related {
+  const loaderRef = useRef<ReturnType<typeof createRelatedLoader> | null>(null);
+  const [state, setState] = useState<RelatedState>(() => ({
+    ...EMPTY_RELATED,
+    ready: false,
+    loading: false,
+    failed: false,
+    known: false,
+    onServer: exists
+  }));
 
   useEffect(() => {
-    setData(EMPTY);
-    setReady(false);
-    setFailed(false);
-    setKnown(false);
-    setSaved(false);
-  }, [pieceId]);
+    const loader = createRelatedLoader({ fetchRelated: pieces.related }, setState);
+    loaderRef.current = loader;
+    return () => {
+      loader.dispose();
+      loaderRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
-    if (!pieceId || !(exists || saved)) return;
-    const controller = new AbortController();
-    pieces.related(pieceId, controller.signal).then(
-      (res) => {
-        if (controller.signal.aborted) return;
-        setData(res);
-        setFailed(false);
-        setKnown(true);
-        setReady(true);
-      },
-      (err: { status?: number; name?: string }) => {
-        if (controller.signal.aborted || err?.name === "AbortError") return;
-        // 404: a new piece the server has not seen yet. Anything else: keep what is shown.
-        if (err?.status === 404) {
-          setData(EMPTY);
-          setFailed(false);
-        } else setFailed(true);
-        setReady(true);
-      }
-    );
-    return () => controller.abort();
-  }, [pieceId, exists, saved, tick]);
+    loaderRef.current?.update({ pieceId, exists, visible });
+  }, [pieceId, exists, visible]);
 
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const laterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (!pieceId) return;
-    const stop = onSaved(pieceId, () => {
-      setSaved(true);
-      clearTimeout(timer.current);
-      clearTimeout(laterTimer.current);
-      timer.current = setTimeout(refresh, AFTER_SAVE_MS);
-      laterTimer.current = setTimeout(refresh, AFTER_VECTOR_MS);
+    return onSaved(pieceId, () => {
+      loaderRef.current?.noteSaved(pieceId);
     });
-    return () => {
-      stop();
-      clearTimeout(timer.current);
-      clearTimeout(laterTimer.current);
-    };
-  }, [pieceId, refresh]);
+  }, [pieceId]);
 
-  const asked = !!pieceId && (exists || saved);
-  const nothingShown = data.related.length + data.forgotten.length + data.loose.length === 0;
-  return { ...data, ready, known, onServer: exists || saved, loading: asked && !ready, failed: failed && nothingShown, retry: refresh };
+  const retry = useCallback(() => {
+    loaderRef.current?.retry();
+  }, []);
+
+  return { ...state, retry };
 }
 
 export type Dismissal = "undo" | "gone";
