@@ -82,3 +82,42 @@ test("a vector can only be saved under the piece's own writer", async () => {
   const id = await piece(asha, [["Mine"]]);
   await assert.rejects(save(id, ravi, vector(3)));
 });
+
+test("Echoes excludes Hinglish (hi-Latn) symmetrically while keeping en, hi, mixed, and NULL-language pieces eligible", async () => {
+  const asha = await writer();
+  const currentEn = await piece(asha, [["Rain on the tin roof at dusk"]], { language: "en" });
+  const currentNull = await piece(asha, [["Evening rain over the yard"]], { language: null });
+  const hiCand = await piece(asha, [["बारिश और शाम की चाय"]], { language: "hi" });
+  const mixedCand = await piece(asha, [["Rain और chai on the terrace"]], { language: "mixed" });
+  const hiLatnEmbedded = await piece(asha, [["Raat bhar tin ki chhat par baarish"]], { language: "hi-Latn" });
+  const hiLatnUnembedded = await piece(asha, [["Tin roof par baarish at dusk"]], { language: "hi-Latn" });
+  const enUnembedded = await piece(asha, [["Quiet dusk rain on the porch"]], { language: "en" });
+
+  await save(currentEn, asha, vector(9));
+  await save(currentNull, asha, vector(9));
+  await save(hiCand, asha, vector(9));
+  await save(mixedCand, asha, vector(9));
+  await save(hiLatnEmbedded, asha, vector(9));
+
+  // Hinglish current piece gets no candidates (and keptOut stays false).
+  const forHiLatn = await related.candidates(asha, hiLatnEmbedded);
+  assert.ok(forHiLatn);
+  assert.equal(forHiLatn.keptOut, false);
+  assert.deepEqual(forHiLatn.others, []);
+
+  // English current piece sees NULL, Hindi, mixed, and unembedded English candidates, never hi-Latn.
+  const forEn = await related.candidates(asha, currentEn);
+  assert.ok(forEn);
+  assert.deepEqual(
+    forEn.others.map((o) => o.id).sort(),
+    [currentNull, hiCand, mixedCand, enUnembedded].sort()
+  );
+
+  // NULL-language current piece remains eligible and still excludes hi-Latn candidates.
+  const forNull = await related.candidates(asha, currentNull);
+  assert.ok(forNull);
+  assert.deepEqual(
+    forNull.others.map((o) => o.id).sort(),
+    [currentEn, hiCand, mixedCand, enUnembedded].sort()
+  );
+});

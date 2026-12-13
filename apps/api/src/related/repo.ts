@@ -75,6 +75,7 @@ export function pgRelatedRepo(db: pg.Pool): RelatedRepo {
       if (!mine[0]) return null;
       const current = toCandidate(mine[0]);
       if (!mine[0].include_in_memory) return { current, others: [], keptOut: true };
+      if (current.language === "hi-Latn") return { current, others: [], keptOut: false };
       // Similarity is null when either piece has no vector yet; those fall back to shared words.
       // Candidates are the most recently edited pieces AND the closest ones by vector, so a very old
       // piece (what Forgotten is for) is still looked at in a large archive. Without a vector the
@@ -89,7 +90,7 @@ export function pgRelatedRepo(db: pg.Pool): RelatedRepo {
            left join forgotten_shown f on f.piece_id = p.id and f.user_id = $1
            left join piece_embeddings e on e.piece_id = p.id and e.user_id = $1
            left join piece_embeddings c on c.piece_id = $2 and c.user_id = $1
-           where p.user_id = $1 and p.id <> $2 and p.include_in_memory and btrim(p.text) <> ''
+           where p.user_id = $1 and p.id <> $2 and p.include_in_memory and p.language is distinct from 'hi-Latn' and btrim(p.text) <> ''
              and not exists (
                select 1 from related_dismissals d where d.user_id = $1 and d.piece_id = $2 and d.other_id = p.id
              )
@@ -166,16 +167,19 @@ export function memoryRelatedRepo(pieces: PiecesRepo, vectors: Map<string, numbe
     async candidates(userId, pieceId) {
       const mine = await pieces.get(userId, pieceId);
       if (!mine) return null;
+      const current = toCandidate(mine);
+      if (!mine.includeInMemory) return { current, others: [], keptOut: true };
+      if (current.language === "hi-Latn") return { current, others: [], keptOut: false };
       const all = await pieces.library(userId);
       const others = all
-        .filter((p) => p.id !== pieceId && p.includeInMemory && p.text.trim() !== "" && !hidden.has(key(userId, pieceId, p.id)))
+        .filter((p) => p.id !== pieceId && p.includeInMemory && p.language !== "hi-Latn" && p.text.trim() !== "" && !hidden.has(key(userId, pieceId, p.id)))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((p) => {
           const a = vectors.get(pieceId), b = vectors.get(p.id);
           const seen = shown.get(`${userId}|${p.id}`);
           return { ...toCandidate(p), similarity: a && b ? cosine(a, b) : null, shownAt: seen?.at ?? null, shownFor: seen?.for ?? null };
         });
-      return { current: toCandidate(mine), others: mine.includeInMemory ? others : [], keptOut: !mine.includeInMemory };
+      return { current, others, keptOut: false };
     },
     async markShown(userId, pieceId, shownIds) {
       for (const id of shownIds) shown.set(`${userId}|${id}`, { at: new Date().toISOString(), for: pieceId });
