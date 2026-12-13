@@ -52,7 +52,7 @@ const linkClass =
 // own options: a switch for whether Ink remembers it, then, set apart, Delete. A kept-out piece has no
 // notes, and the panel says so.
 export function EchoesPanel({ phone = false, fullHeight = false, shown = true, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted }: Props) {
-  const found = useRelated(pieceId, exists);
+  const found = useRelated(pieceId, exists, shown);
   const dismissals = useDismissals(pieceId);
   const [selected, setSelected] = useState<string | null>(null);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
