@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0](https://github.com/NaveenKharwar/Ink/compare/v0.7.3...v0.8.0) (2026-12-14)
+
+
+### Features
+
+* **feedback:** add authenticated feedback and research dialog ([#126](https://github.com/NaveenKharwar/Ink/issues/126)) ([0c0a342](https://github.com/NaveenKharwar/Ink/commit/0c0a3429806770dd5f3da00950fb7be31b0da838))
+
+
+### Bug Fixes
+
+* **api:** exclude Hinglish pieces from Echoes ([#125](https://github.com/NaveenKharwar/Ink/issues/125)) ([6fc8f0f](https://github.com/NaveenKharwar/Ink/commit/6fc8f0f2f1ec35258d6b91d964ed3e6e7975cf50))
+* **api:** include null-language pieces in meaning search ([1c10b42](https://github.com/NaveenKharwar/Ink/commit/1c10b42dfb579af7c7b7e19e64ffc5609a3489aa))
+* **web:** fetch Echoes only while panel is visible ([#124](https://github.com/NaveenKharwar/Ink/issues/124)) ([284b70d](https://github.com/NaveenKharwar/Ink/commit/284b70d63c32d8245682221d1736d26545014826))
+
 ## [0.7.3](https://github.com/NaveenKharwar/Ink/compare/v0.7.2...v0.7.3) (2026-12-11)
 
 
