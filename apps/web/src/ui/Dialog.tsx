@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "../writing/icons";
 
@@ -24,25 +24,40 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), texta
 export function Dialog({ title, wide, onClose, focusTitle = false, native = false, className = "w-[720px] h-[620px]", children }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const nativePanel = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const [nativeOpen, setNativeOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  useLayoutEffect(() => {
+    if (!native) {
+      setNativeOpen(false);
+      return;
+    }
+    const dialog = nativePanel.current;
+    if (!dialog) return;
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+    // Children such as the cropper measure on mount. Mount them in the visible top layer.
+    setNativeOpen(true);
+    return () => dialog.close();
+  }, [native]);
+
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (native) nativePanel.current?.showModal();
+    if (native && !nativeOpen) return;
+    const before = native ? opener.current : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = panel.current;
     if (!focusTitle) el?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
-      nativePanel.current?.close();
       // Unless the choice already moved focus elsewhere (a picture put into the writing).
       const now = document.activeElement;
       const unclaimed = !now || now === document.body || (el?.contains(now) ?? false);
       if (unclaimed && before?.isConnected) before.focus();
     };
-  }, []);
+  }, [native, nativeOpen]);
 
   useEffect(() => {
     if (focusTitle) heading.current?.focus({ preventScroll: true });
-  }, [focusTitle, title]);
+  }, [focusTitle, title, nativeOpen]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -99,7 +114,7 @@ export function Dialog({ title, wide, onClose, focusTitle = false, native = fals
         onCancel={(event) => { event.preventDefault(); onClose(); }}
         onClick={(event) => { if (wide && event.target === event.currentTarget) onClose(); }}
       >
-        {content}
+        {nativeOpen && content}
       </dialog>
     ) : (
       <>
