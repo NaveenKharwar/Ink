@@ -1,0 +1,36 @@
+meta {
+  name: Feedback rejects an invalid token
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{baseUrl}}/api/feedback
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: invalid-token
+}
+
+body:json {
+  {
+    "kind": "feedback",
+    "topic": "general",
+    "message": "Synthetic invalid-token feedback check.",
+    "allowContact": false
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("feedback rejects an invalid token", () => expect(res.status).to.equal(401));
+}
+
+docs {
+  An invalid bearer token cannot submit feedback. Expect 401.
+}

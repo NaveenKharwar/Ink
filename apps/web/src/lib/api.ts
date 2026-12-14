@@ -1,5 +1,6 @@
 import type {
   ExportResponse,
+  FeedbackInput,
   LibraryResponse,
   PendingDeletionResponse,
   NoticedResponse,
@@ -133,6 +134,13 @@ export const account = {
   // Emails the writer a link that opens the page where the account is deleted. Nothing is deleted yet.
   sendDeleteLink: async () => {
     await send("/api/account/delete-link", { method: "POST", quiet: true });
+  }
+};
+
+// Authenticated in-app feedback and optional writer research contact requests.
+export const feedback = {
+  send: async (input: FeedbackInput) => {
+    await send("/api/feedback", { method: "POST", body: JSON.stringify(input), quiet: true });
   }
 };
 

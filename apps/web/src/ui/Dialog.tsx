@@ -12,7 +12,7 @@ type Props = {
   children: ReactNode;
 };
 
-const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
 /**
  * Ink's dialog: a panel over a soft scrim on desktop, the whole screen on phones. Escape or ×

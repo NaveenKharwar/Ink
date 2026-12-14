@@ -15,6 +15,8 @@ export const LIMITS = {
   uploads: { max: 30, windowMs: 60_000 },
   // Each one sends an email to the writer's own address.
   deleteLinks: { max: 5, windowMs: 3_600_000 },
+  // Authenticated feedback and research contact requests delivered via Resend.
+  feedback: { max: 3, windowMs: 3_600_000 },
   // Downloading all the writing asks for it a page at a time.
   exports: { max: 120, windowMs: 60_000 }
 } as const;

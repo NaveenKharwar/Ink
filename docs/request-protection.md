@@ -25,3 +25,9 @@ This definition retains the host port and does not configure the connector, swit
 ## Authentication and edge coverage
 
 Browser authentication talks directly to Supabase. App-hostname Cloudflare rules do not cover Supabase Auth endpoints. Supabase Auth rate limits, SMTP sending limits and optional CAPTCHA protection are separate settings. Their documented defaults do not establish a project's actual settings.
+
+## Feedback delivery and kill switch
+
+`POST /api/feedback` uses a Postgres-backed per-writer allowance of 3 submissions per hour and a bounded in-memory daily cap of 30 deliveries per API process. Active in-flight deduplication entries are never evicted while delivery is pending; when in-flight capacity is full, new distinct requests receive 503. The in-memory daily cap and 5-minute deduplication cache reset on API process restart.
+
+Set `FEEDBACK_ENABLED=false` in the API environment to disable `POST /api/feedback` with 503 without affecting sign-in, account deletion, or operator alerts. The API reads `FEEDBACK_ENABLED` at startup, so changing it requires restarting or recreating the API process or container (`docker compose up -d api` or a Coolify redeploy).

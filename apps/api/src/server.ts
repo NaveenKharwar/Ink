@@ -36,6 +36,8 @@ const pictureStore = supabasePictureStore(env.SUPABASE_URL, env.SUPABASE_SERVICE
 const pictureRepo = pgPicturesRepo(pool);
 const mailer = env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY) : development ? terminalMailer() : noMailer;
 
+const accountRepo = pgAccountRepo(pool);
+
 const app = await buildApp({
   repo: pgPiecesRepo(pool),
   related: pgRelatedRepo(pool),
@@ -50,14 +52,19 @@ const app = await buildApp({
   logger: logFile ? fileLogStream(logFile) : true,
   docs: development,
   account: {
-    repo: pgAccountRepo(pool),
+    repo: accountRepo,
     auth: supabaseAccountAuth(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY),
     pictures: pictureStore,
     pictureRepo,
     mailer,
     appUrl: env.APP_URL ?? (development ? "http://localhost:5173" : null)
   },
-  exports: pgExportRepo(pool)
+  exports: pgExportRepo(pool),
+  feedback: {
+    mailer,
+    emailOf: (userId) => accountRepo.emailOf(userId),
+    enabled: env.FEEDBACK_ENABLED !== "false"
+  }
 });
 for (const message of warnings) app.log.warn(message);
 if (env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
