@@ -1,6 +1,6 @@
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { deletionTokenInput, listPiecesQuery, pictureListResponse, pictureUsesResponse, piece, searchQuery, syncPieceInput, syncPieceOutput, updatePieceInput } from "@ink/schemas";
+import { deletionTokenInput, feedbackInput, listPiecesQuery, pictureListResponse, pictureUsesResponse, piece, searchQuery, syncPieceInput, syncPieceOutput, updatePieceInput } from "@ink/schemas";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -81,6 +81,21 @@ export const openApiDocument = {
     },
     "/api/account/delete-link": {
       post: { summary: "Request an account deletion link", responses: { "204": empty, "404": missing, "429": limited, "503": json(errorBody, "Email unavailable."), ...errors } }
+    },
+    "/api/feedback": {
+      post: {
+        summary: "Submit authenticated feedback or volunteer for writer research",
+        requestBody: { required: true, content: { "application/json": { schema: toSchema(feedbackInput) } } },
+        responses: {
+          "204": empty,
+          "400": json(errorBody, "Invalid feedback payload."),
+          "404": missing,
+          "415": json(errorBody, "Unsupported content type."),
+          "429": limited,
+          "503": json(errorBody, "Feedback or email delivery unavailable."),
+          ...errors
+        }
+      }
     },
     "/api/account/deletion/check": {
       post: {

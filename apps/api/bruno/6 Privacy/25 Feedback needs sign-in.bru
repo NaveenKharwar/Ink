@@ -1,0 +1,32 @@
+meta {
+  name: Feedback needs sign-in
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{baseUrl}}/api/feedback
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "kind": "feedback",
+    "topic": "general",
+    "message": "Synthetic unauthenticated feedback check.",
+    "allowContact": false
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("feedback requires sign-in", () => expect(res.status).to.equal(401));
+}
+
+docs {
+  Without a sign-in token, POST /api/feedback refuses the request with 401.
+}

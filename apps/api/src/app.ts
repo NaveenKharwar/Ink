@@ -4,6 +4,7 @@ import { registerAccountDeletionRoutes, registerAccountRoutes, type AccountDeps 
 import { noEmbeddingQueue, type EmbeddingQueue } from "./embeddings/queue.js";
 import type { ExportRepo } from "./export/repo.js";
 import { registerExportRoutes } from "./export/routes.js";
+import { registerFeedbackRoutes, type FeedbackDeps } from "./feedback/routes.js";
 import { requireUser, type VerifyToken } from "./auth.js";
 import { registerDocs } from "./docs.js";
 import { registerErrorHandling } from "./errors.js";
@@ -39,11 +40,13 @@ export type AppDeps = {
   deletionProtection?: DeletionProtection;
   /** "Download all my writing". Without it that route doesn't exist. */
   exports?: ExportRepo;
+  /** Authenticated in-app feedback and voluntary research contact requests. */
+  feedback?: FeedbackDeps;
   /** Receives registered routes when checking the API contract. */
   onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, onRoute }: AppDeps) {
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, onRoute }: AppDeps) {
   // Every request gets its own id (not a counter that restarts), so one failure can be found across log lines.
   const app = Fastify({ logger: loggerOptions(logger), genReqId: () => randomUUID() });
   if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
@@ -70,6 +73,7 @@ export async function buildApp({ repo, related, pictures, verify, limits = memor
     registerPictureRoutes(api, pictures.store, pictures.repo, limits);
     if (account) registerAccountRoutes(api, account, limits);
     if (exports) registerExportRoutes(api, exports, limits);
+    if (feedback) registerFeedbackRoutes(api, feedback, limits);
   });
 
   return app;

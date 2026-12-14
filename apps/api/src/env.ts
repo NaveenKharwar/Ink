@@ -25,8 +25,10 @@ const envSchema = z.object({
   LOG_FILE: z.string().min(1).optional(),
   // Where the web app lives ("https://app.example"), for the link in the delete-account email. Development defaults to http://localhost:5173.
   APP_URL: z.string().url().optional(),
-  // Sends the delete-account emails (Resend, the same sender as the sign-in emails). Development without it prints them in the terminal.
+  // Sends the delete-account and feedback emails (Resend, the same sender as the sign-in emails). Development without it prints them in the terminal.
   RESEND_API_KEY: z.string().min(1).optional(),
+  // Safe kill switch to disable feedback email delivery without affecting auth or account deletion.
+  FEEDBACK_ENABLED: z.enum(["true", "false"]).optional(),
   OPERATOR_ALERT_EMAIL: z.string().email().optional(),
   // Both values opt into deletion-token protection behind a verified immediate proxy.
   DELETION_PROXY_IP: z.string().refine((value) => canonicalClientIp(value) !== null, "must be one plain IP address").optional(),

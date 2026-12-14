@@ -5,10 +5,12 @@ import { PEN_NAME_MAX, saveCoverStyle, savePenName, saveSeasons, sendPasswordLin
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
 import { Button } from "../ui/Button";
+import { MenuRow } from "../ui/MenuRow";
 import { RadioMark } from "../ui/RadioMark";
 import { AccountFoot } from "./AccountFoot";
 import { ColourSchemes } from "./ColourSchemes";
 import { CoverStyles } from "./CoverStyles";
+import { FeedbackDialog } from "./FeedbackDialog";
 import { MenuIcon } from "./icons";
 import { SeasonPainting } from "./SeasonPainting";
 import { SideColumn } from "./SideColumn";
@@ -55,6 +57,7 @@ const SAVE_FAILED = "Ink couldn’t save that. Check your connection and try aga
 export function Profile({ account, userId, items, wide, showMenuButton, onMenu, onBack, onSignOut }: Props) {
   // The seasons choice lives here so the painting beside the page follows it as it changes.
   const [seasons, setSeasons] = useState(account.seasons);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const timeZone = deviceTimeZone();
   const set = resolveSeasonSet(seasons, timeZone);
   const now = seasonPlace(new Date(), timeZone, set);
@@ -109,6 +112,25 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
           </Section>
           <Section>
             <AccountFoot email={account.email} items={items} wide={wide} timeZone={timeZone} set={set} />
+          </Section>
+          <Section>
+            <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Help improve Ink</h2>
+            <div className="-mx-3 mt-2">
+              <MenuRow
+                tall
+                className="py-2.5 hover:bg-surface-hover"
+                icon={
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.5-4.5A8 8 0 1 1 21 12Z" />
+                  </svg>
+                }
+                onClick={() => setFeedbackOpen(true)}
+              >
+                <span className="block font-medium">Send feedback or join writer research</span>
+                <span className="block text-[13px] leading-[18px] text-ink-muted">Share a bug, a suggestion, or how Echoes feels.</span>
+              </MenuRow>
+            </div>
+            {feedbackOpen && <FeedbackDialog wide={wide} onClose={() => setFeedbackOpen(false)} />}
           </Section>
           <Section>
             <div className="text-[12px] text-ink-muted">Ink {currentAppVersion()}</div>

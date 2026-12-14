@@ -533,7 +533,7 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
   const doc = spec.json();
   assert.deepEqual(Object.keys(doc.paths).sort(), [
     "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/export",
-    "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
+    "/api/feedback", "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
     "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/related",
     "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"
   ]);
@@ -558,6 +558,7 @@ test("the OpenAPI document covers every registered API operation", async () => {
       appUrl: "https://app.example"
     },
     exports: memoryExportRepo([]),
+    feedback: { mailer: memoryMailer(), emailOf: async () => null },
     onRoute(method, url) {
       for (const item of Array.isArray(method) ? method : [method]) {
         if ((url.startsWith("/api/") || url === "/health") && item !== "HEAD" && item !== "OPTIONS") {

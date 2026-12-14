@@ -5,3 +5,4 @@ export * from "./text.js";
 export * from "./ydoc.js";
 export * from "./related.js";
 export * from "./noticed.js";
+export * from "./feedback.js";
