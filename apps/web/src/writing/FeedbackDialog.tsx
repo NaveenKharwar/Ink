@@ -112,166 +112,162 @@ export function FeedbackDialog({ wide, onClose, send = feedbackApi.send }: Props
             </div>
 
             {tab === "feedback" ? (
-              <form
-                id="panel-feedback"
-                role="tabpanel"
-                aria-labelledby="tab-feedback"
-                className="mt-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submit();
-                }}
-              >
-                <fieldset className="m-0 min-w-0 border-0 p-0">
-                  <legend className="p-0 font-semibold">Topic</legend>
-                  <div className="mt-2 flex flex-col gap-1">
-                    {FEEDBACK_TOPIC_OPTIONS.map((option) => {
-                      const checked = feedbackDraft.topic === option.value;
-                      return (
-                        <label
-                          key={option.value}
-                          className={`relative -mx-2.5 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2.5 py-2 transition-colors duration-150 hover:bg-row-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}
-                        >
-                          <input
-                            type="radio"
-                            name="feedback-topic"
-                            value={option.value}
-                            checked={checked}
-                            disabled={sending}
-                            onChange={() => setFeedbackDraft((d) => ({ ...d, topic: option.value }))}
-                            className="peer sr-only top-1/2 left-2.5"
-                          />
-                          <span className="mt-[2px]">
-                            <RadioMark checked={checked} />
-                          </span>
-                          <span>
-                            <span className="block font-medium">{option.label}</span>
-                            {option.sub && <span className="block text-[13px] leading-[18px] text-ink-muted">{option.sub}</span>}
-                          </span>
-                        </label>
-                      );
-                    })}
+              <div id="panel-feedback" role="tabpanel" aria-labelledby="tab-feedback" className="mt-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submit();
+                  }}
+                >
+                  <fieldset className="m-0 min-w-0 border-0 p-0">
+                    <legend className="p-0 font-semibold">Topic</legend>
+                    <div className="mt-2 flex flex-col gap-1">
+                      {FEEDBACK_TOPIC_OPTIONS.map((option) => {
+                        const checked = feedbackDraft.topic === option.value;
+                        return (
+                          <label
+                            key={option.value}
+                            className={`relative -mx-2.5 flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2.5 py-2 transition-colors duration-150 hover:bg-row-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent motion-reduce:transition-none ${checked ? "bg-surface-hover" : ""}`}
+                          >
+                            <input
+                              type="radio"
+                              name="feedback-topic"
+                              value={option.value}
+                              checked={checked}
+                              disabled={sending}
+                              onChange={() => setFeedbackDraft((d) => ({ ...d, topic: option.value }))}
+                              className="peer sr-only top-1/2 left-2.5"
+                            />
+                            <span className="mt-[2px]">
+                              <RadioMark checked={checked} />
+                            </span>
+                            <span>
+                              <span className="block font-medium">{option.label}</span>
+                              {option.sub && <span className="block text-[13px] leading-[18px] text-ink-muted">{option.sub}</span>}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <div className="mt-4">
+                    <label htmlFor="feedback-message" className="block font-semibold">
+                      Message
+                    </label>
+                    <p id="feedback-message-help" className="mt-1 mb-0 text-[13px] leading-[18px] text-ink-muted">
+                      Write in any language. Please don’t paste private writing you don’t want to share.
+                    </p>
+                    <textarea
+                      id="feedback-message"
+                      rows={4}
+                      maxLength={FEEDBACK_MESSAGE_MAX}
+                      disabled={sending}
+                      value={feedbackDraft.message}
+                      aria-describedby="feedback-message-help"
+                      placeholder="What happened, or what would help?"
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setFeedbackDraft((d) => ({ ...d, message: next }));
+                        if (status.kind === "failed") setStatus({ kind: "idle" });
+                      }}
+                      className={`mt-2 box-border w-full resize-y rounded-md border border-ink-subtle bg-surface px-3 py-2.5 font-sans text-[14px] leading-[21px] text-ink placeholder:text-ink-muted ${focusRing}`}
+                    />
                   </div>
-                </fieldset>
 
-                <div className="mt-4">
-                  <label htmlFor="feedback-message" className="block font-semibold">
-                    Message
-                  </label>
-                  <p id="feedback-message-help" className="mt-1 mb-0 text-[13px] leading-[18px] text-ink-muted">
-                    Write in any language. Please don’t paste private writing you don’t want to share.
-                  </p>
-                  <textarea
-                    id="feedback-message"
-                    rows={4}
-                    maxLength={FEEDBACK_MESSAGE_MAX}
-                    disabled={sending}
-                    value={feedbackDraft.message}
-                    aria-describedby="feedback-message-help"
-                    placeholder="What happened, or what would help?"
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setFeedbackDraft((d) => ({ ...d, message: next }));
-                      if (status.kind === "failed") setStatus({ kind: "idle" });
-                    }}
-                    className={`mt-2 box-border w-full resize-y rounded-md border border-ink-subtle bg-surface px-3 py-2.5 font-sans text-[14px] leading-[21px] text-ink placeholder:text-ink-muted ${focusRing}`}
-                  />
-                </div>
-
-                <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-1">
-                  <input
-                    type="checkbox"
-                    checked={feedbackDraft.allowContact}
-                    disabled={sending}
-                    onChange={(e) => setFeedbackDraft((d) => ({ ...d, allowContact: e.target.checked }))}
-                    className={`mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] ${focusRing}`}
-                  />
-                  <span>
-                    <span className="block font-medium">You may contact me about this feedback.</span>
-                    <span className="block text-[13px] leading-[18px] text-ink-muted">
-                      Optional. If checked, Ink includes your registered email so Naveen can reply. Otherwise no email or account details are included.
+                  <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-1">
+                    <input
+                      type="checkbox"
+                      checked={feedbackDraft.allowContact}
+                      disabled={sending}
+                      onChange={(e) => setFeedbackDraft((d) => ({ ...d, allowContact: e.target.checked }))}
+                      className={`mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] ${focusRing}`}
+                    />
+                    <span>
+                      <span className="block font-medium">You may contact me about this feedback.</span>
+                      <span className="block text-[13px] leading-[18px] text-ink-muted">
+                        Optional. If checked, Ink includes your registered email so Naveen can reply. Otherwise no email or account details are included.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
 
-                <div role="alert" className={status.kind === "failed" ? "mt-3 text-[13px] leading-[18px] text-danger" : undefined}>
-                  {status.kind === "failed" && status.message}
-                </div>
+                  <div role="alert" className={status.kind === "failed" ? "mt-3 text-[13px] leading-[18px] text-danger" : undefined}>
+                    {status.kind === "failed" && status.message}
+                  </div>
 
-                <div className="mt-5 flex items-center gap-3">
-                  <Button type="submit" look="main" busy={sending}>
-                    Send feedback
-                  </Button>
-                </div>
-              </form>
+                  <div className="mt-5 flex items-center gap-3">
+                    <Button type="submit" look="main" busy={sending}>
+                      Send feedback
+                    </Button>
+                  </div>
+                </form>
+              </div>
             ) : (
-              <form
-                id="panel-research"
-                role="tabpanel"
-                aria-labelledby="tab-research"
-                className="mt-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submit();
-                }}
-              >
-                <p className="m-0 text-ink-muted">
-                  Help evaluate how Related, Forgotten, and Loose lines feel in real writing. There are no tools to install and nothing from your archive is shared here.
-                </p>
-                <p className="mt-2.5 mb-0 text-ink-muted">
-                  Volunteering does not enrol you automatically. Naveen will email you the study details, and any participation requires separate informed consent.
-                </p>
+              <div id="panel-research" role="tabpanel" aria-labelledby="tab-research" className="mt-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submit();
+                  }}
+                >
+                  <p className="m-0 text-ink-muted">
+                    Help evaluate how Related, Forgotten, and Loose lines feel in real writing. There are no tools to install and nothing from your archive is shared here.
+                  </p>
+                  <p className="mt-2.5 mb-0 text-ink-muted">
+                    Volunteering does not enrol you automatically. Naveen will email you the study details, and any participation requires separate informed consent.
+                  </p>
 
-                <div className="mt-4">
-                  <label htmlFor="research-note" className="block font-semibold">
-                    Note <span className="font-normal text-ink-muted">(optional)</span>
-                  </label>
-                  <textarea
-                    id="research-note"
-                    rows={3}
-                    maxLength={RESEARCH_NOTE_MAX}
-                    disabled={sending}
-                    value={researchDraft.note}
-                    placeholder="Optional — what you write, or the languages you write in."
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setResearchDraft((d) => ({ ...d, note: next }));
-                      if (status.kind === "failed") setStatus({ kind: "idle" });
-                    }}
-                    className={`mt-2 box-border w-full resize-y rounded-md border border-ink-subtle bg-surface px-3 py-2.5 font-sans text-[14px] leading-[21px] text-ink placeholder:text-ink-muted ${focusRing}`}
-                  />
-                </div>
+                  <div className="mt-4">
+                    <label htmlFor="research-note" className="block font-semibold">
+                      Note <span className="font-normal text-ink-muted">(optional)</span>
+                    </label>
+                    <textarea
+                      id="research-note"
+                      rows={3}
+                      maxLength={RESEARCH_NOTE_MAX}
+                      disabled={sending}
+                      value={researchDraft.note}
+                      placeholder="Optional — what you write, or the languages you write in."
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setResearchDraft((d) => ({ ...d, note: next }));
+                        if (status.kind === "failed") setStatus({ kind: "idle" });
+                      }}
+                      className={`mt-2 box-border w-full resize-y rounded-md border border-ink-subtle bg-surface px-3 py-2.5 font-sans text-[14px] leading-[21px] text-ink placeholder:text-ink-muted ${focusRing}`}
+                    />
+                  </div>
 
-                <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-1">
-                  <input
-                    type="checkbox"
-                    checked={researchDraft.allowContact}
-                    disabled={sending}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setResearchDraft((d) => ({ ...d, allowContact: checked }));
-                      if (status.kind === "failed") setStatus({ kind: "idle" });
-                    }}
-                    className={`mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] ${focusRing}`}
-                  />
-                  <span>
-                    <span className="block font-medium">You may contact me by email about optional writer research.</span>
-                    <span className="block text-[13px] leading-[18px] text-ink-muted">
-                      Required to volunteer. Ink shares your registered email with Naveen only so he can send the study details.
+                  <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-1">
+                    <input
+                      type="checkbox"
+                      checked={researchDraft.allowContact}
+                      disabled={sending}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setResearchDraft((d) => ({ ...d, allowContact: checked }));
+                        if (status.kind === "failed") setStatus({ kind: "idle" });
+                      }}
+                      className={`mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] ${focusRing}`}
+                    />
+                    <span>
+                      <span className="block font-medium">You may contact me by email about optional writer research.</span>
+                      <span className="block text-[13px] leading-[18px] text-ink-muted">
+                        Required to volunteer. Ink shares your registered email with Naveen only so he can send the study details.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
 
-                <div role="alert" className={status.kind === "failed" ? "mt-3 text-[13px] leading-[18px] text-danger" : undefined}>
-                  {status.kind === "failed" && status.message}
-                </div>
+                  <div role="alert" className={status.kind === "failed" ? "mt-3 text-[13px] leading-[18px] text-danger" : undefined}>
+                    {status.kind === "failed" && status.message}
+                  </div>
 
-                <div className="mt-5 flex items-center gap-3">
-                  <Button type="submit" look="main" busy={sending}>
-                    Express interest
-                  </Button>
-                </div>
-              </form>
+                  <div className="mt-5 flex items-center gap-3">
+                    <Button type="submit" look="main" busy={sending}>
+                      Express interest
+                    </Button>
+                  </div>
+                </form>
+              </div>
             )}
           </>
         )}
@@ -303,10 +299,23 @@ function TabButton({
       tone={selected ? "ink" : "muted"}
       role="tab"
       aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
       aria-controls={panelId}
       aria-current={undefined}
       disabled={disabled}
       onClick={onClick}
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)') ?? []);
+        const current = tabs.indexOf(event.currentTarget);
+        let next = 0;
+        if (event.key === "End") next = tabs.length - 1;
+        if (event.key === "ArrowRight") next = (current + 1) % tabs.length;
+        if (event.key === "ArrowLeft") next = (current - 1 + tabs.length) % tabs.length;
+        event.preventDefault();
+        tabs[next]?.click();
+        tabs[next]?.focus();
+      }}
       className="min-h-11 px-3 py-2"
     >
       {children}

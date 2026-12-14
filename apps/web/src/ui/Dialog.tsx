@@ -7,6 +7,8 @@ type Props = {
   wide: boolean;
   onClose: () => void;
   focusTitle?: boolean;
+  /** Picture picker pilot: use the browser top layer and make the background inert. */
+  native?: boolean;
   /** Desktop size of the panel; phones always get the whole screen. */
   className?: string;
   children: ReactNode;
@@ -19,15 +21,18 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), texta
  * closes it, Tab stays inside, and focus goes back to where the writer was. Drawn on the page's
  * body, so a moving parent (the phone track) never shifts it.
  */
-export function Dialog({ title, wide, onClose, focusTitle = false, className = "w-[720px] h-[620px]", children }: Props) {
+export function Dialog({ title, wide, onClose, focusTitle = false, native = false, className = "w-[720px] h-[620px]", children }: Props) {
   const panel = useRef<HTMLDivElement>(null);
+  const nativePanel = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (native) nativePanel.current?.showModal();
     const el = panel.current;
     if (!focusTitle) el?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
+      nativePanel.current?.close();
       // Unless the choice already moved focus elsewhere (a picture put into the writing).
       const now = document.activeElement;
       const unclaimed = !now || now === document.body || (el?.contains(now) ?? false);
@@ -57,35 +62,51 @@ export function Dialog({ title, wide, onClose, focusTitle = false, className = "
     }
   };
 
-  return createPortal(
-    <>
-      {wide && <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-40 bg-scrim" />}
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onKeyDown={onKeyDown}
-        className={`z-50 box-border flex flex-col overflow-hidden bg-surface text-ink ${
-          wide
-            ? `fixed top-1/2 left-1/2 max-h-[calc(100vh-48px)] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line-strong shadow-[var(--shadow-dialog)] ${className}`
-            : "fixed inset-0 h-dvh"
-        }`}
-      >
-        <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-line pr-3 pl-[var(--page-gutter)] wide:pl-6">
-          <h2 ref={heading} tabIndex={focusTitle ? -1 : undefined} className="m-0 font-display text-[20px] leading-7 font-normal">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="touch-44 flex h-10 w-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink/75 transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-        {children}
+  const content = (
+    <div
+      ref={panel}
+      role={native ? undefined : "dialog"}
+      aria-modal={native ? undefined : true}
+      aria-label={native ? undefined : title}
+      onKeyDown={onKeyDown}
+      className={`z-50 box-border flex flex-col overflow-hidden bg-surface text-ink ${
+        wide
+          ? `fixed top-1/2 left-1/2 max-h-[calc(100vh-48px)] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line-strong shadow-[var(--shadow-dialog)] ${className}`
+          : "fixed inset-0 h-dvh"
+      }`}
+    >
+      <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-line pr-3 pl-[var(--page-gutter)] wide:pl-6">
+        <h2 ref={heading} tabIndex={focusTitle ? -1 : undefined} className="m-0 font-display text-[20px] leading-7 font-normal">{title}</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="touch-44 flex h-10 w-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink/75 transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+        >
+          <CloseIcon />
+        </button>
       </div>
-    </>,
+      {children}
+    </div>
+  );
+
+  return createPortal(
+    native ? (
+      <dialog
+        ref={nativePanel}
+        aria-label={title}
+        className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-visible border-0 bg-transparent p-0 backdrop:bg-scrim"
+        onCancel={(event) => { event.preventDefault(); onClose(); }}
+        onClick={(event) => { if (wide && event.target === event.currentTarget) onClose(); }}
+      >
+        {content}
+      </dialog>
+    ) : (
+      <>
+        {wide && <div aria-hidden="true" onClick={onClose} className="fixed inset-0 z-40 bg-scrim" />}
+        {content}
+      </>
+    ),
     document.body
   );
 }

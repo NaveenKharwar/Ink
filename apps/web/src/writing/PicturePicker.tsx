@@ -74,7 +74,7 @@ export function PicturePicker({ wide, purpose, start, onPick, onClose }: Props) 
   const title = cropping ? "Crop the cover" : purpose === "cover" ? "Choose a cover" : "Add a picture";
 
   return (
-    <Dialog title={title} wide={wide} onClose={onClose} className={cropping ? undefined : "w-[720px] min-h-[260px]"}>
+    <Dialog native title={title} wide={wide} onClose={onClose} className={cropping ? undefined : "w-[720px] min-h-[260px]"}>
       {cropping ? (
         <CropStep
           id={cropping.id}
