@@ -1,4 +1,9 @@
 {
+  "0.8.0": [
+    "Send feedback or volunteer for writer research from Profile, with your email included only if you allow contact.",
+    "Echoes now rests Forgotten pieces only when you open the panel, and skips Hinglish pieces until Hinglish support is ready.",
+    "Search by meaning now includes pieces whose language is not set yet."
+  ],
   "0.7.3": [
     "Search shows a matching title so you can see why a piece was found.",
     "Search keyboard controls respect the focused button and return focus when Search closes."
