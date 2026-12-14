@@ -24,6 +24,12 @@ test("a writer drops a cover picture, sees it on the Pictures page and deletes i
   const smallCopy = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/pictures\/[0-9a-f-]{36}\?size=small$/.test(r.url()));
   await page.getByRole("button", { name: "Add a cover" }).click();
   const picker = page.getByRole("dialog", { name: "Choose a cover" });
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveJSProperty("tagName", "DIALOG");
+  expect(await picker.evaluate((element) => element.matches(":modal"))).toBe(true);
+  const background = page.getByRole("button", { name: "Add a cover" });
+  await background.evaluate((element) => element.focus());
+  await expect(background).not.toBeFocused();
   const dropArea = picker.locator(".fade-scroll");
   const nonPicture = await page.evaluateHandle(() => {
     const transfer = new DataTransfer();

@@ -25,6 +25,13 @@ test("Profile exposes Help improve Ink with separate feedback and research flows
 
   const dialog = page.getByRole("dialog", { name: "Help improve Ink" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("tabpanel")).toHaveJSProperty("tagName", "DIV");
+  const firstTab = dialog.getByRole("tab", { name: "Send feedback", exact: true });
+  await firstTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog.getByRole("tab", { name: "Writer research" })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(firstTab).toBeFocused();
   await expect(dialog.locator('input[type="email"]')).toHaveCount(0);
 
   // Contact permission starts unchecked and does not carry over between tabs.
