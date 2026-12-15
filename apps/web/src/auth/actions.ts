@@ -33,8 +33,8 @@ function isLocalDevAuthOrigin(): boolean {
   if (!import.meta.env.DEV || typeof window === "undefined") return false;
   const pageHost = window.location.hostname.toLowerCase();
   if (pageHost !== "127.0.0.1" && pageHost !== "localhost" && pageHost !== "::1" && pageHost !== "[::1]") return false;
-  const rawUrl = window.__INK_CONFIG__?.supabaseUrl || __SUPABASE_URL__;
   try {
+    const rawUrl = window.__INK_CONFIG__?.supabaseUrl || __SUPABASE_URL__;
     const sbHost = new URL(rawUrl).hostname.toLowerCase();
     return sbHost === "127.0.0.1" || sbHost === "localhost" || sbHost === "::1" || sbHost === "[::1]";
   } catch {
