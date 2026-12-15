@@ -5,13 +5,13 @@ import { PEN_NAME_MAX, saveCoverStyle, savePenName, saveSeasons, sendPasswordLin
 import type { PasswordProblem } from "../lib/password";
 import { deviceTimeZone, resolveSeasonSet, seasonPlace, seasonSetFor, type SeasonChoice, type SeasonSet } from "../lib/seasons";
 import { Button } from "../ui/Button";
-import { MenuRow } from "../ui/MenuRow";
+import { MenuLabel, MenuRow } from "../ui/MenuRow";
 import { RadioMark } from "../ui/RadioMark";
 import { AccountFoot } from "./AccountFoot";
 import { ColourSchemes } from "./ColourSchemes";
 import { CoverStyles } from "./CoverStyles";
 import { FeedbackDialog } from "./FeedbackDialog";
-import { MenuIcon } from "./icons";
+import { ChevronIcon, MenuIcon } from "./icons";
 import { SeasonPainting } from "./SeasonPainting";
 import { SideColumn } from "./SideColumn";
 import { Signature } from "./Signature";
@@ -29,6 +29,7 @@ type Props = {
   showMenuButton: boolean;
   onMenu: () => void;
   onBack: () => void;
+  onTour: () => void;
   onSignOut: () => Promise<boolean>;
 };
 
@@ -54,7 +55,7 @@ const SAVE_FAILED = "Ink couldn’t save that. Check your connection and try aga
 
 // The writer's account: pen name, seasons, how they sign in, an optional password, sign out.
 // A password is a way back in, never a security score: no nagging, no progress bars.
-export function Profile({ account, userId, items, wide, showMenuButton, onMenu, onBack, onSignOut }: Props) {
+export function Profile({ account, userId, items, wide, showMenuButton, onMenu, onBack, onTour, onSignOut }: Props) {
   // The seasons choice lives here so the painting beside the page follows it as it changes.
   const [seasons, setSeasons] = useState(account.seasons);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -100,6 +101,13 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
           </Section>
           <Section>
             <Seasons initial={account.seasons} onChange={setSeasons} preview={wide ? undefined : seasonCaption} />
+          </Section>
+          <Section>
+            <MenuLabel>Notebook</MenuLabel>
+            <MenuRow tall onClick={onTour} trailing={<span className="-rotate-90 text-ink-muted"><ChevronIcon size={16} /></span>}>
+              <span className="block text-[14.5px] font-medium text-ink">Take a quick tour</span>
+              <span className="block text-[12.5px] text-ink-muted">Walk through styles, Seasons, Search, Echoes, and Focus mode</span>
+            </MenuRow>
           </Section>
           <Section>
             <Memory />

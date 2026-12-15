@@ -1,6 +1,19 @@
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { deletionTokenInput, feedbackInput, listPiecesQuery, pictureListResponse, pictureUsesResponse, piece, searchQuery, syncPieceInput, syncPieceOutput, updatePieceInput } from "@ink/schemas";
+import {
+  completeOnboardingInput,
+  deletionTokenInput,
+  feedbackInput,
+  listPiecesQuery,
+  onboardingStateResponse,
+  pictureListResponse,
+  pictureUsesResponse,
+  piece,
+  searchQuery,
+  syncPieceInput,
+  syncPieceOutput,
+  updatePieceInput
+} from "@ink/schemas";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -77,6 +90,27 @@ export const openApiDocument = {
         summary: "Download your writing",
         parameters: [{ name: "cursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 200 } }],
         responses: { "200": json(exportBody, "One page."), "400": json(errorBody, "Invalid cursor."), "429": limited, ...errors }
+      }
+    },
+    "/api/account/onboarding": {
+      get: {
+        summary: "Read the writer's onboarding completion state",
+        responses: {
+          "200": json(onboardingStateResponse, "Onboarding state for the signed-in writer."),
+          "429": limited,
+          ...errors
+        }
+      },
+      put: {
+        summary: "Record onboarding completion or skip for the signed-in writer",
+        requestBody: { required: true, content: { "application/json": { schema: toSchema(completeOnboardingInput) } } },
+        responses: {
+          "200": json(onboardingStateResponse, "Canonical onboarding state after idempotent recording."),
+          "400": json(validationBody, "Invalid onboarding status."),
+          "415": json(errorBody, "Unsupported content type."),
+          "429": limited,
+          ...errors
+        }
       }
     },
     "/api/account/delete-link": {

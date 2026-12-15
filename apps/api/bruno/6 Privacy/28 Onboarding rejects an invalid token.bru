@@ -1,0 +1,33 @@
+meta {
+  name: Onboarding rejects an invalid token
+  type: http
+  seq: 30
+}
+
+put {
+  url: {{baseUrl}}/api/account/onboarding
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: invalid-token
+}
+
+body:json {
+  {
+    "status": "completed"
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("onboarding rejects an invalid token", () => expect(res.status).to.equal(401));
+}
+
+docs {
+  An invalid bearer token cannot update onboarding status. Expect 401.
+}

@@ -8,6 +8,7 @@ export type DropdownOption<T extends string> = { value: T; label: string; hint?:
 type Props<T extends string> = {
   /** What the choice is, for screen readers ("Language"). */
   label: string;
+  tourTarget?: string;
   value: T;
   options: DropdownOption<T>[];
   onChange: (value: T) => void;
@@ -17,6 +18,7 @@ type Props<T extends string> = {
   align?: "start" | "end";
   /** What the button shows; the chosen option's label when not given. */
   display?: ReactNode;
+  abbreviation?: string;
   /** Return focus to the trigger button after picking an option (false when the action focuses the editor). */
   restoreFocusOnPick?: boolean;
   /** Pill shape for the desktop floating toolbar. */
@@ -30,12 +32,14 @@ const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-
 // never clip it) on both desktop and phone.
 export function Dropdown<T extends string>({
   label,
+  tourTarget,
   value,
   options,
   onChange,
   placement = "up",
   align = "end",
   display,
+  abbreviation,
   restoreFocusOnPick = true,
   pill = false
 }: Props<T>) {
@@ -182,11 +186,12 @@ export function Dropdown<T extends string>({
     <div ref={wrap} className="relative">
       <button
         ref={button}
+        data-tour={tourTarget}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={`${label}: ${chosen?.label ?? value}`}
+        aria-label={`${label}: ${chosen?.label ?? value}${abbreviation ? `, ${abbreviation}` : ""}`}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {

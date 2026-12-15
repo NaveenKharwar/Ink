@@ -1,0 +1,23 @@
+meta {
+  name: Onboarding needs sign-in
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{baseUrl}}/api/account/onboarding
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("onboarding status requires sign-in", () => expect(res.status).to.equal(401));
+}
+
+docs {
+  Without a sign-in token, GET /api/account/onboarding refuses the request with 401.
+}

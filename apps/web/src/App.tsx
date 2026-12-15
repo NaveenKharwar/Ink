@@ -1,21 +1,30 @@
 import { useEffect, useState } from "react";
 import { DeleteAccountPage } from "./auth/DeleteAccountPage";
+import { clearOAuthReturnPath, consumeOAuthReturnPath } from "./auth/helpers";
 import { SetPasswordPage } from "./auth/SetPasswordPage";
 import { SignIn } from "./auth/SignIn";
 import { useSession } from "./auth/useSession";
 import { accountOf } from "./lib/account";
-import { pieces } from "./lib/api";
-import { PRIVACY_URL } from "./lib/site";
-import { supabase } from "./lib/supabase";
+import { account, pieces } from "./lib/api";
 import { DELETE_ACCOUNT } from "./lib/deleteLink";
 import { SET_PASSWORD } from "./lib/passwordLink";
+import { PRIVACY_URL } from "./lib/site";
+import { supabase } from "./lib/supabase";
+import { clearTrouble, currentTrouble, reportTrouble, useTrouble } from "./lib/trouble";
 import { useDocumentTitle } from "./lib/useDocumentTitle";
-import { clearTrouble, currentTrouble, useTrouble } from "./lib/trouble";
+import { OnboardingFlow } from "./onboarding/OnboardingFlow";
+import { clearAllOnboardingDrafts } from "./onboarding/onboardingState";
 import { BrokenScreen } from "./ui/BrokenScreen";
 import { ScreenLoader } from "./ui/Loader";
 import { WritingScreen } from "./writing/WritingScreen";
 
-// Signing in lands in a blank new piece.
+type BootState = {
+  key: string;
+  needsOnboarding: boolean;
+  invite: boolean;
+};
+
+// Signing in lands in onboarding for first-time writers, or the writing space for returning writers.
 export function App() {
   // The privacy page is on the website; an old /privacy link goes there.
   if (window.location.pathname === "/privacy") {
@@ -31,7 +40,6 @@ export function App() {
 
 function SignedInOrNot() {
   const session = useSession();
-  useDocumentTitle(session ? "Ink" : "Sign in");
   const trouble = useTrouble();
   // Trying again starts the writing screen fresh, so everything asks the server again.
   const [attempt, setAttempt] = useState(0);
@@ -51,22 +59,42 @@ function SignedInOrNot() {
     return () => window.removeEventListener("online", retry);
   }, [trouble]);
 
-  // Nothing of the writer's is shown until the server has said the sign-in is still accepted, so a
-  // page is never drawn and then taken away. A failure is reported to lib/trouble by the call itself;
-  // any other answer lets the app in, and the page deals with what it finds.
+  // Nothing of the writer's is shown until the server confirms the session and onboarding state,
+  // so neither the writing screen nor onboarding flashes before the other.
   const checking = session ? `${session.user.id}:${attempt}` : null;
-  const [checked, setChecked] = useState<string | null>(null);
+  const [boot, setBoot] = useState<BootState | null>(null);
+
   useEffect(() => {
-    if (!checking) return;
+    if (!checking) {
+      setBoot(null);
+      return;
+    }
     let live = true;
-    pieces.session().then(
-      () => live && setChecked(checking),
-      () => live && !currentTrouble() && setChecked(checking)
+    Promise.all([pieces.session(), account.onboarding()]).then(
+      ([, onboarding]) => {
+        if (!live) return;
+        const needsOnboarding = !onboarding.completed;
+        if (!needsOnboarding) {
+          const savedReturn = consumeOAuthReturnPath();
+          if (savedReturn && window.location.pathname === "/" && !window.location.search) {
+            window.history.replaceState(null, "", savedReturn);
+          }
+        }
+        setBoot({ key: checking, needsOnboarding, invite: onboarding.status !== "legacy" });
+      },
+      () => {
+        if (!live || currentTrouble()) return;
+        reportTrouble("broken");
+      }
     );
     return () => {
       live = false;
     };
   }, [checking]);
+
+  const ready = !!checking && boot?.key === checking;
+  const needsOnboarding = ready && boot.needsOnboarding;
+  useDocumentTitle(!session ? "Sign in" : needsOnboarding ? "Welcome" : "Ink");
 
   if (session === undefined) {
     return <ScreenLoader className="min-h-dvh bg-ground" />;
@@ -74,8 +102,33 @@ function SignedInOrNot() {
   if (!session) return <SignIn />;
   // Trouble replaces the writing screen (it does not sit on top of it), so the old page never shows.
   if (trouble) {
-    return <BrokenScreen trouble={trouble} onAction={trouble === "signed-out" ? () => void supabase.auth.signOut({ scope: "local" }) : retry} />;
+    return (
+      <BrokenScreen
+        trouble={trouble}
+        onAction={
+          trouble === "signed-out"
+            ? () => {
+                clearAllOnboardingDrafts();
+                clearOAuthReturnPath();
+                void supabase.auth.signOut({ scope: "local" });
+              }
+            : retry
+        }
+      />
+    );
   }
-  if (checked !== checking) return <ScreenLoader className="min-h-dvh bg-ground" />;
-  return <WritingScreen key={attempt} userId={session.user.id} account={accountOf(session.user)} />;
+  if (!ready) return <ScreenLoader className="min-h-dvh bg-ground" />;
+  if (needsOnboarding) {
+    return (
+      <OnboardingFlow
+        key={session.user.id}
+        userId={session.user.id}
+        account={accountOf(session.user)}
+        onFinished={(invite) =>
+          setBoot((prev) => (prev && prev.key === checking ? { ...prev, needsOnboarding: false, invite } : prev))
+        }
+      />
+    );
+  }
+  return <WritingScreen invite={boot.invite} key={`${session.user.id}:${attempt}`} userId={session.user.id} account={accountOf(session.user)} />;
 }

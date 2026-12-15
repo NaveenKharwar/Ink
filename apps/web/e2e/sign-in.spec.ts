@@ -3,7 +3,7 @@ import { expect, signIn, test } from "./watch";
 test("the sign-in page loads under the security policy", async ({ page, problems }) => {
   const response = await page.goto("/");
   await expect(page).toHaveTitle(/Sign in, Ink/);
-  await expect(page.getByRole("button", { name: "Start writing" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with email" })).toBeVisible();
   expect(await page.evaluate(() => window.__INK_CONFIG__?.version)).toMatch(/^(ci|development|\d+\.\d+\.\d+)$/);
   const policy = response?.headers()["content-security-policy"];
   expect(policy).toContain("default-src 'self'");

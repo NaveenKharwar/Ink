@@ -1,5 +1,8 @@
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
+import { tourFor } from "../onboarding/tourState";
+import { clearOnboardingDraft } from "../onboarding/onboardingState";
+import { clearOAuthReturnPath } from "./helpers";
 import { supabase } from "../lib/supabase";
 
 // undefined while the stored session (or a Google redirect) is still being read.
@@ -7,9 +10,38 @@ export function useSession(): Session | null | undefined {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => data.subscription.unsubscribe();
+    let live = true;
+    let writer: string | undefined;
+    let received = false;
+    const receive = (next: Session | null) => {
+      if (!live) return;
+      if (writer && writer !== next?.user.id) {
+        tourFor(writer).save(null);
+        clearOnboardingDraft(writer);
+        clearOAuthReturnPath();
+        window.history.replaceState(null, "", "/");
+      }
+      received = true;
+      writer = next?.user.id;
+      setSession(next);
+    };
+    supabase.auth
+      .getSession()
+      .then(
+        ({ data }) => {
+          if (!received) receive(data.session);
+        },
+        () => {
+          if (!received) receive(null);
+        }
+      );
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+      receive(next);
+    });
+    return () => {
+      live = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   return session;

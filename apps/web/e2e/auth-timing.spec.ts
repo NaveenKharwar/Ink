@@ -9,14 +9,19 @@ test("code resend waits sixty seconds and resets after a successful resend", asy
     await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
   });
   await page.goto("/");
-  await page.getByPlaceholder("the.one.who.writes@example.com").fill("resend@example.test");
-  await page.getByRole("button", { name: "Start writing" }).click();
+  await page.getByPlaceholder("you@example.com").fill("resend@example.test");
+  await page.getByRole("button", { name: "Continue with email" }).click();
   const resend = page.getByRole("button", { name: "Send a new code", exact: true });
-  await expect(page.getByText("You can ask for a new code in 1:00.", { exact: false })).toBeVisible();
+  await expect(page.getByText("New code available in 1:00.", { exact: false })).toBeVisible();
   await expect(resend).toBeHidden();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByRole("button", { name: "Sign in with password instead" }).click();
+  await page.getByRole("button", { name: "Enter your 6-digit code" }).click();
+  expect(requests).toBe(1);
   for (let left = 59; left > 0; left--) {
     await page.clock.runFor(1_000);
-    await expect(page.getByText(`You can ask for a new code in 0:${String(left).padStart(2, "0")}.`, { exact: false })).toBeVisible();
+    await expect(page.getByText(`New code available in 0:${String(left).padStart(2, "0")}.`, { exact: false })).toBeVisible();
   }
   await expect(resend).toBeHidden();
   expect(requests).toBe(1);
@@ -24,7 +29,7 @@ test("code resend waits sixty seconds and resets after a successful resend", asy
   await expect(resend).toBeVisible();
   await resend.click();
   await expect(page.getByText("New code sent. Only the newest code works.")).toBeVisible();
-  await expect(page.getByText("You can ask for a new code in 1:00.", { exact: false })).toBeVisible();
+  await expect(page.getByText("New code available in 1:00.", { exact: false })).toBeVisible();
   await expect(resend).toBeHidden();
   expect(requests).toBe(2);
   expect(problems).toEqual([]);

@@ -28,6 +28,7 @@ type Props = {
   onClose: () => void;
   /** The panel is on show (it slides in and out of view without unmounting). */
   shown?: boolean;
+  touring?: boolean;
   /** The note that was just read, now that its words are no longer beside the page: shown chosen. */
   chosen?: string | null;
   /** The pieces open in the reading paper right now (desktop, while it is on screen). */
@@ -51,7 +52,7 @@ const linkClass =
 // nothing close is not shown at all. Below a divider the foot holds the piece's
 // own options: a switch for whether Ink remembers it, then, set apart, Delete. A kept-out piece has no
 // notes, and the panel says so.
-export function EchoesPanel({ phone = false, fullHeight = false, shown = true, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted }: Props) {
+export function EchoesPanel({ phone = false, fullHeight = false, shown = true, touring = false, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted }: Props) {
   const found = useRelated(pieceId, exists, shown);
   const dismissals = useDismissals(pieceId);
   const [selected, setSelected] = useState<string | null>(null);
@@ -63,7 +64,7 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
   const panel = useRef<HTMLElement>(null);
   const wasShown = useRef(shown);
   useEffect(() => {
-    if (shown && !wasShown.current) {
+    if (shown && !touring && !wasShown.current) {
       requestAnimationFrame(() => {
         if (!panel.current?.contains(document.activeElement)) {
           panel.current?.querySelector<HTMLElement>('[aria-label="Close panel"]')?.focus({ preventScroll: true });
@@ -71,7 +72,7 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
       });
     }
     wasShown.current = shown;
-  }, [shown]);
+  }, [shown, touring]);
 
   // The note just read stays chosen when the reading paper is not beside the page (the phone's
   // reader closed, or a narrow window gave the room back): its dash, the others muted.
@@ -190,14 +191,14 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
     <aside
       ref={panel}
       aria-labelledby="echoes-heading"
-      data-tether="panel"
+      data-tour="panel"
       onKeyDown={(e) => {
         if (e.key === "Escape" && selected) {
           e.stopPropagation();
           setSelected(null);
         }
       }}
-      className={`box-border flex h-full shrink-0 flex-col overflow-hidden bg-sheet ${
+      className={`box-border flex h-full shrink-0 flex-col overflow-y-auto bg-sheet ${
         phone
           ? "w-[var(--phone-sheet-width)] border-l border-line"
           : fullHeight
@@ -218,7 +219,7 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
           <CloseIcon />
         </button>
       </div>
-      <FadeScroll className="grow">
+      <FadeScroll className={touring ? "min-h-16 grow" : "grow"}>
         {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
         {!keptOut && found.loading && <EchoesSkeleton />}
         {!keptOut && found.failed && (
@@ -256,6 +257,11 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, c
             </section>
           );
         })}
+        {touring && !exists && (
+          <p className="m-0 border-t border-line px-6 py-4 text-[13px] text-ink-muted">
+            After you save a piece, turn off “{MEMORY_LABEL}” here to keep it out of Echoes and meaning search.
+          </p>
+        )}
       </FadeScroll>
       {pieceId && (found.known || keptOut || found.onServer) && (
         <MenuFoot className="px-3 pb-3 pt-2">

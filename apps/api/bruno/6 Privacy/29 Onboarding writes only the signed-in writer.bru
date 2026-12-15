@@ -1,0 +1,36 @@
+meta {
+  name: Onboarding writes only the signed-in writer
+  type: http
+  seq: 31
+}
+
+put {
+  url: {{baseUrl}}/api/account/onboarding
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "status": "completed"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("first writer records onboarding idempotently", () => {
+    expect(res.body.completed).to.equal(true);
+    expect(res.body.status).to.equal("completed");
+  });
+}
+
+docs {
+  Completing onboarding updates only the signed-in writer's own row and returns their canonical state.
+}

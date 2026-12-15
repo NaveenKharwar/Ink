@@ -15,6 +15,7 @@ export type SeasonLink = { key: string; label: string; divider: string | null; c
 
 type Props = {
   phone?: boolean;
+  invitation?: { start: () => void; dismiss: () => void } | undefined;
   /** Who is signed in: the pen name, else the email. */
   name: string;
   screen: Screen;
@@ -29,6 +30,7 @@ type Props = {
   pictureCount?: number | null;
   /** The library has answered. Until then the counts and the seasons are not known, and say nothing. */
   loaded: boolean;
+  showLibrary?: boolean;
   /** True when the library request failed. */
   failed?: boolean;
   onRetry?: () => void;
@@ -97,7 +99,7 @@ export function Sidebar(props: Props) {
     <nav
       aria-label="Main"
       tabIndex={-1}
-      className={`box-border flex h-full shrink-0 flex-col overflow-hidden bg-sheet px-3 py-4 outline-none ${
+      className={`box-border flex h-full shrink-0 flex-col overflow-y-auto bg-sheet px-3 py-4 outline-none ${
         phone ? "w-[var(--phone-sheet-width)] border-r border-line" : "w-[var(--sheet-width)] rounded-r-panel border border-l-0 border-line"
       }`}
     >
@@ -117,6 +119,7 @@ export function Sidebar(props: Props) {
         </div>
 
         <MenuRow
+          data-tour="search"
           field
           icon={<SearchIcon />}
           onClick={onSearch}
@@ -133,7 +136,7 @@ export function Sidebar(props: Props) {
       </div>
 
       <MenuDivider className="mt-2.5" />
-      <FadeScroll ref={list} scrollbar="scrolling" className="-mx-3 min-h-0 grow px-3 pt-2.5 pb-2">
+      <FadeScroll data-tour="library" ref={list} scrollbar="scrolling" className={`-mx-3 grow px-3 pt-2.5 pb-2 ${props.showLibrary ? "min-h-[min(270px,100%)]" : "min-h-16"}`}>
         <MenuLabel>Library</MenuLabel>
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
           <li>
@@ -269,6 +272,25 @@ export function Sidebar(props: Props) {
           </>
         )}
       </FadeScroll>
+
+      {props.invitation && (
+        <div className="shrink-0">
+          <MenuDivider className="mb-2.5" />
+          <div className="flex items-center justify-between gap-1 rounded-md px-2 py-1.5 hover:bg-row-hover">
+            <button type="button" onClick={props.invitation.start}
+              className={`flex min-h-11 min-w-0 grow cursor-pointer flex-col justify-center rounded-md border-0 bg-transparent p-0 text-left wide:min-h-0 ${focusRing}`}>
+              <span className="text-[13.5px] font-medium text-ink">Take a quick tour</span>
+              <span className="text-[12px] leading-4 text-ink-muted">5 quiet stops · 1 min</span>
+            </button>
+            <button type="button" aria-label="Dismiss tour invitation" onClick={(event) => {
+              event.currentTarget.closest("nav")?.querySelector<HTMLElement>('[href="/profile"]')?.focus();
+              props.invitation?.dismiss();
+            }} className={`touch-44 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:text-ink ${focusRing}`}>
+              <CloseIcon />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* The way to the profile: quiet monogram, the writer's name, "Profile" under it, and a chevron. */}
       <MenuFoot>

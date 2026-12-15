@@ -155,8 +155,14 @@ The migrator applies only to a project set up with Ink's migration records. See 
 
 ### Live Coolify deployment
 
-The live `app.withink.app` deployment reads `compose.yaml` from `main`. In Coolify, reload the Compose definition, set the resource's `INK_VERSION` environment variable to the exact release, and redeploy. Check the deployment log, confirm that `web`, `api` and `embedder` run the same image tag and report healthy, then check the public sign-in and writer flows.
+The live `app.withink.app` deployment reads `compose.private.yaml` from `main`, which extends `compose.yaml`. Keep both external networks and the trusted proxy addresses intact. In Coolify, reload the Compose definition, set the resource's `INK_VERSION` environment variable to the exact release, and redeploy. Check the deployment log, confirm that `web`, `api` and `embedder` run the same image tag and report healthy, then check the public sign-in and writer flows.
 
 The live hosted Supabase database does **not** run `docker compose run --rm api node dist/scripts/migrate.js` or `pnpm db:migrate`. Apply any required hosted migrations through the procedure specified in the release notes before switching the live images.
 
 For a rollback, pin the previous exact version and redeploy. The release notes state any database compatibility limits; a rollback does not reverse migrations automatically.
+
+### First release with onboarding
+
+Confirm a backup and the current image tags. Before switching images, apply `apps/api/db/migrations/0016_writer_onboarding.sql` once through the hosted SQL procedure. Check row-level security, the absence of client policies, the cascading user key and the legacy backfill. Configure [authentication and email](auth-setup.md). Hold new signups during cutover. Record one UTC cutover instant as `ONBOARDING_ROLLOUT_AT` in the API environment file selected by `INK_ENV_FILE` (default `.env`). Verify the API sees that value before serving the matching web image. Every later deployment retains it, including rollback and retry. A new timestamp could incorrectly classify a returning writer with an unfinished notebook as a legacy account.
+
+Test both an existing empty account and a fresh signup. Check code delivery, password links, completion, skip, replay and sign-out. A rollback retains the table, all statuses and the cutoff. The previous images ignore the extra table.

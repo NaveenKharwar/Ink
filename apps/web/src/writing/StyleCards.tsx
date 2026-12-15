@@ -141,7 +141,6 @@ function StyleStage({ selected, onSelect, onPick }: Pick<Props, "selected" | "on
               type="button"
               tabIndex={on ? 0 : -1}
               aria-hidden={!on || undefined}
-              aria-label={`Write a ${s.label.toLowerCase()}: ${s.hint}`}
               onClick={() => onPick(s.value)}
               className={`${cardClass} absolute inset-0 transition-opacity duration-[420ms] motion-reduce:transition-none ${
                 on ? "is-live opacity-100" : "pointer-events-none opacity-0"

@@ -1,100 +1,180 @@
 import { useState } from "react";
+import { AUTH_RESEND_SECONDS } from "../lib/authTiming";
+import { PRIVACY_URL } from "../lib/site";
+import { systemScheme, useScheme, type Scheme } from "../lib/theme";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePageHidden } from "../lib/usePageHidden";
+import { AsciiSkyHeader } from "../onboarding/AsciiSkyHeader";
 import { sendCode, type AuthProblem } from "./actions";
 import { CodeStep } from "./CodeStep";
 import { EmailStep } from "./EmailStep";
-import { Eyebrow } from "./parts";
+import { HalftoneSkyCoverPlate } from "./HalftoneSkyCoverPlate";
+import { consumeOAuthErrorFromWindow, normalizeEmailKey, remainingResendSeconds } from "./helpers";
 import { PasswordStep } from "./PasswordStep";
-import { SkyScene } from "./SkyScene";
 
 type Step = "email" | "code" | "password";
 
 const isField = (el: EventTarget | null) => el instanceof HTMLInputElement;
 
-// One layout for every screen size: the sky above the form on narrow screens,
-// beside it in a card from the `wide` breakpoint up. Only CSS changes between them.
+// Direction 1 (The Front Cover) + Variation B (Halftone Consistency):
+// Matches the notebook spread of onboarding so sign-in and notebook opening feel like one continuous book.
 export function SignIn() {
   const hidden = usePageHidden();
+  const [schemeChoice] = useScheme();
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const activeScheme: Scheme = schemeChoice === "system" ? systemScheme(prefersDark) : schemeChoice;
+
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [typing, setTyping] = useState(false);
-  // Remounts the code step so its countdown restarts after a code is sent from elsewhere.
-  const [codeRound, setCodeRound] = useState(0);
+  const [userPaused, setUserPaused] = useState(false);
+  const [focusEmailOnReturn, setFocusEmailOnReturn] = useState(false);
+  const [oauthError, setOAuthError] = useState<string | null>(() => consumeOAuthErrorFromWindow());
 
-  const toCode = () => {
-    setCodeRound((n) => n + 1);
+  // Absolute resend deadlines per email so navigating between code, password, and email preserves active cooldowns.
+  const [resendUntilByEmail, setResendUntilByEmail] = useState<Record<string, number>>({});
+
+  const normalizedEmail = normalizeEmailKey(email);
+  const activeDeadline = normalizedEmail ? resendUntilByEmail[normalizedEmail] : undefined;
+
+  function markCodeSent(sentEmail: string, resume = false) {
+    const key = normalizeEmailKey(sentEmail);
+    const deadline = Date.now() + AUTH_RESEND_SECONDS * 1000;
+    if (!resume) setResendUntilByEmail((prev) => ({ ...prev, [key]: deadline }));
     setStep("code");
-  };
+  }
 
-  async function sendCodeFromPassword(): Promise<AuthProblem | null> {
-    const result = await sendCode(email.trim());
+  function returnToEmail() {
+    setFocusEmailOnReturn(true);
+    setStep("email");
+  }
+
+  async function sendCodeFromPassword(targetEmail: string): Promise<AuthProblem | null> {
+    const trimmed = targetEmail.trim();
+    const result = await sendCode(trimmed);
     if (!result.ok) return result.problem;
-    toCode();
+    setEmail(trimmed);
+    markCodeSent(trimmed);
     return null;
   }
 
   return (
-    <div className="auth flex min-h-dvh flex-col bg-auth-cream text-auth-ink wide:fixed wide:inset-0 wide:overflow-hidden wide:bg-auth-backdrop">
-      <img
-        src="/sign-in/sky-blur.jpg"
-        alt=""
-        aria-hidden="true"
-        className="absolute -inset-[60px] hidden h-[calc(100%+120px)] w-[calc(100%+120px)] object-cover opacity-85 blur-[18px] saturate-[0.9] wide:block"
-      />
-      <div className="flex grow flex-col wide:absolute wide:inset-9 wide:flex-row wide:overflow-hidden wide:rounded-auth-card wide:shadow-[0_30px_80px_rgba(70,45,20,0.22)]">
-        <SkyScene
-          still={typing || hidden}
-          className={`shrink-0 wide:h-auto wide:shrink wide:grow ${
-            step === "email" ? "h-[clamp(200px,32dvh,320px)]" : "h-[170px]"
-          }`}
-        />
-        <main className="relative box-border flex grow flex-col bg-auth-cream px-5 pt-6 pb-[120px] wide:w-[640px] wide:shrink-0 wide:grow-0 wide:justify-center wide:overflow-y-auto wide:px-[clamp(56px,7vw,100px)] wide:pt-12 wide:pb-[60px]">
-          <img
-            src="/sign-in/mist.webp"
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-0 w-full opacity-75 wide:opacity-90"
-          />
-          <div className="relative">
-            {step === "email" ? (
-              <>
-                <Eyebrow>WELCOME TO</Eyebrow>
-                <h1 className="mt-1.5 mb-0 font-display text-[52px] leading-[56px] font-normal tracking-[-0.01em] wide:text-[76px] wide:leading-[80px]">
-                  Ink
-                </h1>
-                <p className="mt-4 mb-0 max-w-[420px] font-display text-[22px] leading-[30px] wide:text-[28px] wide:leading-[36px]">
-                  A home for everything you write.
-                </p>
-                <div className="h-8 wide:h-14" />
-              </>
-            ) : (
-              <Eyebrow>{step === "code" ? "ALMOST IN" : "SIGN IN"}</Eyebrow>
-            )}
+    <div
+      data-scheme={activeScheme}
+      className="ink-doorway ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-ground text-ink"
+      onFocus={(e) => {
+        if (isField(e.target)) setTyping(true);
+      }}
+      onBlur={(e) => {
+        if (isField(e.target)) setTyping(false);
+      }}
+    >
+      {/* Typographic halftone horizon matching the three-step notebook onboarding */}
+      <AsciiSkyHeader scheme={activeScheme} />
+
+      {/* Top quiet folio bar */}
+      <header className="relative z-10 mx-auto flex w-full max-w-[680px] shrink-0 items-center justify-between gap-2 px-6 pt-[min(clamp(56px,13.5vw,104px),10.5dvh)] pb-2.5 wide:max-w-[1040px] wide:px-8 wide:pt-[min(clamp(112px,13vw,148px),17.5dvh)] wide:pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="shrink-0 font-display text-[22px] leading-none tracking-[-0.02em] text-ink">Ink</span>
+          <span className="h-3.5 w-px shrink-0 bg-line-strong" aria-hidden="true" />
+          <span className="text-[12.5px] text-ink-muted">Sign in</span>
+        </div>
+
+        <a
+          href={PRIVACY_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="touch-44 rounded-md px-2 py-1.5 text-[13.5px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink"
+        >
+          Privacy
+        </a>
+      </header>
+
+      {/* Front Cover spread */}
+      <main
+        aria-label="Sign in to Ink"
+        className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:items-center wide:justify-center wide:px-8 wide:pb-6"
+      >
+        <section className="ink-notebook-spread mx-auto flex w-full grow flex-col overflow-hidden rounded-[clamp(0px,calc((100vw-680px)*1),14px)] border-x-0 border-y border-line wide:grid wide:min-h-[580px] wide:grow-0 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] wide:rounded-[14px] wide:border wide:shadow-[0_18px_48px_rgba(24,22,18,0.06)]">
+          {/* Left form leaf */}
+          <div className={`mx-auto flex w-full max-w-[540px] grow shrink-0 flex-col justify-between px-6 ${step === "email" ? "py-6" : "py-3"} wide:mx-0 wide:max-w-none wide:px-11 wide:py-10`}>
+            <div className="my-auto w-full">
+              {step === "email" && (
+                <EmailStep
+                  email={email}
+                  onEmailChange={setEmail}
+                  onCodeSent={markCodeSent}
+                  activeDeadline={activeDeadline}
+                  onUsePassword={() => setStep("password")}
+                  oauthError={oauthError}
+                  onClearOAuthError={() => setOAuthError(null)}
+                  focusInputOnMount={focusEmailOnReturn}
+                />
+              )}
+              {step === "code" && (
+                <CodeStep
+                  email={email.trim()}
+                  resendUntilMs={activeDeadline}
+                  onResent={() => markCodeSent(email.trim())}
+                  onUsePassword={() => setStep("password")}
+                  onChangeEmail={returnToEmail}
+                />
+              )}
+              {step === "password" && (
+                <PasswordStep
+                  email={email}
+                  onEmailChange={setEmail}
+                  hasActiveCode={remainingResendSeconds(activeDeadline) > 0}
+                  onUseCode={sendCodeFromPassword}
+                  onReturnToActiveCode={() => setStep("code")}
+                  onBack={returnToEmail}
+                />
+              )}
+            </div>
           </div>
-          <div
-            className="relative"
-            onFocus={(e) => isField(e.target) && setTyping(true)}
-            onBlur={(e) => isField(e.target) && setTyping(false)}
-          >
-            {step === "email" && <EmailStep email={email} onEmailChange={setEmail} onCodeSent={toCode} />}
-            {step === "code" && (
-              <CodeStep
-                key={codeRound}
-                email={email.trim()}
-                onUsePassword={() => setStep("password")}
-                onChangeEmail={() => setStep("email")}
+
+          {/* Right artwork leaf */}
+          <aside className="relative h-[var(--notebook-art-height)] flex-none overflow-hidden wide:h-auto wide:border-l wide:border-line">
+            <div className="absolute inset-0">
+              <HalftoneSkyCoverPlate paused={typing || hidden || userPaused} />
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[max(44%,134px)] wide:h-[44%]"
+                style={{
+                  background:
+                    "linear-gradient(to top, rgba(15,18,34,0.82) 0%, rgba(15,18,34,0.44) 48%, rgba(15,18,34,0) 100%)"
+                }}
               />
-            )}
-            {step === "password" && (
-              <PasswordStep
-                email={email.trim()}
-                onUseCode={sendCodeFromPassword}
-                onChangeEmail={() => setStep("email")}
-              />
-            )}
-          </div>
-        </main>
-      </div>
+              <p className="pointer-events-none absolute right-6 bottom-6 left-6 m-0 text-right font-display text-[16px] leading-[24px] text-white [text-shadow:0_1px_12px_rgba(14,18,34,0.65)]">
+                Write in whatever language your words come in.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setUserPaused((p) => !p)}
+                aria-pressed={userPaused}
+                aria-label={userPaused ? "Resume artwork animation" : "Pause artwork animation"}
+                title={userPaused ? "Resume artwork animation" : "Pause artwork animation"}
+                className="touch-44 absolute top-3 right-3 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-[rgba(15,18,34,0.48)] text-white/95 backdrop-blur-xs transition-colors duration-150 hover:bg-[rgba(15,18,34,0.72)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                {userPaused ? (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                  </svg>
+                ) : (
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                  </svg>
+                )}
+              </button>
+
+              <div aria-hidden="true" className="ink-returning-spine pointer-events-none absolute inset-0" />
+            </div>
+          </aside>
+        </section>
+      </main>
     </div>
   );
 }

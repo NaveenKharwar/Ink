@@ -28,7 +28,7 @@
      the same width for code, and a test keeps the two equal. */
   --breakpoint-wide: 1200px;
 
-  /* Sign-in is light only, so it uses the light values directly. */
+  /* Standalone account-link pages use the light palette. */
   --color-auth-ink: #1a1a1a;
   --color-auth-accent: #456f0c;
   --color-auth-cream: #faf8f3;
@@ -509,4 +509,272 @@ body::before {
 ::selection {
   background: color-mix(in srgb, var(--accent) 32%, var(--surface));
   color: var(--ink);
+}
+
+/* ---------- Front Cover sign-in (matches Ink's active notebook scheme) ---------- */
+.ink-doorway {
+  --door-backdrop: var(--ground);
+  --door-paper: var(--surface);
+  --door-paper-soft: var(--row-hover);
+  --door-field: var(--surface);
+  --door-ink: var(--ink);
+  --door-ink-hover: var(--ink);
+  --door-muted: var(--ink-muted);
+  --door-subtle: var(--ink-muted);
+  --door-line: var(--line);
+  --door-line-strong: var(--line-strong);
+  --door-control-border: var(--line-strong);
+  --door-rule: var(--line);
+  --door-accent: var(--accent);
+  --door-sunset: var(--surface);
+
+  color: var(--ink);
+  background: var(--ground);
+  caret-color: var(--accent);
+}
+
+.ink-doorway ::selection {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--ink);
+}
+
+.ink-doorway :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ink-door-google {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.ink-door-google:hover:not(:disabled) {
+  background: var(--row-hover);
+  border-color: var(--ink);
+}
+
+.ink-door-google:active:not(:disabled) {
+  transform: scale(0.992);
+}
+
+.ink-door-primary {
+  background: var(--ink);
+  color: var(--surface);
+  border: 1px solid transparent;
+  transition: opacity 150ms ease, transform 120ms ease;
+}
+
+.ink-door-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.ink-door-primary:active:not(:disabled) {
+  transform: scale(0.992);
+}
+
+.ink-door-input {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.ink-door-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.ink-door-input:hover:not(:focus) {
+  border-color: var(--ink);
+}
+
+.ink-door-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  outline: none;
+}
+
+.ink-door-input[aria-invalid="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.ink-door-mist {
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
+}
+
+@keyframes ink-caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.ink-otp-caret {
+  width: 1.5px;
+  height: 22px;
+  background: var(--door-accent);
+  border-radius: 1px;
+  animation: ink-caret-blink 1.05s steps(1) infinite;
+}
+
+@keyframes ink-digit-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ink-otp-digit {
+  animation: ink-digit-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ---------- Calm editorial transitions between steps & stages ---------- */
+@keyframes ink-step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ink-step-enter {
+  animation: ink-step-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ink-stage-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ink-stage-enter {
+  animation: ink-stage-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ---------- Notebook onboarding spread ---------- */
+.ink-notebook {
+  --control-border: #8c8f8a;
+  caret-color: var(--accent);
+  transition: background-color 280ms ease, color 220ms ease;
+}
+
+.ink-notebook[data-scheme="night"] {
+  --control-border: #6f6a62;
+}
+
+.ink-notebook[data-scheme="saffron"] {
+  --control-border: #947e56;
+}
+
+.ink-notebook ::selection {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--ink);
+}
+
+.ink-notebook[data-scheme="night"] .ink-notebook-body {
+  letter-spacing: 0.008em;
+}
+
+.ink-notebook-spread {
+  /* Keep the stacked illustration independent of the current form. Reserve the
+     Front Cover's form and header space, including the larger tablet gutters. */
+  --notebook-art-height: clamp(120px, 100dvh - 538px - clamp(0px, 100vw - 680px, 80px), 37dvh);
+  background: var(--surface);
+  border-color: var(--line);
+  transition: background-color 280ms ease, border-color 240ms ease;
+}
+
+.ink-signature-input {
+  border: 0;
+  border-bottom: 1.5px solid var(--control-border);
+  border-radius: 0;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ink-signature-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.ink-signature-input:hover:not(:focus) {
+  border-bottom-color: var(--ink);
+}
+
+.ink-signature-input:focus,
+.ink-signature-input:focus-visible {
+  border-bottom: 2px solid var(--accent);
+  box-shadow: 0 3px 0 -1px color-mix(in srgb, var(--accent) 30%, transparent);
+  outline: none;
+}
+
+.ink-ascii-sky {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.96) 52%,
+    rgba(0, 0, 0, 0.25) 76%,
+    rgba(0, 0, 0, 0) 92%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.96) 52%,
+    rgba(0, 0, 0, 0.25) 76%,
+    rgba(0, 0, 0, 0) 92%
+  );
+}
+
+.ink-returning-plate {
+  background: transparent;
+}
+
+.ink-returning-spine {
+  background: linear-gradient(
+    to bottom,
+    rgba(24, 18, 12, 0.1) 0%,
+    transparent 18px
+  );
+  @variant wide {
+    background: linear-gradient(
+      to right,
+      rgba(24, 18, 12, 0.16) 0%,
+      rgba(24, 18, 12, 0.05) 10px,
+      transparent 28px
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-step-enter,
+  .ink-stage-enter,
+  .ink-otp-digit,
+  .ink-otp-caret {
+    animation: none;
+  }
+  .ink-door-google,
+  .ink-door-primary,
+  .ink-door-input,
+  .ink-notebook,
+  .ink-notebook-spread,
+  .ink-signature-input {
+    transition: none;
+  }
+}
+
+.tour-scrim {
+  background: rgba(24, 22, 18, 0.16);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-scheme]) .tour-scrim {
+    background: rgba(0, 0, 0, 0.44);
+  }
+}
+[data-scheme="night"] .tour-scrim {
+  background: rgba(0, 0, 0, 0.44);
 }

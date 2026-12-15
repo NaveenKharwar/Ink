@@ -32,7 +32,10 @@ const envSchema = z.object({
   OPERATOR_ALERT_EMAIL: z.string().email().optional(),
   // Both values opt into deletion-token protection behind a verified immediate proxy.
   DELETION_PROXY_IP: z.string().refine((value) => canonicalClientIp(value) !== null, "must be one plain IP address").optional(),
-  DELETION_IP_MAX_CLIENTS: z.coerce.number().int().positive().max(100_000).optional()
+  DELETION_IP_MAX_CLIENTS: z.coerce.number().int().positive().max(100_000).optional(),
+  // Optional UTC ISO-8601 rollout boundary: accounts created before this instant without an onboarding row
+  // are treated as legacy writers (covers the window between applying migration 0016 and deploying the new web app).
+  ONBOARDING_ROLLOUT_AT: z.string().datetime({ offset: true }).optional()
 });
 
 export function privateHostEntries(list: string | undefined): string[] {
@@ -48,6 +51,20 @@ export function isPrivateEmbedder(url: string, privateHosts: string[] = []): boo
 }
 
 export type Env = z.infer<typeof envSchema>;
+
+/**
+ * Resolves the fixed onboarding rollout cutoff. Required in production so deployments
+ * never accidentally enable onboarding for gap-window accounts; stays stable across restarts.
+ */
+export function resolveOnboardingRolloutAt(env: Pick<Env, "NODE_ENV" | "ONBOARDING_ROLLOUT_AT">): Date | null {
+  if (env.ONBOARDING_ROLLOUT_AT) return new Date(env.ONBOARDING_ROLLOUT_AT);
+  if (env.NODE_ENV === "production") {
+    throw new Error(
+      "Invalid environment. ONBOARDING_ROLLOUT_AT is required in production (set to the fixed UTC ISO-8601 onboarding rollout timestamp)."
+    );
+  }
+  return null;
+}
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const cleaned = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ""));

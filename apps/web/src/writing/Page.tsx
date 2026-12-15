@@ -50,13 +50,15 @@ type Props = {
   /** A short sentence about something that just happened ("Piece deleted"), shown in the top bar for a moment. */
   note: string | null;
   inFocus?: boolean;
+  touring?: boolean;
+  previewStyles?: boolean;
   onFocusChange?: (focus: boolean) => void;
 };
 
-const EDITOR_ATTRIBUTES = { "aria-label": "Your writing", spellcheck: "false" };
+const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-label": "Your writing", spellcheck: "false" };
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
-export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, onFocusChange }: Props) {
+export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
   // The piece is a Yjs document: it merges with what other devices write.
   // Loaded before the editor exists, so the editor starts from the piece and adds nothing on top.
   const [ydoc] = useState(() => {
@@ -74,7 +76,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const finishing = useFinishedPrompt(pieceId, ydoc, { finished: opened?.finished ?? false, words, save: save.state });
   const { title, language, style: chosen, cover, setTitle, setLanguage, setStyle, setCover } = usePieceMeta(ydoc);
   // A piece nobody has given a style reads as a poem.
-  const style: PieceStyle = chosen ?? "poem";
+  // A tour selection previews the real editor without changing shared document metadata.
+  const [preview, setPreview] = useState<PieceStyle | null>(null);
+  useEffect(() => {
+    if (!previewStyles) setPreview(null);
+  }, [previewStyles]);
+  const style: PieceStyle = (previewStyles ? preview : null) ?? chosen ?? "poem";
   const [firstLine, setFirstLine] = useState("");
 
   // Typing on the blank page without picking a style writes in the style the blank page is
@@ -113,7 +120,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     ],
     // Focus at the start when opening an existing piece so the cover and opening stay in view,
     // and at the end on a new blank page.
-    autofocus: opened ? "start" : "end",
+    autofocus: touring ? false : opened ? "start" : "end",
     editorProps: {
       attributes: EDITOR_ATTRIBUTES,
       handleClickOn: (view, pos, _node, _nodePos, event) => {
@@ -152,11 +159,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   // is written stays exactly as it is (a list in a poem is still a list), so switching back
   // loses nothing.
   const changeStyle = (next: PieceStyle) => {
+    if (previewStyles) return setPreview(next);
     setEditorStyle(editor, next);
     setStyle(next);
     editor.commands.focus();
   };
-  const showCards = chosen === null && empty;
+  const showCards = chosen === null && empty && !previewStyles;
 
   // Phone keyboard: the app screen shrinks to the part still showing (see WritingScreen), so the
   // writing ends where the keyboard begins; bring the cursor back into view when it opens.
@@ -217,7 +225,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       }
       caretAnchorTop.current = null;
     }
-    if (wide && editor) {
+    if (wide && editor && !touring) {
       requestAnimationFrame(() => {
         if (!editor.isDestroyed) editor.view.dom.focus({ preventScroll: true });
       });
@@ -247,6 +255,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         <button
           type="button"
           onClick={() => toggleFocus(false)}
+          data-tour="focus"
           aria-label="Exit focus"
           title="Exit focus (Esc)"
           className="touch-44 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border border-line bg-surface/95 p-0 text-ink-muted shadow-[var(--shadow-control)] transition-colors duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"

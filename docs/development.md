@@ -54,6 +54,8 @@ subject = "Set your Ink password"
 content_path = "./docs/email-templates/reset-password.html"
 ```
 
+Set `minimum_password_length = 8` in the existing `[auth]` section. Set `enable_confirmations = true`, `otp_length = 6`, `otp_expiry = 600`, `max_frequency = "60s"` and `secure_password_change = true` in the existing `[auth.email]` section.
+
 Then start it:
 
 ```bash
@@ -87,11 +89,13 @@ A database that already has Ink's tables but no record of the migrations (set up
 
 ## 5. Set up sign-in
 
-Writers sign in with a 6-digit code sent by email.
+Writers use an emailed six-digit code, a password or Google. The first session opens the Notebook unless the account predates rollout or owns writing or pictures.
 
-**A Supabase project.** Follow the settings in [auth-setup.md](./auth-setup.md): the redirect address for `http://localhost:5173/set-password`, the code expiry, and the three email templates. Supabase's own email sender only writes to the members of your Supabase team, two emails an hour, which is enough to try Ink yourself; for anyone else, set up your own email service (custom SMTP).
+**A Supabase project.** Follow the settings in [auth-setup.md](./auth-setup.md): the redirect address for `http://localhost:5173/set-password`, the code expiry, and the three email templates.
 
-**A local Supabase.** The emails, with their codes, land in the local inbox at `http://localhost:54324`.
+**A local Supabase.** In local development (`pnpm dev`) against a loopback Supabase instance (`127.0.0.1` or `localhost`), the API prints real 6-digit sign-in codes, password links, account-deletion links, and feedback messages in the API terminal without sending emails through Resend or SMTP. Any direct Supabase mail lands in the local inbox at `http://localhost:54324`.
+
+**Google sign-in locally (optional).** Local Supabase disables external OAuth providers by default. To test Google sign-in locally, create a separate development OAuth 2.0 Web Client in Google Cloud Console with `http://127.0.0.1:54321/auth/v1/callback` as the authorized redirect URI, enable `[auth.external.google]` in `supabase/config.toml` using `env(...)` secret substitution, add `http://localhost:5173` and `http://127.0.0.1:5173` to `additional_redirect_urls`, export the two variables in your shell, and restart local Supabase. Keep local and production OAuth clients separate.
 
 ## 6. Start the embedder (optional)
 
@@ -136,3 +140,9 @@ DATABASE_URL="<the local DB_URL>?sslmode=disable" pnpm --filter @ink/api test:db
 ```
 
 Never point them at a database with real writing in it.
+
+### Onboarding and local checks
+
+The production API requires one fixed `ONBOARDING_ROLLOUT_AT` value across releases. Local development can leave it unset. Only development with a loopback database or the paired local Docker host gateway can use plaintext Postgres. Remote connections and production require a trusted CA and certificate verification. Leave host and TLS overrides out of the URL. Use the returned local URL directly for the database tests.
+
+The full browser journey uses a local Supabase, a throwaway returning writer, and the local service key in the test process. The test runner creates temporary accounts. Keep the service key out of client configuration. Local development code delivery also requires loopback app, database and authentication URLs and a direct loopback socket. Production builds use the configured provider.

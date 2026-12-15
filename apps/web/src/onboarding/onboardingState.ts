@@ -1,0 +1,90 @@
+import { systemScheme, type Scheme, type SchemeChoice } from "../lib/theme";
+
+export type OnboardingStep = 0 | 1 | 2;
+
+export type OnboardingDraft = {
+  step: OnboardingStep;
+  penName: string;
+};
+
+const KEY_PREFIX = "ink:onboarding:";
+const PEN_NAME_LIMIT = 60;
+
+export function onboardingStorageKey(userId: string): string {
+  return `${KEY_PREFIX}${userId}`;
+}
+
+export function effectiveScheme(choice: SchemeChoice, prefersDark: boolean): Scheme {
+  return choice === "system" ? systemScheme(prefersDark) : choice;
+}
+
+export function readOnboardingDraft(
+  userId: string,
+  fallbackPenName: string,
+  storage: Pick<Storage, "getItem"> | null = safeSessionStorage()
+): OnboardingDraft {
+  const fallback: OnboardingDraft = { step: 0, penName: fallbackPenName.slice(0, PEN_NAME_LIMIT) };
+  if (!storage || !userId) return fallback;
+  try {
+    const raw = storage.getItem(onboardingStorageKey(userId));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as { step?: unknown; penName?: unknown };
+    const step: OnboardingStep = parsed.step === 1 || parsed.step === 2 ? parsed.step : 0;
+    const penName = typeof parsed.penName === "string" ? parsed.penName.slice(0, PEN_NAME_LIMIT) : fallback.penName;
+    return { step, penName };
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeOnboardingDraft(
+  userId: string,
+  draft: OnboardingDraft,
+  storage: Pick<Storage, "setItem"> | null = safeSessionStorage()
+): void {
+  if (!storage || !userId) return;
+  try {
+    storage.setItem(
+      onboardingStorageKey(userId),
+      JSON.stringify({ step: draft.step, penName: draft.penName.slice(0, PEN_NAME_LIMIT) })
+    );
+  } catch {
+    // Storage unavailable; onboarding still works in memory.
+  }
+}
+
+export function clearOnboardingDraft(
+  userId: string,
+  storage: Pick<Storage, "removeItem"> | null = safeSessionStorage()
+): void {
+  if (!storage || !userId) return;
+  try {
+    storage.removeItem(onboardingStorageKey(userId));
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
+export function clearAllOnboardingDrafts(
+  storage: Pick<Storage, "length" | "key" | "removeItem"> | null = safeSessionStorage()
+): void {
+  if (!storage) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(KEY_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
+function safeSessionStorage(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}

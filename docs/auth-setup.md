@@ -4,17 +4,18 @@ The sign-in code, the sign-up welcome and the password link are Supabase emails.
 
 ## How it works
 
-- Sign in and sign up: one emailed 6-digit code.
+- New and returning writers use an emailed six-digit code or Google. A writer with a password can enter it directly.
 - Adding or changing a password: Profile sends an email with a link. The link works for 10 minutes and only once, and opens on any device. It opens `/set-password`, which asks for the new password after a click on Continue (a mail scanner that opens the link cannot use it up). Other devices are signed out once the password is saved.
 - A writer who forgot a password signs in with a code.
 
 ## Supabase settings
 
-1. **Authentication → URL Configuration → Redirect URLs.** One entry per origin that opens the app, each ending in `/set-password`: `http://localhost:5173/set-password`, `http://<this machine's address>:5173/set-password` for a phone, and the production address. An address that is not listed sends the link to the main page.
-2. **Authentication → Sign In / Providers → Email.** Email OTP expiry is `600` seconds (10 minutes). It applies to sign-in codes and password links alike; each works once. Minimum password length is `8`.
-3. **Authentication → Sign In / Providers → Email.** Secure password change is on.
-4. **Authentication → Emails → SMTP Settings.** Custom SMTP through the email service, sender `hello@<Ink's domain>`, sender name `Ink`.
-5. **Authentication → Emails → Templates.** Each template below is pasted whole, with its subject:
+1. **Authentication → URL Configuration → Redirect URLs.** The hosted Site URL is `https://app.withink.app`. Allow that origin and `https://app.withink.app/set-password`. The separate development project allows `http://localhost:5173`, `http://localhost:5173/set-password`, `http://<this machine's address>:5173/set-password` for a phone. An unlisted address falls back to the site URL.
+2. **Authentication → Sign In / Providers → Google.** Enable Google in the Supabase dashboard using a production OAuth 2.0 Web Client whose authorized redirect URI is `https://<project-ref>.supabase.co/auth/v1/callback`. Keep local development OAuth credentials in a separate client pointing to `http://127.0.0.1:54321/auth/v1/callback`.
+3. **Authentication → Sign In / Providers → Email.** Confirm email is on. Codes have six digits and the minimum interval between sends is 60 seconds. Email OTP expiry is `600` seconds (10 minutes). It applies to sign-in codes and password links alike; each works once. Minimum password length is `8`.
+4. **Authentication → Sign In / Providers → Email.** Secure password change is on.
+5. **Authentication → Emails → SMTP Settings.** Custom SMTP through the email service, sender `hello@<Ink's domain>`, sender name `Ink`.
+6. **Authentication → Emails → Templates.** Each template below is pasted whole, with its subject:
 
 | Template | Subject | File |
 | --- | --- | --- |

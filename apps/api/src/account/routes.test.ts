@@ -10,9 +10,11 @@ import { memoryPicturesRepo } from "../pictures/repo.js";
 import { memoryPictureStore } from "../pictures/store.js";
 import { memoryRateLimits } from "../rate-limit.js";
 import { memoryRelatedRepo } from "../related/repo.js";
+import { canEnableDevAuth, DevAuthError, isLoopbackClientIp, isLoopbackUrl, supabaseDevAuthProvider, type DevAuthDeps } from "./dev-auth.js";
 import { memoryMailer, noMailer, type Mailer } from "./mail.js";
-import { memoryAccountRepo } from "./repo.js";
+import { memoryAccountRepo, type MemoryAccountOptions } from "./repo.js";
 import { hashToken } from "./routes.js";
+import { loadEnv, resolveOnboardingRolloutAt } from "../env.js";
 import { memoryVisitorLimits, type DeletionProtection } from "../visitor-limit.js";
 
 const ASHA = "11111111-1111-4111-8111-111111111111";
@@ -24,8 +26,15 @@ const verify: VerifyToken = async (token) => {
 };
 const noPieces = {} as PiecesRepo;
 
-async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.example" as string | null, deletionProtection = undefined as DeletionProtection | undefined, logLines = undefined as string[] | undefined } = {}) {
-  const repo = memoryAccountRepo({ [ASHA]: "asha@example.com", [RAVI]: "ravi@example.com" });
+async function setup({
+  mailer = memoryMailer() as Mailer,
+  appUrl = "https://app.example" as string | null,
+  deletionProtection = undefined as DeletionProtection | undefined,
+  logLines = undefined as string[] | undefined,
+  accountOptions = undefined as MemoryAccountOptions | undefined,
+  onboardingRolloutAt = null as Date | null
+} = {}) {
+  const repo = memoryAccountRepo({ [ASHA]: "asha@example.com", [RAVI]: "ravi@example.com" }, accountOptions);
   const store = memoryPictureStore();
   const deleted: string[] = [];
   const auth = {
@@ -44,7 +53,7 @@ async function setup({ mailer = memoryMailer() as Mailer, appUrl = "https://app.
     pictures: { store, repo: memoryPicturesRepo() },
     verify,
     limits: memoryRateLimits(),
-    account: { repo, auth, pictures: store, pictureRepo: memoryPicturesRepo(), mailer, appUrl },
+    account: { repo, auth, pictures: store, pictureRepo: memoryPicturesRepo(), mailer, appUrl, onboardingRolloutAt },
     deletionProtection,
     logger: logLines ? { write: (line) => { logLines.push(line); } } : false,
     exports
@@ -273,4 +282,231 @@ test("the export holds only the signed-in writer's pieces", async () => {
   assert.equal(res.json().nextCursor, null);
   assert.equal((await app.inject({ method: "GET", url: "/api/export" })).statusCode, 401);
   assert.equal((await app.inject({ method: "GET", url: "/api/export?cursor=nonsense", headers: as(ASHA) })).statusCode, 400);
+});
+
+test("onboarding endpoints require a signed-in writer and isolate each writer's state", async () => {
+  const { app, as } = await setup();
+  try {
+    assert.equal((await app.inject({ method: "GET", url: "/api/account/onboarding" })).statusCode, 401);
+    assert.equal((await app.inject({ method: "PUT", url: "/api/account/onboarding", payload: { status: "completed" } })).statusCode, 401);
+    assert.equal((await app.inject({ method: "GET", url: "/api/account/onboarding", headers: { authorization: "Bearer bad" } })).statusCode, 401);
+
+    const freshAsha = await app.inject({ method: "GET", url: "/api/account/onboarding", headers: as(ASHA) });
+    assert.equal(freshAsha.statusCode, 200);
+    assert.deepEqual(freshAsha.json(), { completed: false, status: null });
+
+    const doneAsha = await app.inject({ method: "PUT", url: "/api/account/onboarding", headers: as(ASHA), payload: { status: "completed" } });
+    assert.equal(doneAsha.statusCode, 200);
+    assert.deepEqual(doneAsha.json(), { completed: true, status: "completed" });
+
+    // Completing Asha never marks Ravi completed.
+    const freshRavi = await app.inject({ method: "GET", url: "/api/account/onboarding", headers: as(RAVI) });
+    assert.equal(freshRavi.statusCode, 200);
+    assert.deepEqual(freshRavi.json(), { completed: false, status: null });
+  } finally {
+    await app.close();
+  }
+});
+
+test("onboarding completion is idempotent across duplicates, concurrent writes, and rejects invalid payloads", async () => {
+  const { app, as } = await setup();
+  try {
+    for (const payload of [{}, { status: "legacy" }, { status: "completed", extra: true }, { status: "" }]) {
+      const bad = await app.inject({ method: "PUT", url: "/api/account/onboarding", headers: as(ASHA), payload });
+      assert.equal(bad.statusCode, 400);
+      assert.equal(bad.json().error, "invalid_request");
+    }
+
+    const [first, second] = await Promise.all([
+      app.inject({ method: "PUT", url: "/api/account/onboarding", headers: as(ASHA), payload: { status: "completed" } }),
+      app.inject({ method: "PUT", url: "/api/account/onboarding", headers: as(ASHA), payload: { status: "skipped" } })
+    ]);
+    assert.equal(first.statusCode, 200);
+    assert.equal(second.statusCode, 200);
+    assert.equal(first.json().status, second.json().status);
+    assert.equal(first.json().completed, true);
+
+    // Subsequent skip does not downgrade an existing completed status.
+    const repeat = await app.inject({ method: "PUT", url: "/api/account/onboarding", headers: as(ASHA), payload: { status: "skipped" } });
+    assert.equal(repeat.statusCode, 200);
+    assert.equal(repeat.json().status, first.json().status);
+  } finally {
+    await app.close();
+  }
+});
+
+test("onboarding rollout cutoff and existing content protect gap-window and existing writers", async () => {
+  const rolloutAt = new Date("2026-12-15T12:00:00Z");
+  const { app, as } = await setup({
+    onboardingRolloutAt: rolloutAt,
+    accountOptions: {
+      createdAt: {
+        // Asha signed up in the gap between migration and deploy with an empty library.
+        [ASHA]: new Date("2026-12-15T11:55:00Z"),
+        // Ravi signed up after the new frontend deployed.
+        [RAVI]: new Date("2026-12-15T12:05:00Z")
+      }
+    }
+  });
+  try {
+    const ashaStatus = await app.inject({ method: "GET", url: "/api/account/onboarding", headers: as(ASHA) });
+    assert.equal(ashaStatus.statusCode, 200);
+    assert.deepEqual(ashaStatus.json(), { completed: true, status: "legacy" });
+
+    // Even if a client sends PUT afterwards, legacy status stays canonical.
+    const ashaPut = await app.inject({ method: "PUT", url: "/api/account/onboarding", headers: as(ASHA), payload: { status: "skipped" } });
+    assert.equal(ashaPut.statusCode, 200);
+    assert.deepEqual(ashaPut.json(), { completed: true, status: "legacy" });
+
+    const raviStatus = await app.inject({ method: "GET", url: "/api/account/onboarding", headers: as(RAVI) });
+    assert.equal(raviStatus.statusCode, 200);
+    assert.deepEqual(raviStatus.json(), { completed: false, status: null });
+  } finally {
+    await app.close();
+  }
+
+  const withContent = await setup({ accountOptions: { hasContent: { [ASHA]: true } } });
+  try {
+    const res = await withContent.app.inject({ method: "GET", url: "/api/account/onboarding", headers: withContent.as(ASHA) });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.json(), { completed: true, status: "legacy" });
+  } finally {
+    await withContent.app.close();
+  }
+});
+
+test("ONBOARDING_ROLLOUT_AT requires a valid ISO-8601 timestamp and is mandatory in production", () => {
+  const base = {
+    DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:54322/postgres",
+    SUPABASE_URL: "http://127.0.0.1:54321",
+    SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key"
+  };
+  const prod = loadEnv({ ...base, ONBOARDING_ROLLOUT_AT: "2026-12-15T12:00:00Z" });
+  assert.equal(prod.ONBOARDING_ROLLOUT_AT, "2026-12-15T12:00:00Z");
+  assert.equal(resolveOnboardingRolloutAt(prod)?.toISOString(), "2026-12-15T12:00:00.000Z");
+  assert.equal(loadEnv({ ...base, ONBOARDING_ROLLOUT_AT: "2026-12-15T17:30:00+05:30" }).ONBOARDING_ROLLOUT_AT, "2026-12-15T17:30:00+05:30");
+  assert.throws(() => loadEnv({ ...base, ONBOARDING_ROLLOUT_AT: "not-a-date" }), /ONBOARDING_ROLLOUT_AT/);
+  assert.throws(() => loadEnv({ ...base, ONBOARDING_ROLLOUT_AT: "2026-12-15" }), /ONBOARDING_ROLLOUT_AT/);
+  // Production cannot boot without an explicit fixed rollout cutoff.
+  assert.throws(() => resolveOnboardingRolloutAt(loadEnv(base)), /ONBOARDING_ROLLOUT_AT is required in production/);
+  // Development and test allow unset cutoff.
+  assert.equal(resolveOnboardingRolloutAt(loadEnv({ ...base, NODE_ENV: "development" })), null);
+  assert.equal(resolveOnboardingRolloutAt(loadEnv({ ...base, NODE_ENV: "test" })), null);
+});
+
+test("dev auth fail-closed gates refuse hosted Supabase, staging/production, and non-loopback clients", async () => {
+  const local = {
+    nodeEnv: "development",
+    supabaseUrl: "http://127.0.0.1:54321",
+    databaseUrl: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    appUrl: "http://localhost:5173"
+  };
+  assert.equal(canEnableDevAuth(local), true);
+  assert.equal(canEnableDevAuth({ ...local, databaseUrl: local.databaseUrl + "?host=db.example.org" }), false);
+  assert.equal(canEnableDevAuth({ ...local, nodeEnv: "production" }), false);
+  assert.equal(canEnableDevAuth({ ...local, nodeEnv: "test" }), false);
+  assert.equal(canEnableDevAuth({ ...local, supabaseUrl: "https://abcd1234.supabase.co" }), false);
+  assert.equal(canEnableDevAuth({ ...local, databaseUrl: "postgresql://user:pass@db.abcd1234.supabase.co:5432/postgres" }), false);
+  assert.equal(canEnableDevAuth({ ...local, appUrl: "https://app.withink.app" }), false);
+  assert.equal(canEnableDevAuth({ ...local, appUrl: null }), false);
+
+  assert.throws(() => supabaseDevAuthProvider("https://abcd1234.supabase.co", "secret"), /loopback/);
+  assert.equal(isLoopbackUrl("http://127.0.0.1:54321"), true);
+  assert.equal(isLoopbackUrl("https://192.168.1.40:54321"), false);
+  assert.equal(isLoopbackUrl("not-a-url"), false);
+  assert.equal(isLoopbackClientIp("127.0.0.1"), true);
+  assert.equal(isLoopbackClientIp("::1"), true);
+  assert.equal(isLoopbackClientIp("::ffff:127.0.0.1"), true);
+  assert.equal(isLoopbackClientIp("192.168.1.42"), false);
+  assert.equal(isLoopbackClientIp("203.0.113.10"), false);
+});
+
+test("dev auth routes are absent by default, block LAN clients, enforce rate limits, and never leak tokens in HTTP or logs", async () => {
+  const prod = await setup();
+  try {
+    const missing = await prod.app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "mira@example.com" } });
+    assert.equal(missing.statusCode, 404);
+  } finally {
+    await prod.app.close();
+  }
+
+  const mailer = memoryMailer();
+  const logLines: string[] = [];
+  let clock = 1_700_000_000_000;
+  const devAuth: DevAuthDeps = {
+    mailer,
+    appUrl: "http://localhost:5173",
+    now: () => clock,
+    provider: {
+      async generateOtp(email) {
+        if (email === "rate@example.com") throw new DevAuthError("rate-limited", 429, "Too many requests");
+        return "482910";
+      },
+      async generatePasswordTokenHash() {
+        return "recovery-hash-123";
+      }
+    }
+  };
+  const emptyPieces = {} as PiecesRepo;
+  const app = await buildApp({
+    repo: emptyPieces,
+    related: memoryRelatedRepo(emptyPieces),
+    pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() },
+    verify: async () => { throw new Error("unused"); },
+    logger: { write: (line) => logLines.push(line) },
+    devAuth
+  });
+  try {
+    // Reject non-loopback LAN/external remoteAddress with 403.
+    const lan = await app.inject({
+      method: "POST",
+      url: "/api/dev/auth/otp",
+      remoteAddress: "192.168.1.42",
+      payload: { email: "mira@example.com" }
+    });
+    assert.equal(lan.statusCode, 403);
+
+    // Reject unknown body fields and invalid email.
+    const extra = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "mira@example.com", extra: true } });
+    assert.equal(extra.statusCode, 400);
+
+    const bad = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "not-an-email" } });
+    assert.equal(bad.statusCode, 400);
+
+    const limited = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "rate@example.com" } });
+    assert.equal(limited.statusCode, 429);
+
+    const otpRes = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "mira@example.com" } });
+    assert.equal(otpRes.statusCode, 204);
+    assert.equal(otpRes.body, "");
+    assert.equal(mailer.sent.length, 1);
+    assert.equal(mailer.sent[0]!.to, "mira@example.com");
+    assert.match(mailer.sent[0]!.text, /482910/);
+
+    const linkRes = await app.inject({ method: "POST", url: "/api/dev/auth/password-link", payload: { email: "mira@example.com" } });
+    assert.equal(linkRes.statusCode, 204);
+    assert.equal(linkRes.body, "");
+    assert.equal(mailer.sent.length, 2);
+    assert.match(mailer.sent[1]!.text, /http:\/\/localhost:5173\/set-password\?token_hash=recovery-hash-123&type=recovery/);
+
+    // Verify neither OTP nor recovery token ever appears in Fastify's structured log output.
+    const joinedLogs = logLines.join("\n");
+    assert.equal(joinedLogs.includes("482910"), false);
+    assert.equal(joinedLogs.includes("recovery-hash-123"), false);
+
+    // Per-email sliding window rate limit (5 hits per 5 minutes -> 6th returns 429).
+    for (let i = 0; i < 3; i++) {
+      const ok = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "mira@example.com" } });
+      assert.equal(ok.statusCode, 204);
+    }
+    const throttled = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "mira@example.com" } });
+    assert.equal(throttled.statusCode, 429);
+
+    // After the 5-minute window passes, local testing resumes cleanly.
+    clock += 5 * 60_000 + 1;
+    const resumed = await app.inject({ method: "POST", url: "/api/dev/auth/otp", payload: { email: "mira@example.com" } });
+    assert.equal(resumed.statusCode, 204);
+  } finally {
+    await app.close();
+  }
 });

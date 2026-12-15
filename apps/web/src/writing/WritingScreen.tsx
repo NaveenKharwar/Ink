@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PieceStatus, PieceStyle, RelatedNote } from "@ink/schemas";
-import { TETHER_VISITS, countTetherVisit, type Account } from "../lib/account";
+import { clearOAuthReturnPath } from "../auth/helpers";
+import { clearAllOnboardingDrafts } from "../onboarding/onboardingState";
+import type { Account } from "../lib/account";
 import { pieces } from "../lib/api";
 import { bufferKey } from "../lib/buffer";
 import { buffer, sync } from "../lib/localSave";
@@ -22,7 +24,8 @@ import { Profile } from "./Profile";
 import { SearchDialog } from "./SearchDialog";
 import { UpdateNotice } from "./UpdateNotice";
 import { Sidebar } from "./Sidebar";
-import { Tether, type TetherState } from "./Tether";
+import { ProductTour } from "../onboarding/ProductTour";
+import { tourFor, type Stop } from "../onboarding/tourState";
 import { useDesktopLayout } from "./useDesktopLayout";
 import { clearPictureCountCache, usePictureCount } from "../lib/pictures";
 import { clearLibraryCache, useLibrary } from "./useLibrary";
@@ -88,22 +91,45 @@ function remember(key: string, open: boolean) {
 }
 function useRememberedOpen(key: string, fallback: boolean) {
   const [open, setOpen] = useState(() => readRemembered(key, fallback));
-  useEffect(() => remember(key, open), [key, open]);
-  return [open, setOpen] as const;
+  const change = useCallback((value: boolean) => {
+    remember(key, value);
+    setOpen(value);
+  }, [key]);
+  return [open, change] as const;
 }
 
-const tetherForced = import.meta.env.DEV && new URLSearchParams(window.location.search).has("tether");
+function tourLayout(step: Stop, preferredMenu: boolean) {
+  const menu = step === "library" || step === "search";
+  const panel = step === "echoes";
+  const position: PhonePos = menu ? "menu" : panel ? "panel" : "page";
+  return { step, menu: menu || preferredMenu, panel, focus: false, position: position as PhonePos };
+}
 
 const SLIDE = "transition-[translate,opacity] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none";
 
-export function WritingScreen({ account, userId }: { account: Account; userId: string }) {
+export function WritingScreen({ account, userId, invite = false }: { invite?: boolean; account: Account; userId: string }) {
   // Desktop or phone, from the app's one breakpoint (lib/layout.ts).
   const wide = useWide();
   const [view, setView] = useState<View>(viewFromAddress);
-  // Desktop: the menu stays as the writer left it (until ☰). Echoes opens on every
-  // load, so writers always meet it; × hides it for this visit only.
-  const [menuOpen, setMenuOpen] = useRememberedOpen("ink-menu-open", false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const progress = useMemo(() => tourFor(userId), [userId]);
+  const [invited, setInvited] = useState(() => invite && progress.invited());
+  const [preferredMenu, rememberMenu] = useRememberedOpen("ink-menu-open", false);
+  const [tour, setTour] = useState(() => {
+    const step = progress.resume();
+    return step ? tourLayout(step, preferredMenu) : null;
+  });
+  // The walkthrough borrows the live controls. Only the normal shell owns device preferences.
+  const [preferredPanel, rememberPanel] = useRememberedOpen(`ink:panel-open:${userId}`, false);
+  const menuOpen = tour?.menu ?? preferredMenu;
+  const panelOpen = tour?.panel ?? preferredPanel;
+  const setMenuOpen = useCallback((menu: boolean) => {
+    if (tour) setTour({ ...tour, menu });
+    else rememberMenu(menu);
+  }, [tour, rememberMenu]);
+  const setPanelOpen = (panel: boolean) => {
+    if (tour) setTour({ ...tour, panel });
+    else rememberPanel(panel);
+  };
   // Search open is in the address (`search`, never the words): opening it adds a history step, so
   // Back, Escape or × closes it; a refresh or a link opens it again, empty.
   const [searchOpen, setSearchOpen] = useState(() => searchIsOpen(window.location.search));
@@ -120,24 +146,28 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       setSearchOpen(false);
     }
   };
-  const [pos, setPos] = useState<PhonePos>("page");
+  const [phonePos, setPhonePos] = useState<PhonePos>("page");
+  const pos = tour?.position ?? phonePos;
+  const setPos = (position: PhonePos) => {
+    if (tour) setTour({ ...tour, position });
+    else setPhonePos(position);
+  };
   const pageMain = useRef<HTMLElement>(null);
   const mobileDrawer = useRef<HTMLDivElement>(null);
   const previousView = useRef<View["kind"]>(view.kind);
   useLayoutEffect(() => {
     const wasProfile = previousView.current === "profile";
     previousView.current = view.kind;
-    if ((!wide && pos !== "page") || (!wasProfile && view.kind !== "profile")) return;
+    if (tour || (!wide && pos !== "page") || (!wasProfile && view.kind !== "profile")) return;
     const target = pageMain.current?.querySelector("h1") ?? pageMain.current;
     if (target) {
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
     }
-  }, [pos, view.kind, wide]);
+  }, [pos, view.kind, wide, tour]);
   // The piece being written; the desktop layout and the older pieces being read belong to it.
   const openPieceId = view.kind === "piece" ? view.target.id : null;
-  // A piece that isn't here (someone else's, deleted, or a made-up id) has no Echoes, no thread
-  // and no mark in the menu: there is nothing to remember or delete.
+  // A missing piece has no Echoes or menu mark.
   const [missingId, setMissingId] = useState<string | null>(null);
   const pieceMissing = openPieceId !== null && openPieceId === missingId;
   const pieceShown = view.kind === "piece" && !pieceMissing;
@@ -156,18 +186,18 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       setFocusPanelOpen(true);
     }
   }, [focusMode]);
-  const inFocus = focusMode && pieceShown;
+  const inFocus = (tour?.focus ?? focusMode) && pieceShown;
   useEffect(() => {
-    if (wide || inFocus || pos !== "menu") return;
+    if (tour || wide || inFocus || pos !== "menu") return;
     requestAnimationFrame(() => {
       mobileDrawer.current?.querySelector<HTMLElement>('button[aria-label="Close menu"]')?.focus({ preventScroll: true });
     });
-  }, [wide, inFocus, pos]);
+  }, [wide, inFocus, pos, tour]);
   useEffect(() => {
     if (wide || inFocus || pos === "page") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || searchOpen || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-      if (document.querySelector('[role="dialog"]:not([data-mobile-drawer]), [role="listbox"], [role="menu"]')) return;
+      if ((e.target instanceof Element && e.target.closest("[data-folio]")) || e.key !== "Escape" || searchOpen || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('[role="dialog"]:not([data-mobile-drawer]):not([data-folio]), [role="listbox"], [role="menu"]')) return;
       e.preventDefault();
       const wasMenu = pos === "menu";
       setPos("page");
@@ -179,12 +209,12 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [wide, inFocus, pos, searchOpen]);
+  }, [wide, inFocus, pos, searchOpen, tour]);
   useEffect(() => {
     if (!inFocus) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || searchOpen || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-      if (document.querySelector('[role="dialog"], [role="listbox"], [role="menu"], [role="group"][aria-label="Link"]')) return;
+      if ((e.target instanceof Element && e.target.closest("[data-folio]")) || e.key !== "Escape" || searchOpen || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (document.querySelector('[role="dialog"]:not([data-folio]), [role="listbox"], [role="menu"], [role="group"][aria-label="Link"]')) return;
       e.preventDefault();
       if (focusPos === "reader") {
         setFocusPos(focusPanelOpen ? "panel" : "page");
@@ -194,7 +224,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
         });
       } else {
-        setFocusMode(false);
+        if (tour) setTour({ ...tour, focus: false });
+        else setFocusMode(false);
         requestAnimationFrame(() => {
           document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
         });
@@ -202,7 +233,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [inFocus, focusPos, focusPanelOpen, searchOpen]);
+  }, [inFocus, focusPos, focusPanelOpen, searchOpen, tour]);
   const echoesPieceId = pieceMissing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
   useEffect(() => {
@@ -240,12 +271,6 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
   const library = useLibrary(userId);
   const pictureCount = usePictureCount(userId);
   const pieceDates = usePieceDates(openPieceId, library.items);
-  // On a writer's first visits, a thread invites them to Echoes (then never again).
-  // In development, `?tether` in the address shows it anyway, without counting a visit.
-  const [tether, setTether] = useState<TetherState | "gone">(() =>
-    account.tetherVisits < TETHER_VISITS || tetherForced ? "hang" : "gone"
-  );
-
   // Moving to another screen adds a step to the history; narrowing All writing again replaces the
   // step, so Back leaves the list instead of undoing each choice.
   const go = (address: string, next: View, replace = false) => {
@@ -357,10 +382,12 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
       const session = await supabase.auth.getSession();
       if (session.error || session.data.session) return false;
     }
-    // The next writer must not land on this one's piece.
+    // The next writer must not land on this one's piece or onboarding draft.
     clearLibraryCache(userId);
     clearNoticedCache(userId);
     clearPictureCountCache(userId);
+    clearAllOnboardingDrafts();
+    clearOAuthReturnPath();
     window.history.replaceState(null, "", "/");
     return true;
   };
@@ -373,43 +400,6 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     window.addEventListener("online", send);
     return () => window.removeEventListener("online", send);
   }, [userId]);
-
-  useEffect(() => {
-    if (account.tetherVisits < TETHER_VISITS && !tetherForced) countTetherVisit(account.tetherVisits);
-    // Counted once, for the visit the app opened with.
-  }, []);
-
-  // The thread lets go when it has done its job: on desktop once the writer has written three
-  // lines (or closes the panel), on phone as soon as they open the panel. It only hangs on a
-  // piece: on other screens it waits, and hangs again when the writer is back on a piece.
-  const tetherHangs = tether === "hang";
-  useEffect(() => {
-    if (!tetherHangs || view.kind !== "piece") return;
-    if (wide && !panelOpen) setTether("drift");
-    else if (!wide && pos === "panel") setTether("fall");
-  }, [tetherHangs, view.kind, wide, panelOpen, pos]);
-  useEffect(() => {
-    if (!tetherHangs || !wide) return;
-    let lines = 0;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.isComposing || !typingInPage()) return;
-      lines += 1;
-      if (lines >= 3) setTether("drift");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [tetherHangs, wide]);
-  const thread = tether !== "gone" && pieceShown && !inFocus && (
-    <Tether
-      key={wide ? "wide" : "phone"}
-      anchor={wide ? "panel" : "mark"}
-      side={wide ? "left" : "bottom"}
-      note={wide ? "Look here." : "Peek inside."}
-      state={tether}
-      pointerWind={wide}
-      onGone={() => setTether("gone")}
-    />
-  );
 
   // ⌘\ opens and closes the menu (when not in Focus), ⌘K opens search, from anywhere. ⌘B is always Bold.
   useEffect(() => {
@@ -497,7 +487,36 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           : ("piece" as const)
         : view.kind;
 
+  const visit = (step: Stop) => {
+    if (step !== "library" && step !== "search" && !pieceShown) {
+      if (view.kind === "profile" && beforeProfile.current?.view.kind === "piece") leaveProfile();
+      else newPiece();
+    }
+    progress.save(step);
+    setFocusPos("page");
+    setTour(tourLayout(step, preferredMenu));
+  };
+  const dismiss = () => {
+    progress.finish("dismissed");
+    setInvited(false);
+  };
+  const endTour = (complete: boolean) => {
+    progress.save(null);
+    progress.finish(complete ? "completed" : "dismissed");
+    setInvited(false);
+    setTour(null);
+    setPhonePos("page");
+    requestAnimationFrame(() => {
+      const main = pageMain.current;
+      if (!main) return;
+      const target = main.querySelector<HTMLElement>(".ProseMirror") ?? main.querySelector<HTMLElement>("h1[tabindex], button[aria-label='Open menu']") ?? main;
+      if (target === main) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    });
+  };
   const sidebarProps = {
+    showLibrary: tour?.step === "library",
+    invitation: invited && !tour ? { start: () => visit("styles"), dismiss } : undefined,
     name: account.penName ?? account.email,
     screen: menuScreen,
     seasons,
@@ -531,6 +550,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         showMenuButton={!wide || !menuVisible}
         onMenu={onMenu}
         onBack={leaveProfile}
+        onTour={() => visit("styles")}
         onSignOut={signOut}
       />
     ) : view.kind === "pictures" ? (
@@ -588,6 +608,8 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
     ) : (
       <PieceView
         key={view.target.id}
+        touring={!!tour}
+        previewStyles={tour?.step === "styles"}
         open={view.target.open}
         onWrite={newPiece}
         onMissing={setMissingId}
@@ -617,12 +639,16 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
           else if (shell.panelSteppedAside) shell.showPanel();
           else {
             if (panelOpen) shell.panelClosed();
-            setPanelOpen((open) => !open);
+            setPanelOpen(!panelOpen);
           }
         }}
         onMenu={onMenu}
         inFocus={inFocus}
-        onFocusChange={setFocusMode}
+        onFocusChange={(focus) => {
+          if (!tour) return setFocusMode(focus);
+          setTour({ ...tour, focus });
+          requestAnimationFrame(() => pageMain.current?.querySelector<HTMLElement>('[data-tour="focus"]:not([inert] *)')?.focus({ preventScroll: true }));
+        }}
       />
     );
 
@@ -676,6 +702,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         style={
           useTrack
             ? {
+                height: "calc(100% - var(--tour-space, 0px))",
                 width: readerShown ? "calc(200vw + 2 * var(--phone-sheet-width))" : "calc(100vw + 2 * var(--phone-sheet-width))",
                 transform: `translateX(${PHONE_OFFSET[effectivePos]})`
               }
@@ -718,7 +745,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
               onClick={() => {
                 if (inFocus) {
                   setFocusPos("page");
-                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tether="mark"]')?.focus());
+                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tour="echoes"]')?.focus());
                 } else {
                   setPos("page");
                 }
@@ -755,7 +782,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
               data-mobile-drawer
               inert={inFocus || effectivePos !== "menu"}
               role={effectivePos === "menu" ? "dialog" : undefined}
-              aria-modal={effectivePos === "menu" ? true : undefined}
+              aria-modal={effectivePos === "menu" && !tour ? true : undefined}
               aria-label={effectivePos === "menu" ? "Navigation" : undefined}
               className="-order-1 h-full"
             >
@@ -764,6 +791,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
             <div inert={effectivePos !== "panel"} className="h-full">
               <EchoesPanel
                 key={echoesPieceId ?? "none"}
+                touring={!!tour}
                 phone
                 shown={effectivePos === "panel"}
                 pieceId={echoesPieceId}
@@ -773,7 +801,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
                 onClose={() => {
                   if (inFocus) {
                     setFocusPos("page");
-                    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tether="mark"]')?.focus());
+                    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tour="echoes"]')?.focus());
                   } else {
                     setPos("page");
                   }
@@ -823,6 +851,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         >
           <EchoesPanel
             key={echoesPieceId ?? "none"}
+            touring={!!tour}
             fullHeight={inFocus}
             shown={desktopPanelShown}
             chosen={desktopPanelShown && !reading ? lastRead : null}
@@ -836,7 +865,7 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
                   setFocusPanelOpen(false);
                 } else {
                   setFocusPos("page");
-                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tether="mark"]')?.focus());
+                  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-tour="echoes"]')?.focus());
                 }
               } else {
                 shell.panelClosed();
@@ -850,7 +879,9 @@ export function WritingScreen({ account, userId }: { account: Account; userId: s
         </div>
       )}
 
-      {thread}
+      {tour && !searchOpen && (
+        <ProductTour step={tour.step} wide={wide} panel={effectivePos === "panel"} onStep={visit} onEnd={endTour} />
+      )}
       {search}
     </div>
   );

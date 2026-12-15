@@ -1,3 +1,4 @@
+import { canEnableDevAuth, isLoopbackUrl, supabaseDevAuthProvider } from "./account/dev-auth.js";
 import { resendMailer, noMailer, terminalMailer } from "./account/mail.js";
 import { pgAccountRepo, supabaseAccountAuth } from "./account/repo.js";
 import { buildApp } from "./app.js";
@@ -7,7 +8,7 @@ import { createPool } from "./db.js";
 import { httpEmbeddingProvider } from "./embeddings/http.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
-import { loadEnv } from "./env.js";
+import { loadEnv, resolveOnboardingRolloutAt } from "./env.js";
 import { fileLogStream } from "./logging.js";
 import { pgPiecesRepo } from "./pieces/repo.js";
 import { pgPicturesRepo } from "./pictures/repo.js";
@@ -19,6 +20,7 @@ import { backlogAlert, pictureBacklog } from "./pictures/backlog.js";
 import { memoryVisitorLimits } from "./visitor-limit.js";
 
 const env = loadEnv();
+const onboardingRolloutAt = resolveOnboardingRolloutAt(env);
 const logFile = env.LOG_FILE ?? (env.NODE_ENV === "development" ? "logs/api.log" : undefined);
 const warnings: string[] = [];
 const pool = createPool(env, (message) => warnings.push(message));
@@ -32,9 +34,19 @@ const embeddings = env.EMBEDDER_URL
 const meaning = env.EMBEDDER_URL ? { repo: pgMeaningRepo(pool), embedder: httpEmbeddingProvider(env.EMBEDDER_URL, undefined, 5_000, env.EMBEDDER_SECRET, "high") } : undefined;
 
 const development = env.NODE_ENV === "development";
+const appUrl = env.APP_URL ?? (development ? "http://localhost:5173" : null);
+const localDevAuthEnabled = canEnableDevAuth({
+  nodeEnv: env.NODE_ENV,
+  supabaseUrl: env.SUPABASE_URL,
+  databaseUrl: env.DATABASE_URL,
+  appUrl
+});
+const localDevMail = development && isLoopbackUrl(env.SUPABASE_URL);
 const pictureStore = supabasePictureStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
 const pictureRepo = pgPicturesRepo(pool);
-const mailer = env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY) : development ? terminalMailer() : noMailer;
+// Local development against loopback Supabase prints emails in the terminal and never hits Resend.
+// Hosted Supabase or non-development environments require RESEND_API_KEY (or fail closed to noMailer).
+const mailer = localDevMail ? terminalMailer() : env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY) : development ? terminalMailer() : noMailer;
 
 const accountRepo = pgAccountRepo(pool);
 
@@ -57,19 +69,23 @@ const app = await buildApp({
     pictures: pictureStore,
     pictureRepo,
     mailer,
-    appUrl: env.APP_URL ?? (development ? "http://localhost:5173" : null)
+    appUrl,
+    onboardingRolloutAt
   },
   exports: pgExportRepo(pool),
   feedback: {
     mailer,
     emailOf: (userId) => accountRepo.emailOf(userId),
     enabled: env.FEEDBACK_ENABLED !== "false"
-  }
+  },
+  devAuth: localDevAuthEnabled && appUrl
+    ? { provider: supabaseDevAuthProvider(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY), mailer, appUrl }
+    : undefined
 });
 for (const message of warnings) app.log.warn(message);
-if (env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
+if (!localDevMail && env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
 
-const alertBacklog = env.OPERATOR_ALERT_EMAIL && env.RESEND_API_KEY ? backlogAlert(mailer, env.OPERATOR_ALERT_EMAIL) : null;
+const alertBacklog = !localDevMail && env.OPERATOR_ALERT_EMAIL && env.RESEND_API_KEY ? backlogAlert(mailer, env.OPERATOR_ALERT_EMAIL) : null;
 let sweeping = false;
 const pictureSweep = setInterval(() => {
   if (sweeping) return;

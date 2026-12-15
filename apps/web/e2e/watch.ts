@@ -20,7 +20,7 @@ export const test = base.extend<{ problems: string[] }>({
 
 export { expect };
 
-/** Signs in the way a writer does: email, then "Use your password instead". */
+/** Signs in the way a returning writer with a password does: directly from the password step. */
 export async function signIn(page: Page) {
   const email = process.env.E2E_EMAIL;
   const password = process.env.E2E_PASSWORD;
@@ -31,21 +31,8 @@ export async function signIn(page: Page) {
   // The page's clock runs as usual, but can be moved on.
   await page.clock.install();
   await page.goto("/");
-  await page.getByPlaceholder("the.one.who.writes@example.com").fill(email!);
-  // Every test signs in as the same writer, and Supabase sends one address at most one code a second.
-  // Sign-ins can now come closer together than that, so a "too soon" answer waits and asks again.
-  const codeSent = page.getByText("You can ask for a new code in");
-  const tooSoon = page.getByText(/can.t send another email just yet/);
-  for (let tries = 0; ; tries++) {
-    await page.getByRole("button", { name: "Start writing" }).click();
-    await expect(codeSent.or(tooSoon)).toBeVisible();
-    if (!(await tooSoon.isVisible()) || tries === 3) break;
-    await page.waitForTimeout(1_500);
-  }
-  // "Use your password instead" shows at once, while the wait for a new code is still running.
-  await expect(codeSent).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send a new code" })).toBeHidden();
-  await page.getByRole("button", { name: "Use your password instead" }).click();
+  await page.getByPlaceholder("you@example.com").fill(email!);
+  await page.getByRole("button", { name: "Sign in with password" }).click();
   await page.locator("#auth-password").fill(password!);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveTitle(/Writing, Ink/, { timeout: 20_000 });

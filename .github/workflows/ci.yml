@@ -399,7 +399,7 @@ jobs:  # Fast deterministic checks and Git change classification.
         if: steps.gate.outputs.run_full == 'true'
         run: |
           schemathesis --config-file apps/api/ci/schemathesis.toml run http://127.0.0.1:3001/docs/json \
-            --max-examples 3 --generation-deterministic \
+            --max-examples 3 --rate-limit 4/s --generation-deterministic \
             --checks not_a_server_error,status_code_conformance,content_type_conformance,response_schema_conformance \
             --report json --report-json-path contract-results.json
           node apps/api/ci/check-contract-report.mjs contract-results.json

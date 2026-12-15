@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
+import { registerDevAuthRoutes, type DevAuthDeps } from "./account/dev-auth.js";
 import { registerAccountDeletionRoutes, registerAccountRoutes, type AccountDeps } from "./account/routes.js";
 import { noEmbeddingQueue, type EmbeddingQueue } from "./embeddings/queue.js";
 import type { ExportRepo } from "./export/repo.js";
@@ -42,11 +43,13 @@ export type AppDeps = {
   exports?: ExportRepo;
   /** Authenticated in-app feedback and voluntary research contact requests. */
   feedback?: FeedbackDeps;
+  /** Development-only OTP and password link terminal delivery. Never wired in production. */
+  devAuth?: DevAuthDeps;
   /** Receives registered routes when checking the API contract. */
   onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, onRoute }: AppDeps) {
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, onRoute }: AppDeps) {
   // Every request gets its own id (not a counter that restarts), so one failure can be found across log lines.
   const app = Fastify({ logger: loggerOptions(logger), genReqId: () => randomUUID() });
   if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
@@ -58,6 +61,7 @@ export async function buildApp({ repo, related, pictures, verify, limits = memor
   registerHealthRoutes(app);
   // The page the delete link opens works without signing in: the link itself is the proof.
   if (account) registerAccountDeletionRoutes(app, account, deletionProtection);
+  if (devAuth) registerDevAuthRoutes(app, devAuth);
 
   await app.register(async (api) => {
     api.addHook("preHandler", requireUser(verify));

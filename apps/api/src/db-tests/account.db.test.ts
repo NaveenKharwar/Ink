@@ -66,10 +66,14 @@ test("deleting an account leaves nothing of the writer's in any table, and anoth
   await piece(ravi, [["A line of Ravi's"]]);
   await pgRateLimits(db).allow(asha, "searches");
   await accounts.saveDeletion(asha, hashToken(newToken()), new Date(Date.now() + 60_000));
+  await accounts.completeOnboarding(asha, "completed");
 
   const before = await rowsOf(asha);
   // Positive controls: the check below would pass on an empty database.
-  assert.ok(before.pieces! > 0 && before.pictures! > 0 && before.rate_limits! > 0 && before.account_deletions! > 0, JSON.stringify(before));
+  assert.ok(
+    before.pieces! > 0 && before.pictures! > 0 && before.rate_limits! > 0 && before.account_deletions! > 0 && before.writer_onboarding! > 0,
+    JSON.stringify(before)
+  );
   const raviBefore = await rowsOf(ravi);
 
   await sqlAuth.deleteUser(asha);
@@ -103,4 +107,69 @@ test("the export pages through the writer's own pieces with their covers", async
   assert.equal(titled?.cover, cover);
   assert.equal(titled?.content.type, "doc");
   assert.ok(all.every((p) => p.id !== undefined && !JSON.stringify(p).includes("Not Asha's")));
+});
+
+test("writer onboarding distinguishes new, gap-window empty-library, and existing-content writers safely", async () => {
+  const [fresh, gapEmpty, gapRace, existingContent, other] = [
+    await writer(),
+    await writer(),
+    await writer(),
+    await writer(),
+    await writer()
+  ];
+
+  // Place gap-window accounts before the rollout cutoff while leaving their libraries empty.
+  const rolloutAt = new Date();
+  const beforeRollout = new Date(rolloutAt.getTime() - 60_000);
+  const afterRollout = new Date(rolloutAt.getTime() + 60_000);
+  await db.query("update auth.users set created_at = $2 where id = $1", [gapEmpty, beforeRollout]);
+  await db.query("update auth.users set created_at = $2 where id = $1", [gapRace, beforeRollout]);
+  await db.query("update auth.users set created_at = $2 where id = $1", [fresh, afterRollout]);
+  await db.query("update auth.users set created_at = $2 where id = $1", [existingContent, afterRollout]);
+  await db.query("update auth.users set created_at = $2 where id = $1", [other, afterRollout]);
+
+  // Existing writer with a saved piece is treated as legacy even without a rollout cutoff.
+  await piece(existingContent, [["An earlier line"]]);
+
+  assert.deepEqual(await accounts.onboardingStatus(fresh, rolloutAt), { completed: false, status: null });
+  assert.deepEqual(await accounts.onboardingStatus(gapEmpty, rolloutAt), { completed: true, status: "legacy" });
+  assert.deepEqual(await accounts.onboardingStatus(existingContent, null), { completed: true, status: "legacy" });
+
+  // Concurrent completion writes settle to one canonical stored row returned to every caller.
+  const completionRace = await Promise.all([
+    accounts.completeOnboarding(fresh, "completed"),
+    accounts.completeOnboarding(fresh, "skipped"),
+    accounts.completeOnboarding(fresh, "completed"),
+    accounts.completeOnboarding(fresh, "skipped")
+  ]);
+  const storedFresh = (await db.query<{ status: string }>("select status from public.writer_onboarding where user_id = $1", [fresh])).rows[0]!.status;
+  for (const res of completionRace) {
+    assert.deepEqual(res, { completed: true, status: storedFresh });
+  }
+
+  // Concurrent race involving legacy classification returns the canonical stored status to every caller.
+  const legacyRace = await Promise.all([
+    accounts.onboardingStatus(gapRace, rolloutAt),
+    accounts.completeOnboarding(gapRace, "completed"),
+    accounts.onboardingStatus(gapRace, rolloutAt),
+    accounts.completeOnboarding(gapRace, "skipped")
+  ]);
+  const storedGap = (await db.query<{ status: string }>("select status from public.writer_onboarding where user_id = $1", [gapRace])).rows[0]!.status;
+  for (const res of legacyRace) {
+    assert.deepEqual(res, { completed: true, status: storedGap });
+  }
+
+  // Another new writer remains unaffected.
+  assert.deepEqual(await accounts.onboardingStatus(other, rolloutAt), { completed: false, status: null });
+});
+
+test("picture-only accounts bypass onboarding and a fixed deployment cutoff survives API restarts", async () => {
+  const [artist, blank] = [await writer(), await writer()];
+  await pgPicturesRepo(db).add(artist, randomUUID(), { type: "image/jpeg", bytes: 10, preview: null });
+  const cutoff = new Date("2026-12-15T00:00:00Z");
+  await db.query("update auth.users set created_at = $1 where id = any($2::uuid[])", [cutoff, [artist, blank]]);
+  for (const repo of [accounts, pgAccountRepo(db)]) {
+    assert.deepEqual(await repo.onboardingStatus(artist, cutoff), { completed: true, status: "legacy" });
+    assert.deepEqual(await repo.onboardingStatus(blank, cutoff), { completed: false, status: null });
+  }
 });
