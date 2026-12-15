@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/NaveenKharwar/Ink/compare/v0.8.0...v0.9.0) (2026-12-15)
+
+
+### Features
+
+* **onboarding:** open the notebook and guide writers ([#130](https://github.com/NaveenKharwar/Ink/issues/130)) ([0842b56](https://github.com/NaveenKharwar/Ink/commit/0842b56b308a23142da7274ee4fefcde65fc8079))
+
+
+### Bug Fixes
+
+* **web:** align themes and modal accessibility ([#127](https://github.com/NaveenKharwar/Ink/issues/127)) ([88a3a31](https://github.com/NaveenKharwar/Ink/commit/88a3a31bb1d19482e412a3e6410cfbcd2bf9c264))
+
 ## [0.8.0](https://github.com/NaveenKharwar/Ink/compare/v0.7.3...v0.8.0) (2026-12-14)
 
 
