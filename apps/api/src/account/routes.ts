@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { deletionTokenInput, type PendingDeletionResponse } from "@ink/schemas";
+import { completeOnboardingInput, deletionTokenInput, onboardingStateResponse, type PendingDeletionResponse } from "@ink/schemas";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { PictureStore } from "../pictures/store.js";
 import type { PicturesRepo } from "../pictures/repo.js";
@@ -22,6 +22,8 @@ export type AccountDeps = {
   mailer: Mailer;
   /** Where the app lives, for the link in the email ("https://app.example"). Without it no link is sent. */
   appUrl: string | null;
+  /** Optional UTC rollout cutoff: accounts created before this instant without a row are treated as legacy. */
+  onboardingRolloutAt?: Date | null;
 };
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest();
@@ -32,8 +34,28 @@ const cannotSend = (reply: FastifyReply) =>
 const linkExpired = (reply: FastifyReply) =>
   reply.code(404).send({ error: "link_expired", message: "This link has expired or was already used." });
 
-/** Signed in: asks for the emailed link. Nothing is deleted here. */
+/** Signed-in account routes: onboarding status and emailed account-deletion requests. */
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps, limits: RateLimits) {
+  app.get("/api/account/onboarding", async (request) => {
+    const response = await deps.repo.onboardingStatus(
+      request.userId,
+      deps.onboardingRolloutAt ?? null
+    );
+    return onboardingStateResponse.parse(response);
+  });
+
+  app.put("/api/account/onboarding", async (request, reply) => {
+    const body = completeOnboardingInput.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({
+        error: "invalid_request",
+        issues: body.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))
+      });
+    }
+    const response = await deps.repo.completeOnboarding(request.userId, body.data.status);
+    return onboardingStateResponse.parse(response);
+  });
+
   app.post("/api/account/delete-link", async (request, reply) => {
     if (!deps.appUrl) return cannotSend(reply);
     if (!(await limits.allow(request.userId, "deleteLinks"))) return tooMany(reply);

@@ -2,6 +2,8 @@ import type {
   ExportResponse,
   FeedbackInput,
   LibraryResponse,
+  OnboardingCompletionStatus,
+  OnboardingStateResponse,
   PendingDeletionResponse,
   NoticedResponse,
   Piece,
@@ -28,14 +30,15 @@ export class ApiError extends Error {
 
 // `quiet` is for calls that handle being offline themselves (saving keeps the writing on the device,
 // the Noticed remark is only extra): they never take the screen over. A session that ended still does.
-type Init = RequestInit & { quiet?: boolean };
+type Init = RequestInit & { quiet?: boolean; writer?: string };
 
 // Every call carries the signed-in writer's access token; supabase-js refreshes it when needed.
 // When a call fails because of Ink or the connection, the whole app is told once (lib/trouble.ts),
 // so the writer sees one screen and no call has to show its own complaint.
-async function send(path: string, { quiet = false, ...init }: Init = {}): Promise<Response> {
+async function send(path: string, { quiet = false, writer, ...init }: Init = {}): Promise<Response> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
+  if (writer && data.session?.user.id !== writer) throw new Error("The signed-in writer changed");
   if (!token) throw new ApiError(401, "unauthorized", "Not signed in");
 
   const headers = new Headers(init.headers);
@@ -127,8 +130,16 @@ export const pictures = {
   }
 };
 
-// "Download all my writing" and deleting the account.
+// Account onboarding, "Download all my writing", and deleting the account.
 export const account = {
+  onboarding: () => request<OnboardingStateResponse>("/api/account/onboarding"),
+  completeOnboarding: (writer: string, status: OnboardingCompletionStatus) =>
+    request<OnboardingStateResponse>("/api/account/onboarding", {
+      method: "PUT",
+      body: JSON.stringify({ status }),
+      writer,
+      quiet: true
+    }),
   // The writer's pieces with what a download needs, a page at a time (newest first).
   exportPage: (cursor?: string) => request<ExportResponse>(`/api/export${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`),
   // Emails the writer a link that opens the page where the account is deleted. Nothing is deleted yet.

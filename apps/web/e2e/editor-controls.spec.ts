@@ -7,7 +7,7 @@ test("editor controls remain reachable on phone, tablet and desktop widths", asy
   const notesWindow = styles.locator("button[aria-pressed]").filter({ hasText: "Notes" });
   if (await notesWindow.count()) {
     await notesWindow.click();
-    await styles.getByRole("button", { name: /^Write a notes:/ }).click();
+    await styles.getByRole("button", { name: /^Notes .+/ }).click();
   } else await styles.getByRole("button", { name: /^Notes/ }).click();
   await expect(page.getByRole("toolbar", { name: "Formatting" }).getByRole("button", { name: /^Text style:/ })).toBeAttached();
 

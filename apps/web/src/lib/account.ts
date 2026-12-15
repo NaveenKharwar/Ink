@@ -15,8 +15,6 @@ export type Account = {
   coverStyle: CoverStyle;
   hasPassword: boolean;
   via: "google" | "code";
-  // How many visits have shown the thread to Echoes (it stops after TETHER_VISITS).
-  tetherVisits: number;
 };
 
 const CHOICES: SeasonChoice[] = ["auto", "south-asia", "north", "south"];
@@ -31,24 +29,11 @@ export function accountOf(user: User): Account {
     seasons: CHOICES.includes(meta.seasons) ? meta.seasons : "auto",
     coverStyle: coverStyleFromStored(meta.cover_style),
     hasPassword: meta.has_password === true,
-    via: Array.isArray(providers) && providers.includes("google") ? "google" : "code",
-    tetherVisits: typeof meta.tether_visits === "number" && meta.tether_visits >= 0 ? meta.tether_visits : 0
+    via: Array.isArray(providers) && providers.includes("google") ? "google" : "code"
   };
 }
 
 export const PEN_NAME_MAX = 60;
-
-// The thread to Echoes is shown on a writer's first visits only, then never again.
-// Counted on the account, so phone and desktop share the count.
-export const TETHER_VISITS = 3;
-
-// Once per app load: this visit has shown the thread.
-let tetherCounted = false;
-export function countTetherVisit(visits: number) {
-  if (tetherCounted) return;
-  tetherCounted = true;
-  void supabase.auth.updateUser({ data: { tether_visits: visits + 1 } });
-}
 
 export async function savePenName(name: string): Promise<boolean> {
   const { error } = await supabase.auth.updateUser({ data: { pen_name: name.trim().slice(0, PEN_NAME_MAX) || null } });
@@ -67,9 +52,39 @@ export async function saveCoverStyle(style: CoverStyle): Promise<boolean> {
 
 type PasswordResult = { ok: true } | { ok: false; problem: PasswordProblem };
 
+function isLocalDevAuthOrigin(): boolean {
+  if (!import.meta.env.DEV || typeof window === "undefined") return false;
+  const pageHost = window.location.hostname.toLowerCase();
+  if (pageHost !== "127.0.0.1" && pageHost !== "localhost" && pageHost !== "::1" && pageHost !== "[::1]") return false;
+  const rawUrl = window.__INK_CONFIG__?.supabaseUrl || __SUPABASE_URL__;
+  try {
+    const sbHost = new URL(rawUrl).hostname.toLowerCase();
+    return sbHost === "127.0.0.1" || sbHost === "localhost" || sbHost === "::1" || sbHost === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+async function sendDevPasswordLink(email: string): Promise<PasswordResult> {
+  try {
+    const res = await fetch("/api/dev/auth/password-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email })
+    });
+    if (res.ok) return { ok: true };
+    if (res.status === 429) return { ok: false, problem: "rate-limited" };
+    return { ok: false, problem: "unknown" };
+  } catch {
+    return { ok: false, problem: "offline" };
+  }
+}
+
 // Adding or changing a password starts with an email: a link that works for 10 minutes and only once, and opens on
 // any device. The link opens /set-password (auth/SetPasswordPage), which asks for the new password there.
+// In local development against loopback Supabase, the local API prints the real link in the terminal.
 export async function sendPasswordLink(email: string): Promise<PasswordResult> {
+  if (isLocalDevAuthOrigin()) return sendDevPasswordLink(email);
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${SET_PASSWORD}` });
   return error ? { ok: false, problem: passwordProblemOf(error) } : { ok: true };
 }

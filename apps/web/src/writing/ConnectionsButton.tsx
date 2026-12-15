@@ -37,7 +37,7 @@ export function ConnectionsButton({ open, onToggle, compact = false }: Props) {
         aria-label="Show echoes"
         aria-pressed={open}
         title={open ? "Hide echoes" : "Show echoes"}
-        data-tether="mark"
+        data-tour="echoes"
         className={`touch-44 relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-md p-0 text-ink transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${buttonStyle}`}
         onClick={onToggle}
         onPointerEnter={(e) => {

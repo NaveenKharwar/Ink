@@ -25,6 +25,7 @@ From the Supabase dashboard (the table in [development.md](./development.md#2-ch
 - `DATABASE_SSL_CA_PEM`: the database certificate (Database settings → SSL Configuration → Download certificate), as PEM text or in base64. Make the base64 form with `base64 < prod-ca-2021.crt | tr -d '\n'` (macOS: `base64 -i prod-ca-2021.crt`).
 - `EMBEDDER_SECRET`: any 16 or more random characters, for example from `openssl rand -hex 24`
 - `APP_URL`: the address Ink opens at, `http://localhost:8080` on your own computer
+- `ONBOARDING_ROLLOUT_AT` is the UTC instant when the first release with onboarding takes traffic, in ISO 8601 format. Production requires this fixed value in the API environment file. Reuse it for every restart, upgrade and rollback. The migration marks pre-existing accounts as legacy. The timestamp covers the gap between migration and cutover.
 - `INK_VERSION`: the exact release to run, such as `0.1.0`
 
 `compose.yaml` sets `EMBEDDER_URL` and `EMBEDDER_PRIVATE_HOSTS` itself.

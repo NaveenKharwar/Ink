@@ -1,0 +1,36 @@
+meta {
+  name: Onboarding rejects an expired token
+  type: http
+  seq: 33
+}
+
+put {
+  url: {{baseUrl}}/api/account/onboarding
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{process.env.EXPIRED_TOKEN}}
+}
+
+body:json {
+  {
+    "status": "completed"
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("onboarding rejects an expired token", () => {
+    expect(bru.interpolate("{{process.env.EXPIRED_TOKEN}}").split(".")).to.have.length(3);
+    expect(res.status).to.equal(401);
+  });
+}
+
+docs {
+  An expired bearer token cannot update onboarding status. Expect 401.
+}

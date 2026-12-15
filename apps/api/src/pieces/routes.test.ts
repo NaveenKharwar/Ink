@@ -532,7 +532,7 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
   assert.equal(spec.statusCode, 200);
   const doc = spec.json();
   assert.deepEqual(Object.keys(doc.paths).sort(), [
-    "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/export",
+    "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/account/onboarding", "/api/export",
     "/api/feedback", "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
     "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/related",
     "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"

@@ -105,6 +105,7 @@ export function TopBar({
         {style && (
           <Dropdown
             label="Writing style"
+            tourTarget="styles"
             value={style}
             options={STYLES}
             onChange={onStyle}
@@ -117,6 +118,7 @@ export function TopBar({
         {!wide && (
           <Dropdown
             label="Language"
+            abbreviation={SHORT[language]}
             value={language}
             options={LANGUAGES}
             onChange={onLanguage}
@@ -130,6 +132,7 @@ export function TopBar({
           <button
             type="button"
             onClick={onFocus}
+            data-tour="focus"
             aria-label="Focus"
             title="Focus"
             className={`${iconButton} touch-44 h-9 w-9 text-ink-muted hover:text-ink`}

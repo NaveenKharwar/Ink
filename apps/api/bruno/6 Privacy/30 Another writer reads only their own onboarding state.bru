@@ -1,0 +1,30 @@
+meta {
+  name: Another writer reads only their own onboarding state
+  type: http
+  seq: 32
+}
+
+get {
+  url: {{baseUrl}}/api/account/onboarding
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("second writer receives a valid onboarding state for their own account", () => {
+    expect(res.body.completed).to.equal(true);
+    expect(res.body.status).to.equal("legacy");
+  });
+}
+
+docs {
+  The second writer's GET /api/account/onboarding reads only their own row.
+}

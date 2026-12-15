@@ -1,0 +1,36 @@
+meta {
+  name: Onboarding rejects a signed-out token
+  type: http
+  seq: 34
+}
+
+put {
+  url: {{baseUrl}}/api/account/onboarding
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{throwawayToken}}
+}
+
+body:json {
+  {
+    "status": "completed"
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("onboarding rejects a signed-out token", () => {
+    expect(bru.interpolate("{{throwawayToken}}").split(".")).to.have.length(3);
+    expect(res.status).to.equal(401);
+  });
+}
+
+docs {
+  A signed-out bearer token cannot update onboarding status. Expect 401.
+}

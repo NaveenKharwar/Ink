@@ -20,6 +20,7 @@ export const SUPABASE_TEMPLATES: SupabaseTemplate[] = [
       picture("https://withink.app/email/welcome.jpg", "An open notebook, a fountain pen, jasmine, chai and a small lamp on a pale blue desk", 456, 304),
       text("Enter this code to finish signing up:", { padding: "24px 32px 12px 32px" }),
       codeBox("{{ .Token }}"),
+      text("This code works for 10 minutes and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
       text("What you write in Ink stays private. If you didn't try to sign up, you can ignore this email.", { padding: "0 32px 24px 32px" })
     ])
   },
@@ -32,6 +33,7 @@ export const SUPABASE_TEMPLATES: SupabaseTemplate[] = [
       title("Sign in to Ink"),
       text("Someone asked to sign in to your Ink account. Enter this code to continue:", { padding: "12px 32px 12px 32px" }),
       codeBox("{{ .Token }}"),
+      text("This code works for 10 minutes and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
       text("If this wasn't you, you can ignore this email. Nothing will change.", { padding: "0 32px 24px 32px" })
     ])
   },
