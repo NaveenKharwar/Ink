@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AUTH_RESEND_SECONDS } from "../lib/authTiming";
 import { PRIVACY_URL } from "../lib/site";
 import { systemScheme, useScheme, type Scheme } from "../lib/theme";
@@ -26,6 +26,7 @@ export function SignIn() {
   const activeScheme: Scheme = schemeChoice === "system" ? systemScheme(prefersDark) : schemeChoice;
 
   const [step, setStep] = useState<Step>("email");
+  const historySession = useRef(crypto.randomUUID());
   const [email, setEmail] = useState("");
   const [typing, setTyping] = useState(false);
   const [userPaused, toggleArtworkPause] = useArtworkPause();
@@ -35,6 +36,29 @@ export function SignIn() {
   // Absolute resend deadlines per email so navigating between code, password, and email preserves active cooldowns.
   const [resendUntilByEmail, setResendUntilByEmail] = useState<Record<string, number>>({});
 
+  useEffect(() => {
+    window.history.replaceState({ ...window.history.state, inkSignInSession: historySession.current, inkSignInStep: "email", inkSignInDepth: 0 }, "");
+    function restoreStep(event: PopStateEvent) {
+      const next = event.state?.inkSignInSession === historySession.current ? event.state?.inkSignInStep : "email";
+      if (next === "email" || next === "code" || next === "password") {
+        if (event.state?.inkSignInSession !== historySession.current) {
+          window.history.replaceState({ ...event.state, inkSignInSession: historySession.current, inkSignInStep: "email", inkSignInDepth: 0 }, "");
+        }
+        setFocusEmailOnReturn(next === "email");
+        setStep(next);
+      }
+    }
+    window.addEventListener("popstate", restoreStep);
+    return () => window.removeEventListener("popstate", restoreStep);
+  }, []);
+
+  function goToStep(next: Step) {
+    if (next === step) return;
+    const depth = window.history.state?.inkSignInSession === historySession.current ? window.history.state.inkSignInDepth : 0;
+    window.history.pushState({ ...window.history.state, inkSignInSession: historySession.current, inkSignInStep: next, inkSignInDepth: depth + 1 }, "");
+    setStep(next);
+  }
+
   const normalizedEmail = normalizeEmailKey(email);
   const activeDeadline = normalizedEmail ? resendUntilByEmail[normalizedEmail] : undefined;
 
@@ -42,12 +66,14 @@ export function SignIn() {
     const key = normalizeEmailKey(sentEmail);
     const deadline = Date.now() + AUTH_RESEND_SECONDS * 1000;
     if (!resume) setResendUntilByEmail((prev) => ({ ...prev, [key]: deadline }));
-    setStep("code");
+    goToStep("code");
   }
 
   function returnToEmail() {
     setFocusEmailOnReturn(true);
-    setStep("email");
+    const state = window.history.state;
+    if (state?.inkSignInSession === historySession.current && state.inkSignInDepth > 0) window.history.go(-state.inkSignInDepth);
+    else goToStep("email");
   }
 
   async function sendCodeFromPassword(targetEmail: string): Promise<AuthProblem | null> {
@@ -101,7 +127,7 @@ export function SignIn() {
                   onEmailChange={setEmail}
                   onCodeSent={markCodeSent}
                   activeDeadline={activeDeadline}
-                  onUsePassword={() => setStep("password")}
+                  onUsePassword={() => goToStep("password")}
                   oauthError={oauthError}
                   onClearOAuthError={() => setOAuthError(null)}
                   focusInputOnMount={focusEmailOnReturn}
@@ -112,7 +138,7 @@ export function SignIn() {
                   email={email.trim()}
                   resendUntilMs={activeDeadline}
                   onResent={() => markCodeSent(email.trim())}
-                  onUsePassword={() => setStep("password")}
+                  onUsePassword={() => goToStep("password")}
                   onChangeEmail={returnToEmail}
                 />
               )}
@@ -122,7 +148,7 @@ export function SignIn() {
                   onEmailChange={setEmail}
                   hasActiveCode={remainingResendSeconds(activeDeadline) > 0}
                   onUseCode={sendCodeFromPassword}
-                  onReturnToActiveCode={() => setStep("code")}
+                  onReturnToActiveCode={() => goToStep("code")}
                   onBack={returnToEmail}
                 />
               )}
