@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { PEN_NAME_MAX } from "../lib/account";
-import { BASE_CORNERS } from "../lib/connectionsMark";
 import { SCHEMES, type Scheme } from "../lib/theme";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { AppMiniature } from "../ui/AppMiniature";
 import { Button } from "../ui/Button";
 import { Loader } from "../ui/Loader";
 import { RadioMark } from "../ui/RadioMark";
+import { ConnectionsMark } from "../writing/ConnectionsMark";
 import { Signature } from "../writing/Signature";
 import { AsciiSkyHeader } from "./AsciiSkyHeader";
 import type { OnboardingStep } from "./onboardingState";
@@ -15,57 +15,36 @@ import { HorizonTrilogyPlate, PixelPrintPlate } from "./PixelPrintPlate";
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 /**
- * Minimal geometric bookplate art for Echoes on Step 3: two quiet concentric ripple
- * fields intersecting around Ink's three-point ConnectionsMark constellation, rendered
- * directly in the active scheme's ink and accent tokens.
+ * Miniature of the top-right corner of the writing page: the Echoes button in the TopBar
+ * while the panel rests closed. It is a picture, so it takes no focus and has no action.
  */
-function EchoesColophonArt() {
-  const [a, b, c] = BASE_CORNERS;
-  const markPath = `M${a.p[0]} ${a.p[1]} L${b.p[0]} ${b.p[1]} L${c.p[0]} ${c.p[1]} Z`;
-  const markPoly = `${a.p[0]},${a.p[1]} ${b.p[0]},${b.p[1]} ${c.p[0]},${c.p[1]}`;
-
+function PageCornerMiniature({ hovered }: { hovered: boolean }) {
   return (
-    <svg
-      viewBox="0 0 136 96"
-      fill="none"
+    <div
       aria-hidden="true"
-      className="h-[68px] w-[96px] shrink-0 wide:h-[92px] wide:w-[132px]"
+      className="relative h-[78px] w-[112px] shrink-0 overflow-hidden rounded-[8px] border border-line bg-ground pt-2 pl-2.5 wide:h-[88px] wide:w-[128px] wide:pt-2.5 wide:pl-3"
     >
-      <g stroke="var(--line-strong)" strokeWidth="0.9">
-        <circle cx="44" cy="52" r="14" strokeOpacity="0.65" />
-        <circle cx="44" cy="52" r="26" strokeOpacity="0.38" />
-        <circle cx="44" cy="52" r="38" strokeOpacity="0.2" strokeDasharray="2 3" />
-      </g>
-      <circle cx="44" cy="52" r="1.75" fill="var(--ink-muted)" opacity="0.55" />
-
-      <g stroke="var(--line-strong)" strokeWidth="0.9">
-        <circle cx="92" cy="44" r="14" strokeOpacity="0.65" />
-        <circle cx="92" cy="44" r="26" strokeOpacity="0.38" />
-        <circle cx="92" cy="44" r="38" strokeOpacity="0.2" strokeDasharray="2 3" />
-      </g>
-      <circle cx="92" cy="44" r="1.75" fill="var(--ink-muted)" opacity="0.55" />
-
-      <line x1="44" y1="52" x2="92" y2="44" stroke="var(--accent)" strokeWidth="0.85" strokeOpacity="0.32" />
-
-      <circle cx="68" cy="48" r="16" fill="var(--accent)" opacity="0.065" />
-      <g transform="translate(56 36)" className="text-accent">
-        <polygon points={markPoly} fill="currentColor" opacity="0.14" />
-        <path
-          d={markPath}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.35"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.85"
-        />
-        <g fill="currentColor">
-          <circle cx={a.p[0]} cy={a.p[1]} r={a.r} opacity={a.o} />
-          <circle cx={b.p[0]} cy={b.p[1]} r={b.r} opacity={b.o} />
-          <circle cx={c.p[0]} cy={c.p[1]} r={c.r} opacity={c.o} />
-        </g>
-      </g>
-    </svg>
+      <div className="flex h-full w-full flex-col rounded-tl-[6px] border-t border-l border-line bg-surface">
+        <div className="flex items-center justify-between border-b border-line/70 px-2.5 py-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="block h-[2.5px] w-4 rounded-full bg-ink/22" />
+            <span className="h-[3px] w-[3px] rounded-full bg-ink/25" />
+          </div>
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-[6px] border transition-colors duration-200 motion-reduce:transition-none ${
+              hovered ? "border-accent/35 bg-accent/[0.07]" : "border-accent/18 bg-transparent"
+            }`}
+          >
+            <ConnectionsMark state={hovered ? "hover" : "rest"} hovered={hovered} size={17} />
+          </span>
+        </div>
+        <div className="flex flex-col gap-[5px] px-3 pt-2.5">
+          <span className="block h-[3.5px] w-[62%] rounded-full bg-ink/65" />
+          <span className="block h-[2px] w-[88%] rounded-full bg-ink/22" />
+          <span className="block h-[2px] w-[74%] rounded-full bg-ink/22" />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -117,6 +96,7 @@ export function OnboardingNotebook({
 }: Props) {
   const [penPulseTick, setPenPulseTick] = useState(0);
   const [artPaused, setArtPaused] = useState(false);
+  const [cornerHovered, setCornerHovered] = useState(false);
   const [plateHasRoom, setPlateHasRoom] = useState(true);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [signedName, setSignedName] = useState(() => penName.trim());
@@ -331,7 +311,11 @@ export function OnboardingNotebook({
                     Write today and let pieces rest. Seasons later, Ink pairs a new line with older work you forgot.
                   </p>
 
-                  <div className="mt-6 flex items-center justify-between gap-4 border-t border-line pt-5 wide:mt-9 wide:gap-6 wide:pt-7">
+                  <div
+                    onMouseEnter={() => setCornerHovered(true)}
+                    onMouseLeave={() => setCornerHovered(false)}
+                    className="mt-7 flex items-center justify-between gap-4 wide:mt-10 wide:gap-6"
+                  >
                     <div className="min-w-0">
                       <h2 className="m-0 font-display text-[20px] leading-[1.25] font-normal text-ink">
                         Echoes
@@ -340,7 +324,7 @@ export function OnboardingNotebook({
                         Stays closed while you write. Surfaces quietly once your archive holds a real thread.
                       </p>
                     </div>
-                    <EchoesColophonArt />
+                    <PageCornerMiniature hovered={cornerHovered} />
                   </div>
                 </>
               )}
