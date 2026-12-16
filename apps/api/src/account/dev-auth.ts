@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Mailer } from "./mail.js";
+import { SUPABASE_TEMPLATES } from "../emails/templates.js";
+import { escape } from "../emails/layout.js";
 
 const devEmailBody = z.object({
   email: z.string().trim().email().max(320)
@@ -212,7 +214,7 @@ export function registerDevAuthRoutes(app: FastifyInstance, deps: DevAuthDeps) {
         to: parsed.data.email,
         subject: "Your Ink sign-in code (dev)",
         text: `Sign-in code: ${otp}\n\nThis code works for 10 minutes and only once.`,
-        html: ""
+        html: SUPABASE_TEMPLATES[1]!.html.replaceAll("{{ .Token }}", escape(otp))
       });
       return reply.code(204).send();
     } catch (err) {
@@ -244,7 +246,9 @@ export function registerDevAuthRoutes(app: FastifyInstance, deps: DevAuthDeps) {
         to: parsed.data.email,
         subject: "Set your Ink password (dev)",
         text: `Open this link to set your password:\n${link}\n\nThis link works for 10 minutes and only once.`,
-        html: ""
+        html: SUPABASE_TEMPLATES[2]!.html
+          .replaceAll("{{ .RedirectTo }}", escape(`${deps.appUrl.replace(/\/+$/, "")}/set-password`))
+          .replaceAll("{{ .TokenHash }}", escape(encodeURIComponent(tokenHash)))
       });
       return reply.code(204).send();
     } catch (err) {

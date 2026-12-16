@@ -23,6 +23,23 @@ export const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/<
  * when pictures are off.
  */
 export const WORDMARK = "https://withink.app/email/wordmark.png";
+
+/** The letter layout used by writer account emails. */
+export const letter = (rows: string[]) => [
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f1ed;"><tr><td align="center" style="padding:24px 12px;">`,
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;">`,
+  `<tr><td style="padding:32px 32px 24px;"><img src="${WORDMARK}" width="108" height="48" alt="Ink" style="display:block;border:0;width:108px;height:48px;"></td></tr>`,
+  `<tr><td style="border-bottom:1px solid #dddcd5;padding:0;"><div style="height:2px;width:36px;background:#456f0c;"></div></td></tr>`,
+  ...rows,
+  `</table></td></tr></table>`,
+  ""
+].join("\n");
+
+export const letterTitle = (value: string) => `<tr><td style="font-family:Georgia,'Times New Roman',serif;font-size:32px;line-height:38px;color:#191816;padding:24px 32px 12px;">${value}</td></tr>`;
+export const letterText = (value: string, padding = "0 32px 18px") => `<tr><td style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:25px;color:#393b38;padding:${padding};">${value}</td></tr>`;
+export const letterNote = (value: string, padding = "0 32px 12px") => `<tr><td style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:22px;color:#626661;padding:${padding};">${value}</td></tr>`;
+export const letterCode = (value: string) => `<tr><td style="padding:0 32px 12px;"><span style="font-family:Courier New,monospace;font-size:32px;line-height:42px;letter-spacing:5px;font-weight:bold;color:#1f1f1f;">${value}</span></td></tr>`;
+export const letterSignature = (padding = "0 32px 32px") => `<tr><td style="font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:26px;color:#343631;padding:${padding};">Naveen, Ink</td></tr>`;
 export const header = () =>
   `<tr><td align="left" style="padding:32px 32px 8px 26px;${SANS}font-size:26px;line-height:30px;font-weight:700;color:${INK};"><img src="${WORDMARK}" width="108" height="48" alt="Ink" style="display:block;width:108px;height:48px;border:0;"></td></tr>`;
 

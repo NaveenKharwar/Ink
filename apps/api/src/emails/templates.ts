@@ -1,4 +1,4 @@
-import { button, codeBox, header, page, picture, text, title } from "./layout.js";
+import { button, letter, letterCode, letterNote, letterSignature, letterText, letterTitle } from "./layout.js";
 
 // The emails Supabase sends (sign-up, sign-in code, set password), written from the shared layout.
 // `pnpm --filter @ink/api emails:write` writes them to docs/email-templates/, to paste into
@@ -13,41 +13,40 @@ export const SUPABASE_TEMPLATES: SupabaseTemplate[] = [
     file: "confirm-signup.html",
     name: "Confirm sign up",
     subject: "Welcome to Ink, here is your code",
-    html: page([
-      header(),
-      title("Welcome to Ink!", 30),
-      text("Hi, I'm Naveen, and I'm so glad you're here. Ready to write something only you will read?", { padding: "12px 32px 24px 32px", size: 18 }),
-      picture("https://withink.app/email/welcome.jpg", "An open notebook, a fountain pen, jasmine, chai and a small lamp on a pale blue desk", 456, 304),
-      text("Enter this code to finish signing up:", { padding: "24px 32px 12px 32px" }),
-      codeBox("{{ .Token }}"),
-      text("This code works for 10 minutes and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
-      text("What you write in Ink stays private. If you didn't try to sign up, you can ignore this email.", { padding: "0 32px 24px 32px" })
+    html: letter([
+      letterTitle("Welcome to Ink"),
+      letterText("Enter this code to finish signing up."),
+      letterCode("{{ .Token }}"),
+      letterNote("The code works for 10 minutes and only once.", "0 32px 26px"),
+      `<tr><td style="font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:28px;color:#343631;padding:0 32px 20px;">Hi, I’m Naveen. I made Ink as a quiet place for your words. I’m glad you’re here.</td></tr>`,
+      letterSignature("0 32px 24px"),
+      letterNote("If you didn’t request this code, you can ignore this email.", "0 32px 32px")
     ])
   },
   {
     file: "sign-in-code.html",
     name: "Magic link or OTP",
     subject: "Your Ink sign-in code",
-    html: page([
-      header(),
-      title("Sign in to Ink"),
-      text("Someone asked to sign in to your Ink account. Enter this code to continue:", { padding: "12px 32px 12px 32px" }),
-      codeBox("{{ .Token }}"),
-      text("This code works for 10 minutes and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
-      text("If this wasn't you, you can ignore this email. Nothing will change.", { padding: "0 32px 24px 32px" })
+    html: letter([
+      letterTitle("Sign in to Ink"),
+      letterText("Someone asked to sign in to your Ink account. Enter this code to continue:"),
+      letterCode("{{ .Token }}"),
+      letterNote("This code works for 10 minutes and only once."),
+      letterNote("If this wasn't you, you can ignore this email. Nothing will change.", "0 32px 24px"),
+      letterSignature()
     ])
   },
   {
     file: "reset-password.html",
     name: "Reset password",
     subject: "Set your Ink password",
-    html: page([
-      header(),
-      title("Choose your password"),
-      text("You asked to add or change the password on your Ink account. Open the link below, on any device, to choose it.", { padding: "12px 32px 20px 32px" }),
+    html: letter([
+      letterTitle("Choose your password"),
+      letterText("You asked to add or change the password on your Ink account. Open the link below, on any device, to choose it.", "0 32px 20px"),
       button("{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery", "Choose my password"),
-      text("This link works for 10 minutes and only once.", { padding: "0 32px 12px 32px", size: 15, quiet: true }),
-      text("If this wasn't you, ignore this email. Your account stays as it is.", { padding: "0 32px 24px 32px", size: 15, quiet: true })
+      letterNote("This link works for 10 minutes and only once."),
+      letterNote("If this wasn't you, ignore this email. Your account stays as it is.", "0 32px 24px"),
+      letterSignature()
     ])
   }
 ];
