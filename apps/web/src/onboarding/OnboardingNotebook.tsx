@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PEN_NAME_MAX } from "../lib/account";
 import { SCHEMES, type Scheme } from "../lib/theme";
+import { useArtworkPause } from "../lib/useArtworkPause";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { AppMiniature } from "../ui/AppMiniature";
 import { Button } from "../ui/Button";
@@ -95,7 +96,7 @@ export function OnboardingNotebook({
   error
 }: Props) {
   const [penPulseTick, setPenPulseTick] = useState(0);
-  const [artPaused, setArtPaused] = useState(false);
+  const [artPaused, toggleArtworkPause] = useArtworkPause();
   const [cornerHovered, setCornerHovered] = useState(false);
   const [plateHasRoom, setPlateHasRoom] = useState(true);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -133,7 +134,7 @@ export function OnboardingNotebook({
   return (
     <div
       data-scheme={scheme}
-      className="ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-ground text-ink"
+      className="ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:bg-ground"
     >
       {/* Typographic halftone adaptation of Ink's login rooftop cat & sunset sky */}
       <AsciiSkyHeader scheme={scheme} />
@@ -456,7 +457,7 @@ export function OnboardingNotebook({
               {plateHasRoom && !reducedMotion && (
                 <button
                   type="button"
-                  onClick={() => setArtPaused((p) => !p)}
+                  onClick={toggleArtworkPause}
                   aria-pressed={artPaused}
                   aria-label={artPaused ? "Resume artwork animation" : "Pause artwork animation"}
                   title={artPaused ? "Resume artwork animation" : "Pause artwork animation"}

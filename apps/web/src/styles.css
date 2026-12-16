@@ -529,7 +529,6 @@ body::before {
   --door-sunset: var(--surface);
 
   color: var(--ink);
-  background: var(--ground);
   caret-color: var(--accent);
 }
 
@@ -688,7 +687,12 @@ body::before {
   --notebook-art-height: clamp(120px, 100dvh - 538px - clamp(0px, 100vw - 680px, 80px), 37dvh);
   background: var(--surface);
   border-color: var(--line);
+  /* Join the stacked spread to the header's paper surface. */
+  border-top-color: transparent;
   transition: background-color 280ms ease, border-color 240ms ease;
+  @variant wide {
+    border-top-color: var(--line);
+  }
 }
 
 .ink-signature-input {
