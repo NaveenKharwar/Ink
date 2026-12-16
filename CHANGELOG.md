@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/NaveenKharwar/Ink/compare/v0.9.2...v0.9.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **web:** preserve onboarding navigation history ([#139](https://github.com/NaveenKharwar/Ink/issues/139)) ([961b99f](https://github.com/NaveenKharwar/Ink/commit/961b99fcd682c1865dba7e3eb1f2cd9ebb52d08b))
+
 ## [0.9.2](https://github.com/NaveenKharwar/Ink/compare/v0.9.1...v0.9.2) (2026-12-16)
 
 
