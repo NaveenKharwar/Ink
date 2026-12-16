@@ -5,7 +5,7 @@ import { parseRoute } from "../lib/route";
 // What went wrong, in terms the sign-in screens can speak about.
 export type AuthProblem = "wrong" | "invalid-email" | "rate-limited" | "offline" | "unknown";
 
-export type AuthErrorLike = {
+type AuthErrorLike = {
   status?: number;
   code?: string;
   name?: string;
