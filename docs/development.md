@@ -93,7 +93,7 @@ Writers use an emailed six-digit code, a password or Google. The first session o
 
 **A Supabase project.** Follow the settings in [auth-setup.md](./auth-setup.md): the redirect address for `http://localhost:5173/set-password`, the code expiry, and the three email templates.
 
-**A local Supabase.** In local development (`pnpm dev`) against a loopback Supabase instance (`127.0.0.1` or `localhost`), the API prints real 6-digit sign-in codes, password links, account-deletion links, and feedback messages in the API terminal without sending emails through Resend or SMTP. Any direct Supabase mail lands in the local inbox at `http://localhost:54324`.
+**A local Supabase.** With the app, database, and Supabase on loopback, Ink sends sign-in codes, password links, account-deletion emails, and feedback to the same Mailpit inbox as direct Supabase mail at `http://127.0.0.1:54324`. Open the inbox and request the email again after Mailpit starts if delivery fails.
 
 **Google sign-in locally (optional).** Local Supabase disables external OAuth providers by default. To test Google sign-in locally, create a separate development OAuth 2.0 Web Client in Google Cloud Console with `http://127.0.0.1:54321/auth/v1/callback` as the authorized redirect URI, enable `[auth.external.google]` in `supabase/config.toml` using `env(...)` secret substitution, add `http://localhost:5173` and `http://127.0.0.1:5173` to `additional_redirect_urls`, export the two variables in your shell, and restart local Supabase. Keep local and production OAuth clients separate.
 

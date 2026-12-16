@@ -82,7 +82,7 @@ async function sendDevPasswordLink(email: string): Promise<PasswordResult> {
 
 // Adding or changing a password starts with an email: a link that works for 10 minutes and only once, and opens on
 // any device. The link opens /set-password (auth/SetPasswordPage), which asks for the new password there.
-// In local development against loopback Supabase, the local API prints the real link in the terminal.
+// In local development against loopback Supabase, the local API sends the link to Mailpit.
 export async function sendPasswordLink(email: string): Promise<PasswordResult> {
   if (isLocalDevAuthOrigin()) return sendDevPasswordLink(email);
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}${SET_PASSWORD}` });
