@@ -143,7 +143,7 @@ export function SignIn() {
                 }}
               />
               <p className="pointer-events-none absolute right-6 bottom-6 left-6 m-0 text-right font-display text-[16px] leading-[24px] text-balance text-white [text-shadow:0_1px_12px_rgba(14,18,34,0.65)]">
-                Write in whatever language your words come in.
+                Machines can fold the laundry. The poems are yours.
               </p>
 
               <button
