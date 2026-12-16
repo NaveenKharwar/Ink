@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AUTH_RESEND_SECONDS } from "../lib/authTiming";
 import { PRIVACY_URL } from "../lib/site";
 import { systemScheme, useScheme, type Scheme } from "../lib/theme";
@@ -35,6 +35,25 @@ export function SignIn() {
   // Absolute resend deadlines per email so navigating between code, password, and email preserves active cooldowns.
   const [resendUntilByEmail, setResendUntilByEmail] = useState<Record<string, number>>({});
 
+  useEffect(() => {
+    window.history.replaceState({ ...window.history.state, inkSignInStep: "email" }, "");
+    function restoreStep(event: PopStateEvent) {
+      const next = event.state?.inkSignInStep;
+      if (next === "email" || next === "code" || next === "password") {
+        setFocusEmailOnReturn(next === "email");
+        setStep(next);
+      }
+    }
+    window.addEventListener("popstate", restoreStep);
+    return () => window.removeEventListener("popstate", restoreStep);
+  }, []);
+
+  function goToStep(next: Step) {
+    if (next === step) return;
+    window.history.pushState({ ...window.history.state, inkSignInStep: next }, "");
+    setStep(next);
+  }
+
   const normalizedEmail = normalizeEmailKey(email);
   const activeDeadline = normalizedEmail ? resendUntilByEmail[normalizedEmail] : undefined;
 
@@ -42,12 +61,12 @@ export function SignIn() {
     const key = normalizeEmailKey(sentEmail);
     const deadline = Date.now() + AUTH_RESEND_SECONDS * 1000;
     if (!resume) setResendUntilByEmail((prev) => ({ ...prev, [key]: deadline }));
-    setStep("code");
+    goToStep("code");
   }
 
   function returnToEmail() {
     setFocusEmailOnReturn(true);
-    setStep("email");
+    goToStep("email");
   }
 
   async function sendCodeFromPassword(targetEmail: string): Promise<AuthProblem | null> {
@@ -101,7 +120,7 @@ export function SignIn() {
                   onEmailChange={setEmail}
                   onCodeSent={markCodeSent}
                   activeDeadline={activeDeadline}
-                  onUsePassword={() => setStep("password")}
+                  onUsePassword={() => goToStep("password")}
                   oauthError={oauthError}
                   onClearOAuthError={() => setOAuthError(null)}
                   focusInputOnMount={focusEmailOnReturn}
@@ -112,7 +131,7 @@ export function SignIn() {
                   email={email.trim()}
                   resendUntilMs={activeDeadline}
                   onResent={() => markCodeSent(email.trim())}
-                  onUsePassword={() => setStep("password")}
+                  onUsePassword={() => goToStep("password")}
                   onChangeEmail={returnToEmail}
                 />
               )}
@@ -122,7 +141,7 @@ export function SignIn() {
                   onEmailChange={setEmail}
                   hasActiveCode={remainingResendSeconds(activeDeadline) > 0}
                   onUseCode={sendCodeFromPassword}
-                  onReturnToActiveCode={() => setStep("code")}
+                  onReturnToActiveCode={() => goToStep("code")}
                   onBack={returnToEmail}
                 />
               )}

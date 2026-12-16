@@ -8,6 +8,19 @@ const local = !!url && ["127.0.0.1", "localhost"].includes(new URL(url).hostname
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
 const folio = (page: Page, step: number) => page.getByRole("dialog", { name: new RegExp("Product tour step " + step) });
 
+test("browser Back and Forward navigate sign-in steps without losing the email", async ({ page }) => {
+  await page.route("**/auth/v1/otp*", (route) => route.fulfill({ json: {} }));
+  await page.goto("/");
+  const email = page.getByPlaceholder("you@example.com");
+  await email.fill("writer@example.test");
+  await button(page, "Sign in with password").click();
+  await expect(page.locator("#auth-password")).toBeVisible();
+  await page.goBack();
+  await expect(email).toHaveValue("writer@example.test");
+  await page.goForward();
+  await expect(page.locator("#auth-password")).toBeVisible();
+});
+
 // Keep service credentials in the test process. The browser only receives the writer's code.
 async function fixture(path: string, data: Record<string, unknown>) {
   if (!local || !serviceKey) throw new Error("Local Supabase required");
@@ -127,6 +140,10 @@ test.describe("local writer journeys", () => {
     await checkSharedLayout();
     expect(attempts).toBe(2);
     await button(page, "Choose colours").click();
+    await page.goBack();
+    await expect(page.locator("#notebook-pen-name")).toHaveValue("Mira");
+    await page.goForward();
+    await expect(button(page, "Meet Echoes")).toBeVisible();
     await page.getByText("Saffron", { exact: true }).click();
     await checkSharedLayout();
     await button(page, "Meet Echoes").click();

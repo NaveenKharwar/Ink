@@ -44,6 +44,23 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
     writeOnboardingDraft(userId, draft);
   }, [userId, draft]);
 
+  useEffect(() => {
+    const current = window.history.state;
+    const previous = current?.inkOnboardingUser === userId && current?.inkOnboardingStep === draft.step && current?.inkOnboardingPrevious === true;
+    window.history.replaceState({ ...current, inkOnboardingUser: userId, inkOnboardingStep: draft.step, inkOnboardingPrevious: previous }, "");
+    function restoreStep(event: PopStateEvent) {
+      const step = event.state?.inkOnboardingStep;
+      if (event.state?.inkOnboardingUser === userId && (step === 0 || step === 1 || step === 2)) {
+        setError(null);
+        setDraft((previous) => ({ ...previous, step }));
+      }
+    }
+    window.addEventListener("popstate", restoreStep);
+    return () => window.removeEventListener("popstate", restoreStep);
+    // The initial entry belongs to this onboarding session; later entries are added on navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
   async function persistPenNameIfChanged(rawName: string): Promise<void> {
     const trimmed = rawName.trim().slice(0, PEN_NAME_MAX);
     if (trimmed === savedPenNameRef.current) return;
@@ -55,6 +72,11 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
   function handleStepChange(nextStep: OnboardingStep) {
     if (submittingRef.current) return;
     setError(null);
+    if (nextStep < draft.step && window.history.state?.inkOnboardingUser === userId && window.history.state?.inkOnboardingPrevious === true) {
+      window.history.back();
+      return;
+    }
+    window.history.pushState({ ...window.history.state, inkOnboardingUser: userId, inkOnboardingStep: nextStep, inkOnboardingPrevious: nextStep > draft.step }, "");
     setDraft((prev) => ({ ...prev, step: nextStep }));
   }
 
