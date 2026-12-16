@@ -1,4 +1,10 @@
 {
+  "0.9.1": [
+    "Password recovery and account deletion are clearer, with a consistent look across Ink emails.",
+    "Enjoy smoother artwork and a more consistent header while signing in and setting up Ink.",
+    "Onboarding is easier to navigate, and your library opens beside your first page on desktop.",
+    "See where to find Echoes while setting up your notebook."
+  ],
   "0.9.0": [
     "Sign in with an emailed code, a password, or Google. If you’re new to Ink, you can name your notebook and choose a colour before you start writing.",
     "Take a quick tour from Profile to find writing styles, your library, Search, Echoes, and Focus mode.",
