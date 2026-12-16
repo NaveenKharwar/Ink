@@ -7,7 +7,6 @@
 
 * **web:** align Safari viewport colours ([#138](https://github.com/NaveenKharwar/Ink/issues/138)) ([3366891](https://github.com/NaveenKharwar/Ink/commit/3366891f14ef676d3502c3a036a3309a6519797e))
 * **web:** sync browser theme colours ([6c538ad](https://github.com/NaveenKharwar/Ink/commit/6c538adac63a25dc0dbbaf721769eca9d6f450c8))
-* **web:** sync browser theme colours ([d64330e](https://github.com/NaveenKharwar/Ink/commit/d64330e1a0f41bc9e360395ddfd215c11d5e579e))
 
 ## [0.9.1](https://github.com/NaveenKharwar/Ink/compare/v0.9.0...v0.9.1) (2026-12-16)
 
