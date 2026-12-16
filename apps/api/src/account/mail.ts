@@ -33,6 +33,29 @@ export function resendMailer(apiKey: string, from = SENDER): Mailer {
   };
 }
 
+/** Captures local development mail in the inbox provided by Supabase CLI. */
+export function mailpitMailer(): Mailer {
+  return {
+    async send({ to, subject, text, html, replyTo }) {
+      const response = await fetch("http://127.0.0.1:54324/api/v1/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        redirect: "error",
+        signal: AbortSignal.timeout(5_000),
+        body: JSON.stringify({
+          From: { Email: "ink@local.test", Name: "Ink" },
+          To: [{ Email: to }],
+          Subject: subject,
+          Text: text,
+          HTML: html,
+          ...(replyTo ? { ReplyTo: [{ Email: replyTo }] } : {})
+        })
+      });
+      if (!response.ok) throw new Error(`Mailpit could not capture the email (${response.status})`);
+    }
+  };
+}
+
 /**
  * Development without an email key: the email is printed in the terminal that runs the API, never
  * written to the log file. Only `pnpm dev` uses it.

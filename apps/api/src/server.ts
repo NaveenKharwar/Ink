@@ -1,5 +1,5 @@
 import { canEnableDevAuth, isLoopbackUrl, supabaseDevAuthProvider } from "./account/dev-auth.js";
-import { resendMailer, noMailer, terminalMailer } from "./account/mail.js";
+import { mailpitMailer, resendMailer, noMailer, terminalMailer } from "./account/mail.js";
 import { pgAccountRepo, supabaseAccountAuth } from "./account/repo.js";
 import { buildApp } from "./app.js";
 import { pgExportRepo } from "./export/repo.js";
@@ -44,9 +44,12 @@ const localDevAuthEnabled = canEnableDevAuth({
 const localDevMail = development && isLoopbackUrl(env.SUPABASE_URL);
 const pictureStore = supabasePictureStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
 const pictureRepo = pgPicturesRepo(pool);
-// Local development against loopback Supabase prints emails in the terminal and never hits Resend.
+// Fully local development shares Supabase's Mailpit inbox. Loopback Supabase never hits Resend in development.
 // Hosted Supabase or non-development environments require RESEND_API_KEY (or fail closed to noMailer).
-const mailer = localDevMail ? terminalMailer() : env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY) : development ? terminalMailer() : noMailer;
+const mailer = localDevAuthEnabled ? mailpitMailer()
+  : localDevMail ? terminalMailer()
+  : env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY)
+  : development ? terminalMailer() : noMailer;
 
 const accountRepo = pgAccountRepo(pool);
 

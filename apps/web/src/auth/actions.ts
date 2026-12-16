@@ -59,7 +59,7 @@ async function sendDevOtp(email: string): Promise<Result> {
 }
 
 // One flow for new and returning writers: Supabase creates the account on the first code.
-// In local development against loopback Supabase, the local API prints the real 6-digit code in the terminal.
+// In local development against loopback Supabase, the local API sends the code to Mailpit.
 export async function sendCode(email: string): Promise<Result> {
   if (isLocalDevAuthOrigin()) return sendDevOtp(email);
   return runAuth(() => supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } }));

@@ -171,8 +171,7 @@ function createWindowLimiter(maxHits: number, now: () => number) {
 }
 
 /**
- * Development-only routes so local `pnpm dev` prints real 6-digit OTPs and password links
- * directly in the API terminal instead of sending emails through Resend.
+ * Development-only routes deliver real 6-digit OTPs and password links to local Mailpit.
  * Protected by:
  * - fail-closed startup gate (`canEnableDevAuth`: NODE_ENV=development + loopback Supabase/DB/APP_URL)
  * - direct loopback socket check (rejects LAN / external clients with 403)
