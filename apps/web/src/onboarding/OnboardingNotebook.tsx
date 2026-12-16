@@ -9,7 +9,7 @@ import { Loader } from "../ui/Loader";
 import { RadioMark } from "../ui/RadioMark";
 import { ConnectionsMark } from "../writing/ConnectionsMark";
 import { Signature } from "../writing/Signature";
-import { AsciiSkyHeader } from "./AsciiSkyHeader";
+import { NotebookEntryHeader } from "./NotebookEntryHeader";
 import type { OnboardingStep } from "./onboardingState";
 import { HorizonTrilogyPlate, PixelPrintPlate } from "./PixelPrintPlate";
 
@@ -134,51 +134,43 @@ export function OnboardingNotebook({
   return (
     <div
       data-scheme={scheme}
-      className="ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:bg-ground"
+      className="ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:justify-center wide:bg-ground"
     >
-      {/* Typographic halftone adaptation of Ink's login rooftop cat & sunset sky */}
-      <AsciiSkyHeader scheme={scheme} />
-
-      {/* Top quiet folio bar */}
-      <header className="relative z-10 mx-auto flex w-full max-w-[680px] shrink-0 items-center justify-between gap-2 px-6 pt-[min(clamp(56px,13.5vw,104px),10.5dvh)] pb-2.5 wide:max-w-[1040px] wide:px-8 wide:pt-[min(clamp(112px,13vw,148px),17.5dvh)] wide:pb-3">
-        <div className="flex min-h-8 min-w-0 items-center gap-2.5 wide:gap-4">
-          <span className="shrink-0 font-display text-[22px] leading-none tracking-[-0.02em] text-ink">Ink</span>
-          <span className="h-3.5 w-px shrink-0 bg-line-strong" aria-hidden="true" />
-          <nav aria-label="Notebook opening steps" className="flex items-center gap-1.5 wide:gap-2">
-            {([0, 1, 2] as const).map((index) => {
-              const current = index === step;
-              const visited = index < step;
-              return (
-                <button
-                  key={index}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => onStepChange(index)}
-                  aria-current={current ? "step" : undefined}
-                  aria-label={`Step ${index + 1} of 3: ${STEP_LABELS[index]}`}
-                  className={`touch-44 flex h-6 cursor-pointer items-center border-0 bg-transparent px-0.5 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
-                >
-                  <span
-                    className={`block h-[3px] rounded-full transition-all duration-250 motion-reduce:transition-none ${
-                      current
-                        ? "w-5 bg-accent wide:w-7"
-                        : visited
-                          ? "w-3 bg-ink-muted/60 hover:bg-ink wide:w-3.5"
-                          : "w-3 bg-line-strong hover:bg-ink-muted wide:w-3.5"
-                    }`}
-                  />
-                </button>
-              );
-            })}
-            <span className="ml-0.5 shrink-0 whitespace-nowrap text-[12.5px] text-ink-muted tabular-nums wide:ml-1">
-              {step + 1} / 3
-            </span>
-          </nav>
-        </div>
-      </header>
+      <NotebookEntryHeader scheme={scheme}>
+        <nav aria-label="Notebook opening steps" className="flex items-center gap-1.5 wide:gap-2">
+          {([0, 1, 2] as const).map((index) => {
+            const current = index === step;
+            const visited = index < step;
+            return (
+              <button
+                key={index}
+                type="button"
+                disabled={submitting}
+                onClick={() => onStepChange(index)}
+                aria-current={current ? "step" : undefined}
+                aria-label={`Step ${index + 1} of 3: ${STEP_LABELS[index]}`}
+                className={`touch-44 flex h-6 cursor-pointer items-center border-0 bg-transparent px-0.5 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
+              >
+                <span
+                  className={`block h-[3px] rounded-full transition-all duration-250 motion-reduce:transition-none ${
+                    current
+                      ? "w-5 bg-accent wide:w-7"
+                      : visited
+                        ? "w-3 bg-ink-muted/60 hover:bg-ink wide:w-3.5"
+                        : "w-3 bg-line-strong hover:bg-ink-muted wide:w-3.5"
+                  }`}
+                />
+              </button>
+            );
+          })}
+          <span className="ml-0.5 shrink-0 whitespace-nowrap text-[12.5px] text-ink-muted tabular-nums wide:ml-1">
+            {step + 1} / 3
+          </span>
+        </nav>
+      </NotebookEntryHeader>
 
       {/* Open Notebook Spread */}
-      <main className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:items-center wide:justify-center wide:px-8 wide:pb-6">
+      <main className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:grow-0 wide:px-8 wide:pb-6">
         <section
           aria-label={STEP_LABELS[step]}
           className="ink-notebook-spread mx-auto flex w-full grow flex-col overflow-hidden rounded-[clamp(0px,calc((100vw-680px)*1),14px)] border-x-0 border-y border-line wide:grid wide:min-h-[580px] wide:grow-0 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] wide:rounded-[14px] wide:border"

@@ -100,30 +100,37 @@ test.describe("local writer journeys", () => {
     const artwork = page.locator(".ink-notebook-spread > aside");
     await expect(artwork).toBeVisible();
     const coverHeight = await artwork.evaluate((el) => el.clientHeight);
-    const sameHeight = async () => {
+    const header = page.getByRole("banner");
+    const readHeaderSpacing = () => header.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { top: style.paddingTop, bottom: style.paddingBottom };
+    });
+    const coverHeaderSpacing = await readHeaderSpacing();
+    const checkSharedLayout = async () => {
       await expect.poll(() => artwork.evaluate((el) => el.clientHeight)).toBe(coverHeight);
+      expect(await readHeaderSpacing()).toEqual(coverHeaderSpacing);
     };
     await button(page, "Sign in with password").click();
     await page.locator("#auth-password-email").waitFor();
-    await sameHeight();
+    await checkSharedLayout();
     await button(page, "Back").click();
     await page.getByPlaceholder("you@example.com").fill(email);
     await button(page, "Continue with email").click();
     const input = page.locator("#auth-code");
     await input.waitFor();
-    await sameHeight();
+    await checkSharedLayout();
     await input.fill(code === "000000" ? "000001" : "000000");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(input).toBeFocused();
     await input.fill(code.slice(0, 3) + "-" + code.slice(3));
     await page.locator("#notebook-pen-name").fill("Mira");
-    await sameHeight();
+    await checkSharedLayout();
     expect(attempts).toBe(2);
     await button(page, "Choose colours").click();
     await page.getByText("Saffron", { exact: true }).click();
-    await sameHeight();
+    await checkSharedLayout();
     await button(page, "Meet Echoes").click();
-    await sameHeight();
+    await checkSharedLayout();
     await page.setViewportSize({ width: 320, height: 420 });
     await page.reload();
     await expect(button(page, "Open your first page")).toBeVisible();

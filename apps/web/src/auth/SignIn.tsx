@@ -5,7 +5,7 @@ import { systemScheme, useScheme, type Scheme } from "../lib/theme";
 import { useArtworkPause } from "../lib/useArtworkPause";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePageHidden } from "../lib/usePageHidden";
-import { AsciiSkyHeader } from "../onboarding/AsciiSkyHeader";
+import { NotebookEntryHeader } from "../onboarding/NotebookEntryHeader";
 import { sendCode, type AuthProblem } from "./actions";
 import { CodeStep } from "./CodeStep";
 import { EmailStep } from "./EmailStep";
@@ -62,7 +62,7 @@ export function SignIn() {
   return (
     <div
       data-scheme={activeScheme}
-      className="ink-doorway ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:bg-ground"
+      className="ink-doorway ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:justify-center wide:bg-ground"
       onFocus={(e) => {
         if (isField(e.target)) setTyping(true);
       }}
@@ -70,35 +70,30 @@ export function SignIn() {
         if (isField(e.target)) setTyping(false);
       }}
     >
-      {/* Typographic halftone horizon matching the three-step notebook onboarding */}
-      <AsciiSkyHeader scheme={activeScheme} />
-
-      {/* Top quiet folio bar */}
-      <header className="relative z-10 mx-auto flex w-full max-w-[680px] shrink-0 items-center justify-between gap-2 px-6 pt-[min(clamp(56px,13.5vw,104px),10.5dvh)] pb-2.5 wide:max-w-[1040px] wide:px-8 wide:pt-[min(clamp(112px,13vw,148px),17.5dvh)] wide:pb-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="shrink-0 font-display text-[22px] leading-none tracking-[-0.02em] text-ink">Ink</span>
-          <span className="h-3.5 w-px shrink-0 bg-line-strong" aria-hidden="true" />
-          <span className="text-[12.5px] text-ink-muted">Sign in</span>
-        </div>
-
-        <a
-          href={PRIVACY_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="touch-44 rounded-md px-2 py-1.5 text-[13.5px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink"
-        >
-          Privacy
-        </a>
-      </header>
+      <NotebookEntryHeader
+        scheme={activeScheme}
+        action={
+          <a
+            href={PRIVACY_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="touch-44 rounded-md px-2 py-1.5 text-[13.5px] leading-5 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink"
+          >
+            Privacy
+          </a>
+        }
+      >
+        <span className="text-[12.5px] text-ink-muted">Sign in</span>
+      </NotebookEntryHeader>
 
       {/* Front Cover spread */}
       <main
         aria-label="Sign in to Ink"
-        className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:items-center wide:justify-center wide:px-8 wide:pb-6"
+        className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:grow-0 wide:px-8 wide:pb-6"
       >
         <section className="ink-notebook-spread mx-auto flex w-full grow flex-col overflow-hidden rounded-[clamp(0px,calc((100vw-680px)*1),14px)] border-x-0 border-y border-line wide:grid wide:min-h-[580px] wide:grow-0 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] wide:rounded-[14px] wide:border wide:shadow-[0_18px_48px_rgba(24,22,18,0.06)]">
           {/* Left form leaf */}
-          <div className={`mx-auto flex w-full max-w-[540px] grow shrink-0 flex-col justify-between px-6 ${step === "email" ? "py-6" : "py-3"} wide:mx-0 wide:max-w-none wide:px-11 wide:py-10`}>
+          <div className={`mx-auto flex w-full max-w-[540px] grow shrink-0 flex-col justify-between px-6 ${step === "email" ? "pt-6 pb-4" : "py-3"} wide:mx-0 wide:max-w-none wide:px-11 wide:py-10`}>
             <div className="my-auto w-full">
               {step === "email" && (
                 <EmailStep
@@ -147,7 +142,7 @@ export function SignIn() {
                     "linear-gradient(to top, rgba(15,18,34,0.82) 0%, rgba(15,18,34,0.44) 48%, rgba(15,18,34,0) 100%)"
                 }}
               />
-              <p className="pointer-events-none absolute right-6 bottom-6 left-6 m-0 text-right font-display text-[16px] leading-[24px] text-white [text-shadow:0_1px_12px_rgba(14,18,34,0.65)]">
+              <p className="pointer-events-none absolute right-6 bottom-6 left-6 m-0 text-right font-display text-[16px] leading-[24px] text-balance text-white [text-shadow:0_1px_12px_rgba(14,18,34,0.65)]">
                 Write in whatever language your words come in.
               </p>
 
