@@ -170,6 +170,11 @@ test.describe("local writer journeys", () => {
     await button(page, "Meet Echoes").click();
     await button(page, "Open your first page").click();
     await expect(button(page, "Open menu")).toBeInViewport();
+    await page.goForward();
+    await expect(page.locator(".ProseMirror")).toBeVisible();
+    await expect(page.locator("#notebook-pen-name")).toHaveCount(0);
+    await page.goBack();
+    await expect(page.locator(".ProseMirror")).toBeVisible();
     await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
     await expect(button(page, /Take a quick tour/)).not.toBeInViewport();
     await openMenu(page);
