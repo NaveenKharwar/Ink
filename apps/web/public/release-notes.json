@@ -1,4 +1,7 @@
 {
+  "0.9.3": [
+    "Browser Back and Forward move between sign-in and Notebook steps, keeping your progress in place."
+  ],
   "0.9.2": [
     "Browser colours follow your chosen scheme and update more consistently when your device changes appearance, including in iPhone Safari."
   ],
