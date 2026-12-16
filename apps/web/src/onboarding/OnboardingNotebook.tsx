@@ -9,7 +9,7 @@ import { Loader } from "../ui/Loader";
 import { RadioMark } from "../ui/RadioMark";
 import { ConnectionsMark } from "../writing/ConnectionsMark";
 import { Signature } from "../writing/Signature";
-import { AsciiSkyHeader } from "./AsciiSkyHeader";
+import { NotebookEntryHeader } from "./NotebookEntryHeader";
 import type { OnboardingStep } from "./onboardingState";
 import { HorizonTrilogyPlate, PixelPrintPlate } from "./PixelPrintPlate";
 
@@ -134,67 +134,50 @@ export function OnboardingNotebook({
   return (
     <div
       data-scheme={scheme}
-      className="ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:bg-ground"
+      className="ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:justify-center wide:bg-ground"
     >
-      {/* Typographic halftone adaptation of Ink's login rooftop cat & sunset sky */}
-      <AsciiSkyHeader scheme={scheme} />
-
-      {/* Top quiet folio bar */}
-      <header className="relative z-10 mx-auto flex w-full max-w-[680px] shrink-0 items-center justify-between gap-2 px-6 pt-[min(clamp(56px,13.5vw,104px),10.5dvh)] pb-2.5 wide:max-w-[1040px] wide:px-8 wide:pt-[min(clamp(112px,13vw,148px),17.5dvh)] wide:pb-3">
-        <div className="flex min-w-0 items-center gap-2.5 wide:gap-4">
-          <span className="shrink-0 font-display text-[22px] leading-none tracking-[-0.02em] text-ink">Ink</span>
-          <span className="h-3.5 w-px shrink-0 bg-line-strong" aria-hidden="true" />
-          <nav aria-label="Notebook opening steps" className="flex items-center gap-1.5 wide:gap-2">
-            {([0, 1, 2] as const).map((index) => {
-              const current = index === step;
-              const visited = index < step;
-              return (
-                <button
-                  key={index}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => onStepChange(index)}
-                  aria-current={current ? "step" : undefined}
-                  aria-label={`Step ${index + 1} of 3: ${STEP_LABELS[index]}`}
-                  className={`touch-44 flex h-6 cursor-pointer items-center border-0 bg-transparent px-0.5 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
-                >
-                  <span
-                    className={`block h-[3px] rounded-full transition-all duration-250 motion-reduce:transition-none ${
-                      current
-                        ? "w-5 bg-accent wide:w-7"
-                        : visited
-                          ? "w-3 bg-ink-muted/60 hover:bg-ink wide:w-3.5"
-                          : "w-3 bg-line-strong hover:bg-ink-muted wide:w-3.5"
-                    }`}
-                  />
-                </button>
-              );
-            })}
-            <span className="ml-0.5 shrink-0 whitespace-nowrap text-[12.5px] text-ink-muted tabular-nums wide:ml-1">
-              {step + 1} / 3
-            </span>
-          </nav>
-        </div>
-
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={onSkipToWriting}
-          className={`touch-44 shrink-0 cursor-pointer whitespace-nowrap rounded-md border-0 bg-transparent px-2 py-1.5 text-[13.5px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none wide:px-2.5 ${focusRing}`}
-        >
-          Skip to writing
-        </button>
-      </header>
+      <NotebookEntryHeader scheme={scheme}>
+        <nav aria-label="Notebook opening steps" className="flex items-center gap-1.5 wide:gap-2">
+          {([0, 1, 2] as const).map((index) => {
+            const current = index === step;
+            const visited = index < step;
+            return (
+              <button
+                key={index}
+                type="button"
+                disabled={submitting}
+                onClick={() => onStepChange(index)}
+                aria-current={current ? "step" : undefined}
+                aria-label={`Step ${index + 1} of 3: ${STEP_LABELS[index]}`}
+                className={`touch-44 flex h-6 cursor-pointer items-center border-0 bg-transparent px-0.5 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
+              >
+                <span
+                  className={`block h-[3px] rounded-full transition-all duration-250 motion-reduce:transition-none ${
+                    current
+                      ? "w-5 bg-accent wide:w-7"
+                      : visited
+                        ? "w-3 bg-ink-muted/60 hover:bg-ink wide:w-3.5"
+                        : "w-3 bg-line-strong hover:bg-ink-muted wide:w-3.5"
+                  }`}
+                />
+              </button>
+            );
+          })}
+          <span className="ml-0.5 shrink-0 whitespace-nowrap text-[12.5px] text-ink-muted tabular-nums wide:ml-1">
+            {step + 1} / 3
+          </span>
+        </nav>
+      </NotebookEntryHeader>
 
       {/* Open Notebook Spread */}
-      <main className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:items-center wide:justify-center wide:px-8 wide:pb-6">
+      <main className="relative z-10 mx-auto flex w-full max-w-[680px] grow flex-col px-0 pb-[clamp(0px,calc((100vw-680px)*1),32px)] wide:max-w-[1040px] wide:grow-0 wide:px-8 wide:pb-6">
         <section
           aria-label={STEP_LABELS[step]}
-          className="ink-notebook-spread mx-auto flex w-full grow flex-col overflow-hidden rounded-[clamp(0px,calc((100vw-680px)*1),14px)] border-x-0 border-y border-line wide:grid wide:min-h-[580px] wide:grow-0 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] wide:rounded-[14px] wide:border wide:shadow-[0_18px_48px_rgba(24,22,18,0.06)]"
+          className="ink-notebook-spread mx-auto flex w-full grow flex-col overflow-hidden rounded-[clamp(0px,calc((100vw-680px)*1),14px)] border-x-0 border-y border-line wide:grid wide:min-h-[580px] wide:grow-0 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] wide:rounded-[14px] wide:border"
         >
           {/* Left narrative leaf */}
-          <div className="mx-auto flex w-full max-w-[540px] grow shrink-0 flex-col justify-between px-6 py-5 wide:mx-0 wide:max-w-none wide:px-11 wide:py-10">
-            <div key={`leaf-${step}`} className="ink-step-enter">
+          <div className="mx-auto flex w-full max-w-[540px] grow shrink-0 flex-col px-6 py-5 wide:mx-0 wide:max-w-none wide:px-11 wide:py-10">
+            <div key={`leaf-${step}`} className="ink-step-enter my-auto">
               {step === 0 && (
                 <>
                   <h1
@@ -355,29 +338,27 @@ export function OnboardingNotebook({
               </div>
 
               {/* Step footer actions */}
-              <div className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-3.5 wide:mt-8 wide:pt-5">
-                {step > 0 ? (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={goBack}
-                    className={`touch-44 -ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-[14px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none ${focusRing}`}
-                  >
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line pt-3.5 wide:mt-8 wide:pt-5">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={step === 0 ? onSkipToWriting : goBack}
+                  className={`touch-44 -ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-[14px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none ${focusRing}`}
+                >
+                  {step > 0 && (
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M15 6l-6 6 6 6" />
                     </svg>
-                    <span>Back</span>
-                  </button>
-                ) : (
-                  <span aria-hidden="true" />
-                )}
+                  )}
+                  <span>{step === 0 ? "Skip to writing" : "Back"}</span>
+                </button>
 
                 <Button
                   look="main"
                   disabled={submitting}
                   aria-busy={submitting || undefined}
                   onClick={goNext}
-                  className="shrink-0 whitespace-nowrap px-6 text-[14.5px]"
+                  className="ml-auto shrink-0 whitespace-nowrap px-6 text-[14.5px]"
                 >
                   {submitting ? (
                     <>

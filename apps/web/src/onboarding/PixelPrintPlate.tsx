@@ -43,7 +43,7 @@ const SUBSTRATE_RGB: Record<PlateTone, [number, number, number]> = {
   cobalt: [235, 227, 208]
 };
 
-export type PlateTone = keyof typeof SUBSTRATE_BY_TONE;
+type PlateTone = keyof typeof SUBSTRATE_BY_TONE;
 
 /**
  * Shared 4x4 Bayer ordered pixel-halftone output pass used by every onboarding plate.
@@ -376,7 +376,7 @@ export function PixelPrintPlate({
   );
 }
 
-export type HorizonChapter = "welcome" | `scheme-${Scheme}`;
+type HorizonChapter = "welcome" | `scheme-${Scheme}`;
 
 const HORIZON_PALETTES: Record<
   HorizonChapter,

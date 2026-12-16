@@ -100,30 +100,37 @@ test.describe("local writer journeys", () => {
     const artwork = page.locator(".ink-notebook-spread > aside");
     await expect(artwork).toBeVisible();
     const coverHeight = await artwork.evaluate((el) => el.clientHeight);
-    const sameHeight = async () => {
+    const header = page.getByRole("banner");
+    const readHeaderSpacing = () => header.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { top: style.paddingTop, bottom: style.paddingBottom };
+    });
+    const coverHeaderSpacing = await readHeaderSpacing();
+    const checkSharedLayout = async () => {
       await expect.poll(() => artwork.evaluate((el) => el.clientHeight)).toBe(coverHeight);
+      expect(await readHeaderSpacing()).toEqual(coverHeaderSpacing);
     };
     await button(page, "Sign in with password").click();
     await page.locator("#auth-password-email").waitFor();
-    await sameHeight();
+    await checkSharedLayout();
     await button(page, "Back").click();
     await page.getByPlaceholder("you@example.com").fill(email);
     await button(page, "Continue with email").click();
     const input = page.locator("#auth-code");
     await input.waitFor();
-    await sameHeight();
+    await checkSharedLayout();
     await input.fill(code === "000000" ? "000001" : "000000");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(input).toBeFocused();
     await input.fill(code.slice(0, 3) + "-" + code.slice(3));
     await page.locator("#notebook-pen-name").fill("Mira");
-    await sameHeight();
+    await checkSharedLayout();
     expect(attempts).toBe(2);
     await button(page, "Choose colours").click();
     await page.getByText("Saffron", { exact: true }).click();
-    await sameHeight();
+    await checkSharedLayout();
     await button(page, "Meet Echoes").click();
-    await sameHeight();
+    await checkSharedLayout();
     await page.setViewportSize({ width: 320, height: 420 });
     await page.reload();
     await expect(button(page, "Open your first page")).toBeVisible();
@@ -137,6 +144,9 @@ test.describe("local writer journeys", () => {
     await button(page, "Choose colours").click();
     await button(page, "Meet Echoes").click();
     await button(page, "Open your first page").click();
+    await expect(button(page, "Open menu")).toBeInViewport();
+    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(page, /Take a quick tour/)).not.toBeInViewport();
     await openMenu(page);
     await expect(page.getByRole("link", { name: "Mira Profile" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "saffron");
@@ -171,6 +181,7 @@ test.describe("local writer journeys", () => {
   });
 
   test("skipping preserves the name and system colours, sign-out isolates progress and dismissal", async ({ page, problems }) => {
+    await page.setViewportSize({ width: 1200, height: 850 });
     const first = { email: randomUUID() + "@ci.test", password: randomUUID(), email_confirm: true };
     const second = { ...first, email: randomUUID() + "@ci.test" };
     const writer = await fixture("users", first);
@@ -178,6 +189,12 @@ test.describe("local writer journeys", () => {
     await password(page, first.email, first.password);
     await page.locator("#notebook-pen-name").fill("First");
     await button(page, "Skip to writing").click();
+    await expect(button(page, /Take a quick tour/)).toBeInViewport();
+    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
+    expect(await page.evaluate(() => localStorage.getItem("ink-menu-open"))).toBeNull();
+    await button(page, "Close menu").click();
+    await page.reload();
+    await expect(button(page, "Open menu")).toBeInViewport();
     await button(page, "Show echoes").click();
     await openMenu(page);
     await button(page, "Dismiss tour invitation").click();
@@ -216,11 +233,13 @@ test.describe("local writer journeys", () => {
     await page.getByText("Paper", { exact: true }).click();
     await page.reload();
     await expect(button(page, "Meet Echoes")).toBeVisible();
+    await expect(button(page, "Skip to writing")).toHaveCount(0);
+    await button(page, "Back").click();
     await page.route("**/api/account/onboarding", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
     await button(page, "Skip to writing").click();
     await expect(page.getByText(/couldn’t finish opening/)).toBeVisible();
     await button(page, "Skip to writing").click();
-    await openMenu(page);
+    await expect(button(page, /Take a quick tour/)).toBeInViewport();
     await expect(page.getByRole("link", { name: "Rain Profile" })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem("ink-scheme"))).toBe("paper");
     await button(page, /Take a quick tour/).click();
@@ -239,6 +258,7 @@ test.describe("local writer journeys", () => {
       await password(device, user.email, user.password);
       await expect(device.locator(".ProseMirror")).toBeVisible();
       await expect(device.locator("#notebook-pen-name")).toHaveCount(0);
+      await expect(button(device, "Open menu")).toBeInViewport();
     } finally {
       await device.close();
     }

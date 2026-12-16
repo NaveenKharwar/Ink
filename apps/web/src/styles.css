@@ -33,7 +33,6 @@
   --color-auth-accent: #456f0c;
   --color-auth-cream: #faf8f3;
   --color-auth-line: #e2ded5;
-  --color-auth-rule: #cfc9bd;
   --color-auth-sunset: #f2b99a;
   --color-auth-muted: #6b665e;
   --color-auth-backdrop: #e6d9c6;
@@ -513,20 +512,15 @@ body::before {
 
 /* ---------- Front Cover sign-in (matches Ink's active notebook scheme) ---------- */
 .ink-doorway {
-  --door-backdrop: var(--ground);
   --door-paper: var(--surface);
   --door-paper-soft: var(--row-hover);
   --door-field: var(--surface);
   --door-ink: var(--ink);
-  --door-ink-hover: var(--ink);
   --door-muted: var(--ink-muted);
-  --door-subtle: var(--ink-muted);
   --door-line: var(--line);
   --door-line-strong: var(--line-strong);
   --door-control-border: var(--line-strong);
-  --door-rule: var(--line);
   --door-accent: var(--accent);
-  --door-sunset: var(--surface);
 
   color: var(--ink);
   caret-color: var(--accent);
@@ -597,11 +591,6 @@ body::before {
 .ink-door-input[aria-invalid="true"] {
   border-color: var(--ink);
   box-shadow: 0 0 0 1px var(--ink);
-}
-
-.ink-door-mist {
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 1) 45%, rgba(0, 0, 0, 0.45) 78%, transparent 100%);
 }
 
 @keyframes ink-caret-blink {

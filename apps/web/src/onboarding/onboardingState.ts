@@ -2,7 +2,7 @@ import { systemScheme, type Scheme, type SchemeChoice } from "../lib/theme";
 
 export type OnboardingStep = 0 | 1 | 2;
 
-export type OnboardingDraft = {
+type OnboardingDraft = {
   step: OnboardingStep;
   penName: string;
 };

@@ -4,7 +4,7 @@ import { looksLikeEmail, problemOfError, saveOAuthReturnPath, type AuthProblem }
 
 export { looksLikeEmail, type AuthProblem };
 
-export type Result = { ok: true } | { ok: false; problem: AuthProblem };
+type Result = { ok: true } | { ok: false; problem: AuthProblem };
 
 function toResult(error: AuthError | null): Result {
   return error ? { ok: false, problem: problemOfError(error) } : { ok: true };

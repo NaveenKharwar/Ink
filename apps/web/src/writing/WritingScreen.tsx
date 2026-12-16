@@ -72,14 +72,11 @@ function viewFromAddress(): View {
   return blank();
 }
 
-// Desktop menu: open or closed is remembered on this device until the writer changes it
-// (closed the first time).
-function readRemembered(key: string, fallback: boolean): boolean {
+function readRemembered(key: string): boolean {
   try {
-    const value = localStorage.getItem(key);
-    return value === null ? fallback : value === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
-    return fallback;
+    return false;
   }
 }
 function remember(key: string, open: boolean) {
@@ -89,8 +86,8 @@ function remember(key: string, open: boolean) {
     // Storage blocked: the menu just starts closed next time.
   }
 }
-function useRememberedOpen(key: string, fallback: boolean) {
-  const [open, setOpen] = useState(() => readRemembered(key, fallback));
+function useRememberedOpen(key: string, startOpen = false) {
+  const [open, setOpen] = useState(() => startOpen || readRemembered(key));
   const change = useCallback((value: boolean) => {
     remember(key, value);
     setOpen(value);
@@ -107,19 +104,25 @@ function tourLayout(step: Stop, preferredMenu: boolean) {
 
 const SLIDE = "transition-[translate,opacity] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none";
 
-export function WritingScreen({ account, userId, invite = false }: { invite?: boolean; account: Account; userId: string }) {
+export function WritingScreen({ account, userId, invite = false, firstLanding = false }: {
+  invite?: boolean;
+  firstLanding?: boolean;
+  account: Account;
+  userId: string;
+}) {
   // Desktop or phone, from the app's one breakpoint (lib/layout.ts).
   const wide = useWide();
   const [view, setView] = useState<View>(viewFromAddress);
   const progress = useMemo(() => tourFor(userId), [userId]);
   const [invited, setInvited] = useState(() => invite && progress.invited());
-  const [preferredMenu, rememberMenu] = useRememberedOpen("ink-menu-open", false);
+  // The first desktop landing reveals the menu without saving an open preference.
+  const [preferredMenu, rememberMenu] = useRememberedOpen("ink-menu-open", firstLanding && wide);
   const [tour, setTour] = useState(() => {
     const step = progress.resume();
     return step ? tourLayout(step, preferredMenu) : null;
   });
   // The walkthrough borrows the live controls. Only the normal shell owns device preferences.
-  const [preferredPanel, rememberPanel] = useRememberedOpen(`ink:panel-open:${userId}`, false);
+  const [preferredPanel, rememberPanel] = useRememberedOpen(`ink:panel-open:${userId}`);
   const menuOpen = tour?.menu ?? preferredMenu;
   const panelOpen = tour?.panel ?? preferredPanel;
   const setMenuOpen = useCallback((menu: boolean) => {

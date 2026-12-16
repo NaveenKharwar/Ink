@@ -22,6 +22,7 @@ type BootState = {
   key: string;
   needsOnboarding: boolean;
   invite: boolean;
+  firstLanding?: boolean;
 };
 
 // Signing in lands in onboarding for first-time writers, or the writing space for returning writers.
@@ -125,10 +126,18 @@ function SignedInOrNot() {
         userId={session.user.id}
         account={accountOf(session.user)}
         onFinished={(invite) =>
-          setBoot((prev) => (prev && prev.key === checking ? { ...prev, needsOnboarding: false, invite } : prev))
+          setBoot((prev) => (prev && prev.key === checking ? { ...prev, needsOnboarding: false, invite, firstLanding: invite } : prev))
         }
       />
     );
   }
-  return <WritingScreen invite={boot.invite} key={`${session.user.id}:${attempt}`} userId={session.user.id} account={accountOf(session.user)} />;
+  return (
+    <WritingScreen
+      key={`${session.user.id}:${attempt}`}
+      userId={session.user.id}
+      account={accountOf(session.user)}
+      invite={boot.invite}
+      firstLanding={boot.firstLanding ?? false}
+    />
+  );
 }
