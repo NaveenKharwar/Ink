@@ -53,6 +53,16 @@ export function applyScheme(choice: SchemeChoice) {
   if (ground) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
 }
 
+/** Keep browser chrome in step with CSS when the device changes appearance. */
+export function watchSystemScheme() {
+  const media = window.matchMedia("(prefers-color-scheme: dark)");
+  const update = () => {
+    if (!document.documentElement.dataset.scheme) applyScheme("system");
+  };
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+}
+
 function repaint() {
   const root = document.documentElement;
   root.style.transform = "translateZ(0)";
