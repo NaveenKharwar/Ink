@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AUTH_RESEND_SECONDS } from "../lib/authTiming";
 import { PRIVACY_URL } from "../lib/site";
 import { systemScheme, useScheme, type Scheme } from "../lib/theme";
@@ -26,6 +26,7 @@ export function SignIn() {
   const activeScheme: Scheme = schemeChoice === "system" ? systemScheme(prefersDark) : schemeChoice;
 
   const [step, setStep] = useState<Step>("email");
+  const historySession = useRef(crypto.randomUUID());
   const [email, setEmail] = useState("");
   const [typing, setTyping] = useState(false);
   const [userPaused, toggleArtworkPause] = useArtworkPause();
@@ -36,10 +37,13 @@ export function SignIn() {
   const [resendUntilByEmail, setResendUntilByEmail] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    window.history.replaceState({ ...window.history.state, inkSignInStep: "email" }, "");
+    window.history.replaceState({ ...window.history.state, inkSignInSession: historySession.current, inkSignInStep: "email", inkSignInDepth: 0 }, "");
     function restoreStep(event: PopStateEvent) {
-      const next = event.state?.inkSignInStep;
+      const next = event.state?.inkSignInSession === historySession.current ? event.state?.inkSignInStep : "email";
       if (next === "email" || next === "code" || next === "password") {
+        if (event.state?.inkSignInSession !== historySession.current) {
+          window.history.replaceState({ ...event.state, inkSignInSession: historySession.current, inkSignInStep: "email", inkSignInDepth: 0 }, "");
+        }
         setFocusEmailOnReturn(next === "email");
         setStep(next);
       }
@@ -50,7 +54,8 @@ export function SignIn() {
 
   function goToStep(next: Step) {
     if (next === step) return;
-    window.history.pushState({ ...window.history.state, inkSignInStep: next }, "");
+    const depth = window.history.state?.inkSignInSession === historySession.current ? window.history.state.inkSignInDepth : 0;
+    window.history.pushState({ ...window.history.state, inkSignInSession: historySession.current, inkSignInStep: next, inkSignInDepth: depth + 1 }, "");
     setStep(next);
   }
 
@@ -66,7 +71,9 @@ export function SignIn() {
 
   function returnToEmail() {
     setFocusEmailOnReturn(true);
-    goToStep("email");
+    const state = window.history.state;
+    if (state?.inkSignInSession === historySession.current && state.inkSignInDepth > 0) window.history.go(-state.inkSignInDepth);
+    else goToStep("email");
   }
 
   async function sendCodeFromPassword(targetEmail: string): Promise<AuthProblem | null> {

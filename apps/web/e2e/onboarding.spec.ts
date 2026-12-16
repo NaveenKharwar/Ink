@@ -19,6 +19,14 @@ test("browser Back and Forward navigate sign-in steps without losing the email",
   await expect(email).toHaveValue("writer@example.test");
   await page.goForward();
   await expect(page.locator("#auth-password")).toBeVisible();
+  await button(page, "Back").click();
+  await expect(email).toHaveValue("writer@example.test");
+  await page.goForward();
+  await expect(page.locator("#auth-password")).toBeVisible();
+  await page.reload();
+  await expect(email).toBeVisible();
+  await page.goBack();
+  await expect(email).toBeVisible();
 });
 
 // Keep service credentials in the test process. The browser only receives the writer's code.

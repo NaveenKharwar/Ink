@@ -47,10 +47,11 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
   useEffect(() => {
     const current = window.history.state;
     const previous = current?.inkOnboardingUser === userId && current?.inkOnboardingStep === draft.step && current?.inkOnboardingPrevious === true;
-    window.history.replaceState({ ...current, inkOnboardingUser: userId, inkOnboardingStep: draft.step, inkOnboardingPrevious: previous }, "");
+    const depth = previous && Number.isInteger(current?.inkOnboardingDepth) ? current.inkOnboardingDepth : 0;
+    window.history.replaceState({ ...current, inkOnboardingUser: userId, inkOnboardingStep: draft.step, inkOnboardingPrevious: previous, inkOnboardingDepth: depth }, "");
     function restoreStep(event: PopStateEvent) {
       const step = event.state?.inkOnboardingStep;
-      if (event.state?.inkOnboardingUser === userId && (step === 0 || step === 1 || step === 2)) {
+      if (!submittingRef.current && event.state?.inkOnboardingUser === userId && (step === 0 || step === 1 || step === 2)) {
         setError(null);
         setDraft((previous) => ({ ...previous, step }));
       }
@@ -76,7 +77,8 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
       window.history.back();
       return;
     }
-    window.history.pushState({ ...window.history.state, inkOnboardingUser: userId, inkOnboardingStep: nextStep, inkOnboardingPrevious: nextStep > draft.step }, "");
+    const depth = window.history.state?.inkOnboardingUser === userId ? window.history.state.inkOnboardingDepth : 0;
+    window.history.pushState({ ...window.history.state, inkOnboardingUser: userId, inkOnboardingStep: nextStep, inkOnboardingPrevious: nextStep > draft.step, inkOnboardingDepth: (depth || 0) + 1 }, "");
     setDraft((prev) => ({ ...prev, step: nextStep }));
   }
 
@@ -103,6 +105,20 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
       await persistPenNameIfChanged(draft.penName);
       if (!mountedRef.current) return;
       const result = await accountApi.completeOnboarding(userId, status);
+      if (!mountedRef.current) return;
+      const depth = window.history.state?.inkOnboardingUser === userId ? window.history.state.inkOnboardingDepth : 0;
+      if (Number.isInteger(depth) && depth > 0) {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(done, 1000);
+          function done() {
+            window.clearTimeout(timeout);
+            window.removeEventListener("popstate", done);
+            resolve();
+          }
+          window.addEventListener("popstate", done, { once: true });
+          window.history.go(-depth);
+        });
+      }
       if (!mountedRef.current) return;
       clearOnboardingDraft(userId);
       clearOAuthReturnPath();
