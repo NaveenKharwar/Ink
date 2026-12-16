@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.1](https://github.com/NaveenKharwar/Ink/compare/v0.9.0...v0.9.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **auth:** refine account recovery and emails ([#135](https://github.com/NaveenKharwar/Ink/issues/135)) ([6a3adf5](https://github.com/NaveenKharwar/Ink/commit/6a3adf5707310a3a1651962a148e0b106af0edc5))
+* **auth:** smooth artwork through onboarding ([#133](https://github.com/NaveenKharwar/Ink/issues/133)) ([c85a65f](https://github.com/NaveenKharwar/Ink/commit/c85a65f021eff72ef9ee68eaa5efba030db67e60))
+* **onboarding:** polish the entry and first writing page ([#134](https://github.com/NaveenKharwar/Ink/issues/134)) ([4d5ae48](https://github.com/NaveenKharwar/Ink/commit/4d5ae48e3dd79379e5518ffae11e8e96be543222))
+* **onboarding:** show Echoes in the page corner ([#131](https://github.com/NaveenKharwar/Ink/issues/131)) ([0e57ccc](https://github.com/NaveenKharwar/Ink/commit/0e57ccc3e69088b913ae1f216b8ee24872b4842b))
+
 ## [0.9.0](https://github.com/NaveenKharwar/Ink/compare/v0.8.0...v0.9.0) (2026-12-15)
 
 
