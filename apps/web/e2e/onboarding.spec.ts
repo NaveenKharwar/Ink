@@ -216,6 +216,8 @@ test.describe("local writer journeys", () => {
     await page.getByText("Paper", { exact: true }).click();
     await page.reload();
     await expect(button(page, "Meet Echoes")).toBeVisible();
+    await expect(button(page, "Skip to writing")).toHaveCount(0);
+    await button(page, "Back").click();
     await page.route("**/api/account/onboarding", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
     await button(page, "Skip to writing").click();
     await expect(page.getByText(/couldn’t finish opening/)).toBeVisible();
