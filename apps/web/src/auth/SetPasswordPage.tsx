@@ -4,7 +4,7 @@ import type { PasswordProblem } from "../lib/password";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { readPasswordLink } from "../lib/passwordLink";
 import { supabase } from "../lib/supabase";
-import { Heading, Eyebrow, InkHeader, Label, MainButton, Message, TextField } from "./parts";
+import { Heading, InkHeader, Label, MainButton, Message, TextField } from "./parts";
 
 type Step = "intro" | "form" | "done" | "expired";
 
@@ -83,15 +83,15 @@ export function SetPasswordPage() {
     setStep("done");
   }
 
-  const toInk = () => window.location.assign("/");
-
   return (
     <div className="auth flex min-h-dvh flex-col items-center bg-auth-cream px-5 pt-8 pb-16 text-auth-ink">
       <main className="w-full max-w-[420px]">
         <InkHeader />
+        <div aria-hidden="true" className="mb-6 mt-8 h-px w-full bg-auth-line">
+          <div className="h-0.5 w-9 bg-auth-accent" />
+        </div>
         {step === "intro" && (
           <>
-            <Eyebrow>NEW PASSWORD</Eyebrow>
             <Heading>Choose your new password</Heading>
             <p className="mt-2.5 mb-0 text-auth-muted">You asked to add or change the password on your Ink account.</p>
             <MainButton type="button" className="mt-6" busy={busy} onClick={() => void proceed()}>
@@ -102,7 +102,6 @@ export function SetPasswordPage() {
         )}
         {step === "form" && (
           <form onSubmit={save} noValidate className="m-0">
-            <Eyebrow>NEW PASSWORD</Eyebrow>
             <Heading>Choose your new password</Heading>
             <Label htmlFor="set-password" className="mt-6">
               New password
@@ -148,17 +147,15 @@ export function SetPasswordPage() {
         )}
         {step === "done" && (
           <>
-            <Eyebrow>ALL SET</Eyebrow>
             <Heading ref={heading} tabIndex={-1}>Your password is saved</Heading>
-            <p className="mt-2.5 mb-0 text-auth-muted">You’re signed out on your other devices.</p>
-            <MainButton type="button" className="mt-6" onClick={toInk}>
+            <p className="mt-3 mb-0 max-w-[34ch] text-[15px] leading-6 text-auth-muted">You’re signed out on your other devices.</p>
+            <a href="/" className="mt-7 inline-flex min-h-11 items-center justify-center rounded-auth-control bg-auth-ink px-6 text-[15px] font-medium text-white no-underline hover:bg-black">
               Open Ink
-            </MainButton>
+            </a>
           </>
         )}
         {step === "expired" && (
           <>
-            <Eyebrow>LINK EXPIRED</Eyebrow>
             <Heading ref={heading} tabIndex={-1}>This link can’t be used</Heading>
             <p className="mt-2.5 mb-0 text-auth-muted">
               A link works for 10 minutes and only once. Ask for a new one in Profile, or sign in with a code.

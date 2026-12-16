@@ -8,7 +8,7 @@ import { buffer } from "../lib/localSave";
 import { deviceTimeZone, resolveSeasonSet } from "../lib/seasons";
 import { supabase } from "../lib/supabase";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { Eyebrow, Heading, InkHeader, LinkButton, MainButton, Message } from "./parts";
+import { Heading, InkHeader, LinkButton, MainButton, Message } from "./parts";
 
 type Step = { kind: "checking" } | { kind: "check-error"; message: string } | { kind: "confirm"; pending: PendingDeletionResponse } | { kind: "done" } | { kind: "expired" };
 
@@ -111,9 +111,11 @@ export function DeleteAccountPage() {
     <div className="auth flex min-h-dvh flex-col items-center bg-auth-cream px-5 pt-8 pb-16 text-auth-ink">
       <main className="w-full max-w-[420px]">
         <InkHeader />
+        <div aria-hidden="true" className="mb-6 mt-8 h-px w-full bg-auth-line">
+          <div className={`h-0.5 w-9 ${step.kind === "done" ? "bg-auth-muted" : "bg-auth-accent"}`} />
+        </div>
         {(step.kind === "checking" || step.kind === "check-error") && (
           <>
-            <Eyebrow>DELETE ACCOUNT</Eyebrow>
             <Heading ref={heading} tabIndex={-1}>Delete your Ink account</Heading>
             <div role="status">
               {step.kind === "check-error" ? <Message>{step.message}</Message> : <p className="mt-2.5 mb-0 text-auth-muted">Checking the link…</p>}
@@ -127,7 +129,6 @@ export function DeleteAccountPage() {
         )}
         {pending && (
           <>
-            <Eyebrow>DELETE ACCOUNT</Eyebrow>
             <Heading ref={heading} tabIndex={-1}>Delete your Ink account</Heading>
             <p className="mt-2.5 mb-0 font-medium [overflow-wrap:anywhere]">{pending.email}</p>
             <p className="mt-2 mb-0 text-auth-muted">
@@ -156,14 +157,12 @@ export function DeleteAccountPage() {
         )}
         {step.kind === "done" && (
           <>
-            <Eyebrow>DELETED</Eyebrow>
             <Heading ref={heading} tabIndex={-1}>Your account is deleted</Heading>
-            <p className="mt-2.5 mb-0 text-auth-muted">Everything you wrote here is gone, on every device. Thank you for writing with Ink.</p>
+            <p className="mt-3 mb-0 max-w-[34ch] text-[15px] leading-6 text-auth-muted">Everything you wrote here is gone, on every device. Thank you for writing with Ink.</p>
           </>
         )}
         {step.kind === "expired" && (
           <>
-            <Eyebrow>LINK EXPIRED</Eyebrow>
             <Heading ref={heading} tabIndex={-1}>This link can’t be used</Heading>
             <p className="mt-2.5 mb-0 text-auth-muted">A link works for 1 hour and only once. Nothing was deleted. Ask for a new one in Profile.</p>
             <MainButton type="button" className="mt-6" onClick={toInk}>

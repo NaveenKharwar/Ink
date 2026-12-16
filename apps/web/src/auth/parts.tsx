@@ -6,7 +6,7 @@ export function Eyebrow({ children, className = "" }: { children: ReactNode; cla
 }
 
 export function Heading(props: Pick<ComponentProps<"h1">, "children" | "ref" | "tabIndex">) {
-  return <h1 className="mt-2 font-display text-[32px] leading-[1.15] font-normal wide:text-[44px]" {...props} />;
+  return <h1 className="m-0 max-w-[13ch] text-balance font-display text-[38px] font-normal leading-[1.12] tracking-[-0.02em] wide:text-[46px]" {...props} />;
 }
 
 // While busy, the label gives way to the loader (screen readers still hear the label).
@@ -22,7 +22,7 @@ export function MainButton({
       {...rest}
       disabled={busy || rest.disabled}
       aria-busy={busy || undefined}
-      className={`flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-auth-control border-0 ${danger ? "bg-[#9a4a3c] hover:bg-[#843d31]" : "bg-auth-ink hover:bg-black"} text-[15px] font-medium text-white disabled:cursor-default disabled:opacity-80 aria-busy:opacity-100 ${className}`}
+      className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-3 rounded-auth-control border-0 px-6 ${danger ? "bg-[#9a4a3c] hover:bg-[#843d31]" : "bg-auth-ink hover:bg-black"} text-[15px] font-medium text-white disabled:cursor-default disabled:opacity-80 aria-busy:opacity-100 ${className}`}
     >
       {busy ? (
         <>
