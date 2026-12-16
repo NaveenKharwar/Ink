@@ -10,6 +10,11 @@ export const BAYER_4X4 = [
 // Calm tactile print cadence (~11 fps) so quantized Bayer pixels step cleanly without heavy CPU use.
 export const HALFTONE_FRAME_MS = 90;
 
+export function inkReveal(elapsedMs: number): number {
+  const progress = Math.max(0, Math.min(1, elapsedMs / 920));
+  return 1 - Math.pow(1 - progress, 3);
+}
+
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
 
 export function loadCachedImage(src: string): Promise<HTMLImageElement> {

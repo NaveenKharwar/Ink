@@ -3,6 +3,7 @@ import {
   BAYER_4X4,
   HALFTONE_FRAME_MS,
   clampByte,
+  inkReveal,
   loadCachedImage,
   quantizeChannel
 } from "../lib/halftone";
@@ -11,7 +12,6 @@ import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePageHidden } from "../lib/usePageHidden";
 
 const FRAME_INTERVAL_MS = HALFTONE_FRAME_MS;
-const REVEAL_MS = 920;
 
 // Deterministic hash for organic mineral-ink stipple noise (stable per pixel coordinate)
 function hash2d(x: number, y: number, seed: number): number {
@@ -27,11 +27,6 @@ function lerp(a: number, b: number, t: number): number {
 function lerpRgb(c1: [number, number, number], c2: [number, number, number], t: number): [number, number, number] {
   const k = Math.max(0, Math.min(1, t));
   return [lerp(c1[0], c2[0], k), lerp(c1[1], c2[1], k), lerp(c1[2], c2[2], k)];
-}
-
-function easeOutCubic(t: number): number {
-  const k = Math.max(0, Math.min(1, t));
-  return 1 - Math.pow(1 - k, 3);
 }
 
 const SUBSTRATE_BY_TONE = {
@@ -263,7 +258,7 @@ export function PixelPrintPlate({
 
       const reduced = reducedRef.current || pausedRef.current;
       const t = (now - animOrigin) / 1000;
-      const reveal = reduced ? 1 : easeOutCubic((now - revealStartRef.current) / REVEAL_MS);
+      const reveal = reduced ? 1 : inkReveal(now - revealStartRef.current);
       const aspect = cachedCols / cachedRows;
       const inkCobalt: [number, number, number] = [24, 72, 178];
 
@@ -578,7 +573,7 @@ export function HorizonTrilogyPlate({
 
       const reduced = reducedRef.current || pausedRef.current;
       const t = reduced ? 0 : (now - animOrigin) / 1000;
-      const reveal = reduced ? 1 : easeOutCubic((now - revealStartRef.current) / REVEAL_MS);
+      const reveal = reduced ? 1 : inkReveal(now - revealStartRef.current);
 
       const pulseAge =
         pulseStartRef.current !== null && !reduced

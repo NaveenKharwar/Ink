@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AUTH_RESEND_SECONDS } from "../lib/authTiming";
 import { PRIVACY_URL } from "../lib/site";
 import { systemScheme, useScheme, type Scheme } from "../lib/theme";
+import { useArtworkPause } from "../lib/useArtworkPause";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePageHidden } from "../lib/usePageHidden";
 import { AsciiSkyHeader } from "../onboarding/AsciiSkyHeader";
@@ -27,7 +28,7 @@ export function SignIn() {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [typing, setTyping] = useState(false);
-  const [userPaused, setUserPaused] = useState(false);
+  const [userPaused, toggleArtworkPause] = useArtworkPause();
   const [focusEmailOnReturn, setFocusEmailOnReturn] = useState(false);
   const [oauthError, setOAuthError] = useState<string | null>(() => consumeOAuthErrorFromWindow());
 
@@ -61,7 +62,7 @@ export function SignIn() {
   return (
     <div
       data-scheme={activeScheme}
-      className="ink-doorway ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-ground text-ink"
+      className="ink-doorway ink-notebook ink-stage-enter relative flex min-h-dvh flex-col bg-surface text-ink wide:bg-ground"
       onFocus={(e) => {
         if (isField(e.target)) setTyping(true);
       }}
@@ -152,7 +153,7 @@ export function SignIn() {
 
               <button
                 type="button"
-                onClick={() => setUserPaused((p) => !p)}
+                onClick={toggleArtworkPause}
                 aria-pressed={userPaused}
                 aria-label={userPaused ? "Resume artwork animation" : "Pause artwork animation"}
                 title={userPaused ? "Resume artwork animation" : "Pause artwork animation"}
