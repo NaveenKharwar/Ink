@@ -278,14 +278,42 @@ test.describe("local writer journeys", () => {
     expect(exchanges).toBe(0);
     await page.goto(link);
     await button(page, "Continue").click();
+    const field = page.getByLabel("New password");
+    await expect(field).toBeFocused();
+    await field.fill("short");
+    await button(page, "Save password").click();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveValue("short");
     const value = randomUUID();
-    await page.locator("#set-password").fill(value);
+    await field.fill(value);
     expect(exchanges).toBe(1);
     await button(page, "Save password").click();
-    await expect(page.getByText("Your password is saved")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your password is saved" })).toBeFocused();
     await page.goto(link);
     await button(page, "Continue").click();
-    await expect(page.getByText("This link can’t be used")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "This link can’t be used" })).toBeFocused();
     expect(problems).toEqual([]);
   });
+});
+
+test("the deletion link check retries without confirming deletion", async ({ page }) => {
+  let checks = 0;
+  let confirmations = 0;
+  await page.route("**/api/account/deletion/check", (route) => {
+    checks++;
+    return checks === 1
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { email: "writer@example.test", pieces: 2, pictures: 1 } });
+  });
+  await page.route("**/api/account/deletion", (route) => {
+    confirmations++;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/delete-account#t=" + "s".repeat(43));
+  await expect(page).toHaveURL(/\/delete-account$/);
+  await expect(page.getByRole("status")).toContainText("Nothing was deleted");
+  await button(page, "Try again").click();
+  await expect(button(page, "Permanently delete account")).toBeVisible();
+  expect(checks).toBe(2);
+  expect(confirmations).toBe(0);
 });

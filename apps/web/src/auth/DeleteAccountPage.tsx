@@ -1,5 +1,5 @@
 import type { PendingDeletionResponse } from "@ink/schemas";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { accountOf } from "../lib/account";
 import { deletion } from "../lib/api";
 import { readDeleteLink } from "../lib/deleteLink";
@@ -10,7 +10,7 @@ import { supabase } from "../lib/supabase";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { Eyebrow, Heading, InkHeader, LinkButton, MainButton, Message } from "./parts";
 
-type Step = { kind: "checking" } | { kind: "confirm"; pending: PendingDeletionResponse } | { kind: "done" } | { kind: "expired" };
+type Step = { kind: "checking" } | { kind: "check-error"; message: string } | { kind: "confirm"; pending: PendingDeletionResponse } | { kind: "done" } | { kind: "expired" };
 
 const PROBLEMS = {
   offline: "You seem to be offline. Check your connection and try again.",
@@ -20,7 +20,7 @@ const PROBLEMS = {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // Where the link in the delete-account email lands, on any device, signed in or not. Opening it only
-// shows what will go; the account is deleted when the writer presses "Delete for good".
+// shows what will go; deletion requires explicit confirmation.
 export function DeleteAccountPage() {
   useDocumentTitle("Delete your account");
   // Read once from the #fragment (never sent to a server), then taken out of the address bar.
@@ -36,16 +36,23 @@ export function DeleteAccountPage() {
   const [signedInAs, setSignedInAs] = useState<{ userId: string; email: string; seasons: ReturnType<typeof accountOf>["seasons"] } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadMessage, setDownloadMessage] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || step.kind !== "checking") return;
     let live = true;
     void deletion.check(token).then((answer) => {
       if (!live) return;
       if (answer.ok) return setStep({ kind: "confirm", pending: answer.value });
       if (answer.problem === "link-expired") return setStep({ kind: "expired" });
-      setMessage(PROBLEMS[answer.problem]);
+      setStep({ kind: "check-error", message: PROBLEMS[answer.problem] });
     });
+    return () => { live = false; };
+  }, [token, step.kind]);
+
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
     void supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
       if (live && user) setSignedInAs({ userId: user.id, email: user.email ?? "", seasons: accountOf(user).seasons });
@@ -54,6 +61,10 @@ export function DeleteAccountPage() {
       live = false;
     };
   }, [token]);
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [step.kind]);
 
   async function confirm() {
     if (busy || !token) return;
@@ -100,17 +111,24 @@ export function DeleteAccountPage() {
     <div className="auth flex min-h-dvh flex-col items-center bg-auth-cream px-5 pt-8 pb-16 text-auth-ink">
       <main className="w-full max-w-[420px]">
         <InkHeader />
-        {step.kind === "checking" && (
+        {(step.kind === "checking" || step.kind === "check-error") && (
           <>
             <Eyebrow>DELETE ACCOUNT</Eyebrow>
-            <Heading>Delete your Ink account</Heading>
-            {message ? <Message>{message}</Message> : <p className="mt-2.5 mb-0 text-auth-muted">Checking the link…</p>}
+            <Heading ref={heading} tabIndex={-1}>Delete your Ink account</Heading>
+            <div role="status">
+              {step.kind === "check-error" ? <Message>{step.message}</Message> : <p className="mt-2.5 mb-0 text-auth-muted">Checking the link…</p>}
+            </div>
+            {step.kind === "check-error" && (
+              <MainButton type="button" className="mt-6" onClick={() => setStep({ kind: "checking" })}>
+                Try again
+              </MainButton>
+            )}
           </>
         )}
         {pending && (
           <>
             <Eyebrow>DELETE ACCOUNT</Eyebrow>
-            <Heading>Delete your Ink account</Heading>
+            <Heading ref={heading} tabIndex={-1}>Delete your Ink account</Heading>
             <p className="mt-2.5 mb-0 font-medium [overflow-wrap:anywhere]">{pending.email}</p>
             <p className="mt-2 mb-0 text-auth-muted">
               {count(pending.pieces, "piece", "pieces")}
@@ -127,10 +145,10 @@ export function DeleteAccountPage() {
             )}
             {message && <Message>{message}</Message>}
             <MainButton type="button" danger className="mt-6" busy={busy} onClick={() => void confirm()}>
-              Delete for good
+              Permanently delete account
             </MainButton>
-            <div className="mt-3">
-              <LinkButton type="button" onClick={toInk}>
+            <div className="mt-5">
+              <LinkButton onClick={toInk} className="min-h-11 min-w-11">
                 Keep my account
               </LinkButton>
             </div>
@@ -139,14 +157,14 @@ export function DeleteAccountPage() {
         {step.kind === "done" && (
           <>
             <Eyebrow>DELETED</Eyebrow>
-            <Heading>Your account is deleted</Heading>
+            <Heading ref={heading} tabIndex={-1}>Your account is deleted</Heading>
             <p className="mt-2.5 mb-0 text-auth-muted">Everything you wrote here is gone, on every device. Thank you for writing with Ink.</p>
           </>
         )}
         {step.kind === "expired" && (
           <>
             <Eyebrow>LINK EXPIRED</Eyebrow>
-            <Heading>This link can’t be used</Heading>
+            <Heading ref={heading} tabIndex={-1}>This link can’t be used</Heading>
             <p className="mt-2.5 mb-0 text-auth-muted">A link works for 1 hour and only once. Nothing was deleted. Ask for a new one in Profile.</p>
             <MainButton type="button" className="mt-6" onClick={toInk}>
               Go to Ink
