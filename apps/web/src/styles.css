@@ -69,10 +69,12 @@ body {
 
 .safari-edge { display: none; }
 
-/* Safari on iOS samples fixed viewport edges to colour its surrounding bars. */
 @supports (-webkit-touch-callout: none) {
   body { background-color: var(--surface); }
+}
 
+@supports (-webkit-touch-callout: none) and (background-clip: text) {
+  /* Safari samples the declared colour. The empty text clip keeps it off the page. */
   .safari-edge {
     display: block;
     position: fixed;
@@ -80,6 +82,7 @@ body {
     right: 0;
     height: 12px;
     background-color: var(--surface);
+    background-clip: text;
     pointer-events: none;
     z-index: 100;
   }
