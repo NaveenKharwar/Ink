@@ -67,25 +67,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.safari-edge { display: none; }
-
-/* Safari on iOS samples fixed viewport edges to colour its surrounding bars. */
+/* Safari can use the page background for its browser bars. Keep it behind the app. */
 @supports (-webkit-touch-callout: none) {
   body { background-color: var(--surface); }
-
-  .safari-edge {
-    display: block;
-    position: fixed;
-    left: 0;
-    right: 0;
-    height: 12px;
-    background-color: var(--surface);
-    pointer-events: none;
-    z-index: 100;
-  }
-
-  .safari-edge-top { top: 0; }
-  .safari-edge-bottom { bottom: 0; }
 }
 
 /* Sign-in sky: each cloud layer is two overlapping copies of a 1672px-wide image whose
