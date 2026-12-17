@@ -5,7 +5,7 @@ This guide sets up Ink on your own computer, from a fresh clone to signing in an
 ## What you need
 
 - Node 20 or newer, and pnpm (`corepack enable` gives you the version the repository names)
-- A [Supabase](https://supabase.com) project, or Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development) for one on your computer
+- Docker (or a compatible container runtime) and the [Supabase CLI](https://supabase.com/docs/guides/local-development) for local Supabase
 - Python 3.11, only for the embedder (optional, see step 6)
 
 ## 1. Get the code
@@ -16,23 +16,9 @@ cd Ink
 pnpm install
 ```
 
-## 2. Choose a database
+## 2. Start local Supabase
 
-Ink keeps writers, pieces and pictures in Supabase. Pick one of these.
-
-**A Supabase project.** Create a project at supabase.com. You need these values from its dashboard:
-
-| `.env` value | Where it is |
-| --- | --- |
-| `SUPABASE_URL` | Connect (top of the page): the project URL |
-| `SUPABASE_ANON_KEY` | Settings → API Keys: the publishable key (`sb_publishable_…`) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Settings → API Keys: a secret key (`sb_secret_…`) |
-| `DATABASE_URL` | Connect → Session pooler, with your database password in place of `[YOUR-PASSWORD]` |
-| `DATABASE_SSL_CA` | Database settings → SSL Configuration → Download certificate, then the file's path (or put the certificate itself in `DATABASE_SSL_CA_PEM`) |
-
-The session pooler works on any network. The direct connection also works where your network has IPv6.
-
-**A local Supabase.** Nothing leaves your computer, and the sign-in emails land in a local inbox. It runs in Docker (or OrbStack, Podman, colima). In the repository folder:
+Ink keeps test accounts, writing and pictures in local Supabase by default. Sign-in messages land in Mailpit. In the repository folder, initialize Supabase if `supabase/config.toml` is absent:
 
 ```bash
 supabase init
@@ -63,37 +49,25 @@ supabase start
 supabase status -o env
 ```
 
-The second command prints the values for `.env`: `API_URL` is `SUPABASE_URL`, `PUBLISHABLE_KEY` is `SUPABASE_ANON_KEY`, `SECRET_KEY` is `SUPABASE_SERVICE_ROLE_KEY`, and `DB_URL` with `?sslmode=disable` at the end is `DATABASE_URL`. Leave `DATABASE_SSL_CA` empty: the local database has no certificate. After a change to `config.toml`, run `supabase stop` and `supabase start`.
+The status command shows the local endpoints. Keep its output private because it includes local keys. After a change to `config.toml`, run `supabase stop` and `supabase start`.
 
-## 3. Fill in `.env`
+## 3. Configure optional services
 
-```bash
-cp .env.example .env
-```
+Local development gets Supabase and Postgres settings directly from the local CLI. It does not need Supabase credentials in `.env`. Use `.env.example` as a reference for optional settings such as the embedder. The web app receives only the Supabase URL and publishable key.
 
-Fill in the Supabase values from step 2. Each value in `.env.example` has a comment saying what it does; everything below the Supabase and database values is optional.
-
-The web app and the API read the same `.env`. The service role key stays with the API and never reaches a browser.
-
-## 4. Set up the database
+## 4. Set up the local database
 
 ```bash
-pnpm db:migrate
+pnpm db:migrate:local
 ```
 
-This applies the files in `apps/api/db/migrations` in order and records each one, so running it again only applies what is new. Run it again after every pull.
-
-With a local Supabase, run it as `NODE_ENV=development pnpm db:migrate`: the local database has no certificate to check.
-
-A database that already has Ink's tables but no record of the migrations (set up by hand) is left alone.
+This command uses the database reported by local Supabase. It applies pending migrations from `apps/api/db/migrations` and records each one. Run it after pulling changes that add migrations. A database with Ink tables and no migration history is left alone.
 
 ## 5. Set up sign-in
 
 Writers use an emailed six-digit code, a password or Google. The first session opens the Notebook unless the account predates rollout or owns writing or pictures.
 
-**A Supabase project.** Follow the settings in [auth-setup.md](./auth-setup.md): the redirect address for `http://localhost:5173/set-password`, the code expiry, and the three email templates.
-
-**A local Supabase.** With the app, database, and Supabase on loopback, Ink sends sign-in codes, password links, account-deletion emails, and feedback to the same Mailpit inbox as direct Supabase mail at `http://127.0.0.1:54324`. Open the inbox and request the email again after Mailpit starts if delivery fails.
+With the app, database, and Supabase on loopback, Ink sends sign-in codes, password links, account-deletion emails, and feedback to the same Mailpit inbox as direct Supabase mail at `http://127.0.0.1:54324`. Open the inbox and request the email again after Mailpit starts if delivery fails.
 
 **Google sign-in locally (optional).** Local Supabase disables external OAuth providers by default. To test Google sign-in locally, create a separate development OAuth 2.0 Web Client in Google Cloud Console with `http://127.0.0.1:54321/auth/v1/callback` as the authorized redirect URI, enable `[auth.external.google]` in `supabase/config.toml` using `env(...)` secret substitution, add `http://localhost:5173` and `http://127.0.0.1:5173` to `additional_redirect_urls`, export the two variables in your shell, and restart local Supabase. Keep local and production OAuth clients separate.
 
@@ -112,19 +86,19 @@ The first start downloads the model, about 2 GB. Then set `EMBEDDER_URL=http://1
 
 ## 7. Start Ink
 
-In two terminals:
+From the repository root:
 
 ```bash
-pnpm --filter @ink/api dev
+pnpm dev
 ```
 
-```bash
-pnpm --filter @ink/web dev
-```
+Open `http://localhost:5173` and get the sign-in code from [Mailpit](http://127.0.0.1:54324). The API serves interactive docs at `http://localhost:3001/docs`. To run one service, use `pnpm --filter @ink/api dev` or `pnpm --filter @ink/web dev`. Both use the same local Supabase settings. If local Supabase is unavailable, the commands stop with setup instructions.
 
-Open `http://localhost:5173` and sign in with your email. In development the API serves interactive docs at `http://localhost:3001/docs`.
+To test on a phone, the browser must be able to reach Supabase as well as the web server. A phone’s loopback address points to the phone itself.
 
-To open Ink on a phone on the same network, start the web app with `--host`, open `http://<your-computer-address>:5173`, and add that address to the Supabase redirect list (see [auth-setup.md](./auth-setup.md)).
+### Use a separate hosted test project
+
+For testing that requires hosted Supabase, configure a dedicated test project in `.env`. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, and `DATABASE_SSL_CA` (or `DATABASE_SSL_CA_PEM`). Use the project’s session pooler or direct connection and follow [auth-setup.md](./auth-setup.md) for redirect URLs and email templates. Run `pnpm --filter @ink/api dev:configured` and `pnpm --filter @ink/web dev:configured` in separate terminals. Sign-in messages follow that project’s mail configuration.
 
 ## Checks
 

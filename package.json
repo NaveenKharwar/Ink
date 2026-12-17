@@ -8,6 +8,7 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "db:migrate": "pnpm --filter @ink/api db:migrate",
+    "db:migrate:local": "pnpm --filter @ink/api db:migrate:local",
     "lint": "turbo run lint",
     "release:notes": "node scripts/release-notes.mjs --draft",
     "typecheck": "turbo run typecheck",
