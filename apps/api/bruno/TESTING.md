@@ -40,6 +40,8 @@ Every new endpoint that reads or changes a writer's data gets its cross-writer r
 
 ## Getting started
 
+Follow the [development guide](../../../docs/development.md) to start local Supabase.
+
 Open Bruno, choose **Open Collection**, and pick this folder.
 
 To run the collection on your own computer, put a `.env` file in this folder (CI sets these itself, with throwaway writers). It holds your test accounts, so git ignores it; never commit it:
@@ -56,9 +58,10 @@ EXPIRED_TOKEN=
 
 `TEST_*` is your everyday test user. `SECOND_*` is a different, confirmed user. You only need them when you want to check that one writer can't see another writer's things. `EXPIRED_TOKEN` is an old token (copy one from an earlier sign-in and wait an hour), for the expired-token check.
 
-Use a local Supabase URL and local test accounts. Follow the [development guide](../../../docs/development.md) to start Supabase and apply the local migrations. Start the API from the repository root:
+Use accounts and publishable credentials from local Supabase in this file. Start local Supabase, apply the local migrations, and start the API from the repo root:
 
 ```bash
+pnpm db:migrate:local
 pnpm --filter @ink/api dev
 ```
 
