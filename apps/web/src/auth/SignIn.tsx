@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AUTH_RESEND_SECONDS } from "../lib/authTiming";
+import { newId } from "../lib/newId";
 import { PRIVACY_URL } from "../lib/site";
 import { systemScheme, useScheme, type Scheme } from "../lib/theme";
 import { useArtworkPause } from "../lib/useArtworkPause";
@@ -26,7 +27,7 @@ export function SignIn() {
   const activeScheme: Scheme = schemeChoice === "system" ? systemScheme(prefersDark) : schemeChoice;
 
   const [step, setStep] = useState<Step>("email");
-  const historySession = useRef(crypto.randomUUID());
+  const historySession = useRef(newId());
   const [email, setEmail] = useState("");
   const [typing, setTyping] = useState(false);
   const [userPaused, toggleArtworkPause] = useArtworkPause();
