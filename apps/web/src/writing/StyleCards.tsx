@@ -1,5 +1,5 @@
 import type { PieceStyle } from "@ink/schemas";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * Each style's art, in layers of the same size so they line up: the still `painting`, and an
@@ -52,6 +52,7 @@ const FADE_MS = 300;
 type Props = {
   shown: boolean;
   wide: boolean;
+  scrollArea?: RefObject<HTMLDivElement | null>;
   /** Writes in this style now (a tapped card, or the tapped stage). */
   onPick: (style: PieceStyle) => void;
   /** Narrow rows: the style the stage shows, and so the one typing makes. */
@@ -64,7 +65,7 @@ type Props = {
 // chosen). The cards fade out after the first word. Each is tall and unboxed: its frame melts
 // into the page toward the top, and it stays quiet until hovered, when it shows fully and its
 // painting moves gently (see .style-card).
-export function StyleCards({ shown, wide, onPick, selected, onSelect }: Props) {
+export function StyleCards({ shown, wide, scrollArea, onPick, selected, onSelect }: Props) {
   // Stay in the page while fading out, then leave it.
   const [present, setPresent] = useState(shown);
   useEffect(() => {
@@ -72,31 +73,51 @@ export function StyleCards({ shown, wide, onPick, selected, onSelect }: Props) {
     const t = setTimeout(() => setPresent(false), FADE_MS);
     return () => clearTimeout(t);
   }, [shown]);
-  // Three cards in a row need room; where there isn't enough (a phone up to about 500px wide)
-  // they become one painting on a stage with three small windows. Decided by measuring the
-  // space, not by screen size.
   const box = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(!wide);
+  const [room, setRoom] = useState<number>();
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setNarrow(el.clientWidth < ROW_MIN_PX);
-    measure();
+    let observedEditor: HTMLDivElement | null = null;
+    const measure = () => {
+      setNarrow(el.clientWidth < ROW_MIN_PX);
+      const editor = scrollArea?.current;
+      if (!editor) return;
+      if (editor !== observedEditor) {
+        if (observedEditor) observer.unobserve(observedEditor);
+        observer.observe(editor);
+        observedEditor = editor;
+      }
+      // Measure from the end of the preceding content, independent of the picker margin and scroll position.
+      const margin = parseFloat(getComputedStyle(el).marginTop);
+      const top = el.getBoundingClientRect().top - margin + editor.scrollTop;
+      const bottom = Math.min(editor.getBoundingClientRect().bottom, window.innerHeight);
+      setRoom(Math.max(0, Math.floor(bottom - top)));
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [present]);
+    if (el.parentElement) observer.observe(el.parentElement);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [present, scrollArea]);
   if (!present) return null;
 
   const fade = `transition-opacity duration-300 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`;
   return (
-    <div ref={box} role="group" aria-label="How do you want to write?" inert={!shown} className={`${narrow ? "mt-2" : wide ? "mt-12" : "mt-8"} ${fade}`}>
+    <div ref={box} role="group" aria-label="How do you want to write?" inert={!shown}
+      className={`style-picker ${fade}`} data-compact={room !== undefined && room < 335}
+      style={room === undefined ? undefined : { "--picker-room": `${room}px` } as React.CSSProperties}>
       {narrow ? (
         <StyleStage selected={selected} onSelect={onSelect} onPick={onPick} />
       ) : (
-        <div className={`grid grid-cols-3 ${wide ? "gap-5" : "gap-3"}`}>
+        <div className={`style-picker-row grid grid-cols-3 ${wide ? "gap-5" : "gap-3"}`}>
           {STYLES.map((s) => (
-            <button key={s.value} type="button" onClick={() => onPick(s.value)} className={`${cardClass} relative bg-transparent ${wide ? "h-[320px]" : "h-[280px]"}`}>
+            <button key={s.value} type="button" onClick={() => onPick(s.value)} className={`${cardClass} relative bg-transparent`}>
               <StyleCardFace style={s} />
             </button>
           ))}
@@ -126,13 +147,12 @@ function StyleCardFace({ style }: { style: (typeof STYLES)[number] }) {
 }
 
 // Narrow rows: today's card is the stage, one painting whole with its own motion playing; the
-// three styles sit under it as small arched windows, each a whole painting, always in view.
+// three styles sit under it as small arched windows.
 // Tapping a window crossfades the stage to that style; tapping the stage writes in it.
 function StyleStage({ selected, onSelect, onPick }: Pick<Props, "selected" | "onSelect" | "onPick">) {
   return (
     <div>
-      {/* The stage gives way to the screen's height (never under 200px), so the windows below it stay in view without scrolling. */}
-      <div className="relative h-[clamp(200px,calc(100svh-430px),320px)]">
+      <div className="style-picker-stage relative">
         {STYLES.map((s) => {
           const on = s.value === selected;
           return (
@@ -151,7 +171,7 @@ function StyleStage({ selected, onSelect, onPick }: Pick<Props, "selected" | "on
           );
         })}
       </div>
-      <div className="mt-8 grid grid-cols-3">
+      <div className="style-picker-windows grid grid-cols-3">
         {STYLES.map((s) => {
           const on = s.value === selected;
           return (
@@ -166,7 +186,7 @@ function StyleStage({ selected, onSelect, onPick }: Pick<Props, "selected" | "on
             >
               <span
                 aria-hidden="true"
-                className={`block h-[90px] w-[72px] overflow-hidden rounded-t-[36px] rounded-b-lg outline-accent transition-[opacity,outline-width] duration-200 motion-reduce:transition-none ${
+                className={`style-picker-window block overflow-hidden rounded-t-[36px] rounded-b-lg outline-accent transition-[opacity,outline-width] duration-200 motion-reduce:transition-none ${
                   on ? "opacity-100 outline-2 outline-offset-[3px]" : "opacity-[.72] outline-0"
                 }`}
               >

@@ -303,7 +303,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             <LinkCard editor={editor} />
             <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} />
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
-            <StyleCards shown={showCards} wide={wide} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
+            <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
           </div>
         </div>
       </FadeScroll>
