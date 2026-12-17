@@ -250,6 +250,26 @@ body {
    always stay at full strength so they read. The paintings are 4:5 with their subject near the
    middle, so the card trims only a little from the sides and the moving parts stay on it. */
 /* Placed by its container: `relative` in the row, `absolute` in the phone stack. */
+.style-picker { margin-top: clamp(8px, calc((var(--picker-room, 360px) - 300px) / 5), 36px); }
+.style-picker-row > .style-card { aspect-ratio: 4 / 5; }
+.style-picker-stage {
+  width: min(100%, 320px);
+  height: clamp(112px, calc(var(--picker-room, 360px) - 162px), 340px);
+  margin-inline: auto;
+}
+.style-picker-windows { margin-top: 20px; }
+.style-picker-window { width: 72px; height: 90px; }
+.style-picker[data-compact="true"] .style-picker-row > .style-card {
+  aspect-ratio: auto;
+  height: clamp(72px, calc(var(--picker-room) - 20px), 192px);
+}
+.style-picker[data-compact="true"] .style-picker-stage { width: min(100%, 220px); }
+.style-picker[data-compact="true"] .style-picker-windows { margin-top: 12px; }
+.style-picker[data-compact="true"] .style-picker-window { width: 46px; height: 57px; }
+.style-picker[data-compact="true"] .style-card-label { padding-inline: 8px; padding-bottom: 8px; }
+.style-picker[data-compact="true"] .style-card-label > :first-child { font-size: 17px; line-height: 22px; }
+.style-picker[data-compact="true"] .style-card-art > img { object-position: center 64%; }
+
 .style-card {
   isolation: isolate;
   overflow: hidden;
