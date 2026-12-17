@@ -4,7 +4,7 @@ This guide sets up Ink on your own computer, from a fresh clone to signing in an
 
 ## What you need
 
-- Node 20 or newer, and pnpm (`corepack enable` gives you the version the repository names)
+- Node 20.19 or later in the Node 20 series, or Node 22.12 or later. Use the pnpm version listed in [package.json](../package.json).
 - Docker (or a compatible container runtime) and the [Supabase CLI](https://supabase.com/docs/guides/local-development) for local Supabase
 - Python 3.11, only for the embedder (optional, see step 6)
 
@@ -18,38 +18,19 @@ pnpm install
 
 ## 2. Start local Supabase
 
-Ink keeps test accounts, writing and pictures in local Supabase by default. Sign-in messages land in Mailpit. In the repository folder, initialize Supabase if `supabase/config.toml` is absent:
+Ink keeps development accounts, writing, and pictures in local Supabase. If the repository has neither `supabase/config.toml` nor `supabase/config.jsonc`, initialize Supabase:
 
 ```bash
 supabase init
 ```
 
-Ink signs writers in with a code, and Supabase's own emails carry only a link, so point the local emails at Ink's. Add this to `supabase/config.toml` (the paths start from the repository folder), and in its `[auth]` section add `"http://localhost:5173/set-password"` to `additional_redirect_urls`:
-
-```toml
-[auth.email.template.magic_link]
-subject = "Your Ink sign-in code"
-content_path = "./docs/email-templates/sign-in-code.html"
-
-[auth.email.template.confirmation]
-subject = "Welcome to Ink, here is your code"
-content_path = "./docs/email-templates/confirm-signup.html"
-
-[auth.email.template.recovery]
-subject = "Set your Ink password"
-content_path = "./docs/email-templates/reset-password.html"
-```
-
-Set `minimum_password_length = 8` in the existing `[auth]` section. Set `enable_confirmations = true`, `otp_length = 6`, `otp_expiry = 600`, `max_frequency = "60s"` and `secure_password_change = true` in the existing `[auth.email]` section.
-
-Then start it:
+Start the running services from the repository root:
 
 ```bash
 supabase start
-supabase status -o env
 ```
 
-The status command shows the local endpoints. Keep its output private because it includes local keys. After a change to `config.toml`, run `supabase stop` and `supabase start`.
+Use `supabase status -o env` to check the local endpoints. Its output includes local keys. After editing the Supabase config, restart local Supabase with `supabase stop` followed by `supabase start`.
 
 ## 3. Configure optional services
 
@@ -61,15 +42,15 @@ Local development gets Supabase and Postgres settings directly from the local CL
 pnpm db:migrate:local
 ```
 
-This command uses the database reported by local Supabase. It applies pending migrations from `apps/api/db/migrations` and records each one. Run it after pulling changes that add migrations. A database with Ink tables and no migration history is left alone.
+This command uses the database reported by local Supabase. It applies pending migrations from `apps/api/db/migrations` and records each one. Run it after pulling changes that add migrations. The command stops if the database already has Ink tables without migration records.
 
 ## 5. Set up sign-in
 
-Writers use an emailed six-digit code, a password or Google. The first session opens the Notebook unless the account predates rollout or owns writing or pictures.
+With the app and Supabase on the same computer, the development API delivers six-digit sign-in codes, password links, account-deletion emails, and feedback to [Mailpit](http://127.0.0.1:54324). Enter a test email in Ink, open Mailpit, and enter the code in Ink. If the message is missing, check that Mailpit is running and request another code.
 
-With the app, database, and Supabase on loopback, Ink sends sign-in codes, password links, account-deletion emails, and feedback to the same Mailpit inbox as direct Supabase mail at `http://127.0.0.1:54324`. Open the inbox and request the email again after Mailpit starts if delivery fails.
+If you test email delivery directly through Supabase Auth, configure [its email templates](https://supabase.com/docs/guides/local-development/customizing-email-templates) using the files in [docs/email-templates](./email-templates/). Add the local app URL and its `/set-password` page to the allowed redirects when testing recovery links.
 
-**Google sign-in locally (optional).** Local Supabase disables external OAuth providers by default. To test Google sign-in locally, create a separate development OAuth 2.0 Web Client in Google Cloud Console with `http://127.0.0.1:54321/auth/v1/callback` as the authorized redirect URI, enable `[auth.external.google]` in `supabase/config.toml` using `env(...)` secret substitution, add `http://localhost:5173` and `http://127.0.0.1:5173` to `additional_redirect_urls`, export the two variables in your shell, and restart local Supabase. Keep local and production OAuth clients separate.
+**Google sign-in locally (optional).** Local Supabase disables external OAuth providers by default. To test Google sign-in locally, create a separate development OAuth 2.0 Web Client in Google Cloud Console with `http://127.0.0.1:54321/auth/v1/callback` as the authorized redirect URI, enable `[auth.external.google]` in the Supabase project config using `env(...)` secret substitution, add `http://localhost:5173` and `http://127.0.0.1:5173` to `additional_redirect_urls`, export the two variables in your shell, and restart local Supabase. Keep local and production OAuth clients separate.
 
 ## 6. Start the embedder (optional)
 
@@ -110,7 +91,7 @@ pnpm test
 The database tests create and delete writers, so they need a database that only lives for the test run, such as a local Supabase with the migrations applied. They read `DATABASE_URL` from the shell, not from `.env`:
 
 ```bash
-DATABASE_URL="<the local DB_URL>?sslmode=disable" pnpm --filter @ink/api test:db
+DATABASE_URL="<DB_URL from local Supabase status>" pnpm --filter @ink/api test:db
 ```
 
 Never point them at a database with real writing in it.
