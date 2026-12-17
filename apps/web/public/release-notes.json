@@ -1,4 +1,9 @@
 {
+  "0.10.0": [
+    "All current Ink features are free during early release. You can dismiss the reminder in the sidebar.",
+    "The Poem, Story, and Notes cards fit the space available when you start a piece.",
+    "On iPhone Safari, the browser tint stays clear of the page edges."
+  ],
   "0.9.3": [
     "Browser Back and Forward move between sign-in and Notebook steps, keeping your progress in place."
   ],

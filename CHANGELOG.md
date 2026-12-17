@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/NaveenKharwar/Ink/compare/v0.9.3...v0.10.0) (2026-12-17)
+
+
+### Features
+
+* **web:** explain early release access ([#143](https://github.com/NaveenKharwar/Ink/issues/143)) ([f4271c3](https://github.com/NaveenKharwar/Ink/commit/f4271c3f3e3cf0b4e9084bde26a0e3e48a3d4d3b))
+
+
+### Bug Fixes
+
+* **dev:** default to local Supabase ([#145](https://github.com/NaveenKharwar/Ink/issues/145)) ([d29687f](https://github.com/NaveenKharwar/Ink/commit/d29687f637a742df7b8ad2b18089e56f9f187a9d))
+* **web:** fit writing style cards to the editor ([#144](https://github.com/NaveenKharwar/Ink/issues/144)) ([7585949](https://github.com/NaveenKharwar/Ink/commit/75859495c10d3332acbd88cd2f6f696d3c0e2280))
+* **web:** prevent clipping on mobile Safari ([#141](https://github.com/NaveenKharwar/Ink/issues/141)) ([328f257](https://github.com/NaveenKharwar/Ink/commit/328f257adb45ffe3d1d107bb53938cc31bd823bf))
+
 ## [0.9.3](https://github.com/NaveenKharwar/Ink/compare/v0.9.2...v0.9.3) (2026-12-16)
 
 
