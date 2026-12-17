@@ -141,6 +141,10 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
             {feedbackOpen && <FeedbackDialog wide={wide} onClose={() => setFeedbackOpen(false)} />}
           </Section>
           <Section>
+            <h2 className="m-0 text-[16px] leading-[22px] font-semibold">Early release</h2>
+            <p className="mt-2 text-[13px] leading-[18px] text-ink-muted">Ink is in early release. All current features are free to use.</p>
+          </Section>
+          <Section>
             <div className="text-[12px] text-ink-muted">Ink {currentAppVersion()}</div>
           </Section>
         </div>

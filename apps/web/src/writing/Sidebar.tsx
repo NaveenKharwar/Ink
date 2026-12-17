@@ -46,6 +46,7 @@ type Props = {
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const YEARS_KEY = "ink-menu-years";
+const EARLY_RELEASE_DISMISSED_KEY = "ink-early-release-dismissed";
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 const MOD_KEY = isMac ? "⌘" : "Ctrl";
 
@@ -65,6 +66,13 @@ export function Sidebar(props: Props) {
   const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, pictureCount = null, loaded, failed = false, onRetry, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
   const [openYears, setOpenYears] = useState(readOpenYears);
   const [justOpenedYear, setJustOpenedYear] = useState<string | null>(null);
+  const [showEarlyRelease, setShowEarlyRelease] = useState(() => {
+    try {
+      return localStorage.getItem(EARLY_RELEASE_DISMISSED_KEY) !== "1";
+    } catch {
+      return true;
+    }
+  });
   useEffect(() => {
     try {
       localStorage.setItem(YEARS_KEY, JSON.stringify(openYears));
@@ -272,6 +280,25 @@ export function Sidebar(props: Props) {
           </>
         )}
       </FadeScroll>
+
+      {showEarlyRelease && (
+        <div className="shrink-0">
+          <MenuDivider className="mb-2.5" />
+          <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-medium text-ink">Early release</div>
+              <div className="text-[12px] leading-4 text-ink-muted">All current features are free to use.</div>
+            </div>
+            <button type="button" aria-label="Dismiss early release note" onClick={(event) => {
+              event.currentTarget.closest("nav")?.querySelector<HTMLElement>('[href="/profile"]')?.focus();
+              setShowEarlyRelease(false);
+              try { localStorage.setItem(EARLY_RELEASE_DISMISSED_KEY, "1"); } catch { /* Storage may be unavailable. */ }
+            }} className={`touch-44 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:text-ink ${focusRing}`}>
+              <CloseIcon />
+            </button>
+          </div>
+        </div>
+      )}
 
       {props.invitation && (
         <div className="shrink-0">
