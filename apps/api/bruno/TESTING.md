@@ -1,6 +1,6 @@
 # Trying the API with Bruno
 
-CI runs this whole collection on every pull request. This guide is for trying the API yourself and for adding requests.
+The full API checks run this collection. Documentation and release metadata changes can qualify for a shorter check.
 
 ## What CI does
 
@@ -13,22 +13,22 @@ The `api-checks` job in `.github/workflows/ci.yml`:
 5. Runs this whole collection with the Bruno CLI. A request fails the job when its `assert` or `tests` block fails.
 6. Checks that meaning vectors were really made.
 7. Creates a separate throwaway writer, pieces and pictures, then runs Schemathesis against the OpenAPI document at `/docs/json`. It tests generated requests and checks for server errors and responses that disagree with the document. Separate delete targets keep the pieces and pictures used by other requests available. The fixture controls check successful piece, picture and Echoes requests, and a valid deletion link for a separate disposable account.
-8. Posts one short comment on the PR (edited on every run). The full list of checks is on the run page.
+8. Adds the Bruno, embedding, and contract results to the workflow run summary.
 
 If a check fails, the job keeps the API log and the Bruno report as a download (artifact `api-check-logs`, 7 days).
 
 The contract report is kept in the same artifact on failure. Schemathesis tests all documented operations with its own writer and does not replace the two-writer privacy checks. Deletion tokens are single-use, so generated account-deletion requests can return 404; a fixture control exercises a valid link separately. Generated cursors and Yjs data can be refused. The report lists coverage limits as warnings.
 
-## What CI proves, and what it does not
+## What CI checks
 
-It proves that a writer cannot read, change, delete, search or list another writer's pieces and pictures, that bad, expired and signed-out tokens are refused, and that the lists it compares are not empty. The panel requests wait until both pieces have their meaning vectors (asked of the database directly), so the lists are ranked by meaning and not by the shared-words fallback.
+The collection checks that attempts to read, change, delete, search, or list another writer’s pieces and pictures are refused or return only the signed-in writer’s data. It also checks invalid, expired, and signed-out tokens and uses populated lists for the privacy comparisons. The panel requests wait until both pieces have their meaning vectors (asked of the database directly), so the lists are ranked by meaning and not by the shared-words fallback.
 
 Checked outside CI:
 
 - How good the real embedder's answers are (floors, ranking, mixed scripts). CI uses a stand-in.
 - The hosted Supabase: real token lifetimes and signing keys, connection pooling, storage settings. CI uses the local stack, and the API runs in development mode there.
 - The embedder's own security checks (private address, shared secret, size cap).
-- The web app's product behaviour. The browser tests in the same job cover its container, runtime configuration and main screens.
+The browser tests in the same job cover the web container, its runtime configuration, and the main screens.
 
 ## New endpoints need a privacy request
 
@@ -39,6 +39,8 @@ Every new endpoint that reads or changes a writer's data gets its cross-writer r
 - be able to fail. A check that says "this id is not in the answer" must first prove the id exists and the answer is not empty. The ids are collection variables, so in scripts read them with `bru.interpolate("{{pieceId}}")`. `bru.getVar("pieceId")` is empty and makes such a check pass for the wrong reason.
 
 ## Getting started
+
+Follow the [development guide](../../../docs/development.md) to start local Supabase.
 
 Open Bruno, choose **Open Collection**, and pick this folder.
 
@@ -63,7 +65,7 @@ pnpm db:migrate:local
 pnpm --filter @ink/api dev
 ```
 
-Then pick the **Local** environment in the top right of Bruno. If it still says "No Environment", the requests won't know where to go.
+Select **Local** in Bruno’s environment picker to set the API base URL.
 
 ## What's in the folder
 
@@ -100,10 +102,10 @@ A variable that was never set is sent as plain text, which shows up as an odd 40
 
 ## What to run, and when
 
-CI runs everything on each PR against a real database, including the second-user and broken-token checks. On your Mac, run folders to look at an answer yourself, and to check what CI cannot: how good the real embedder's answers are (floors, ranking). CI uses a stand-in that only needs shared words.
+The full CI job runs the collection against local Supabase, including the second-writer and invalid-token checks. Run groups of requests locally to inspect individual responses. Use the real embedder locally to assess similarity thresholds and ranking. The CI stand-in matches shared words.
 
 ## Browser tests
 
-After the Bruno collection, the same job starts the web app from its Docker image with the local Supabase runtime configuration and runs the Playwright tests in `apps/web/e2e` in Chromium. Caddy serves it on port 4173 and passes `/api` to the API. The tests sign in through the real screens as the second writer (email, then "Use your password instead"), so the job keeps Supabase's test mail server running. Every test fails on a Content-Security-Policy block or an uncaught page error. They cover the sign-in page and the colour scheme script under the policy, signing in, writing and deleting a piece, pictures and picture space, link cards, the page addresses, the piece dates and the style filter, one file per area in `apps/web/e2e`.
+After the Bruno collection, the same job starts the web app from its Docker image with the local Supabase runtime configuration and runs the Playwright tests in `apps/web/e2e` in Chromium. Caddy serves it on port 4173 and passes `/api` to the API. The tests sign in through the real screens as the second writer (email, then the password option). Every test fails on a Content-Security-Policy block or an uncaught page error. They cover the sign-in page and the colour scheme script under the policy, signing in, writing and deleting a piece, pictures and picture space, link cards, the page addresses, the piece dates and the style filter, one file per area in `apps/web/e2e`.
 
 To run them on your own machine against a running preview and API: `pnpm --filter @ink/web e2e`. Without `E2E_EMAIL` and `E2E_PASSWORD` (a throwaway writer) only the signed-out tests run. On failure, CI keeps the Playwright report and traces in the `api-check-logs` artifact.

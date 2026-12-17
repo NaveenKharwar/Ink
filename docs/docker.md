@@ -18,10 +18,11 @@ cp .env.example .env
 
 ## 2. Fill in `.env`
 
-From the Supabase dashboard (the table in [development.md](./development.md#2-choose-a-database) says where each one is):
+Use the values from your Supabase project.
 
-- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
-- `DATABASE_URL`: the session pooler
+- `SUPABASE_URL` is the project URL.
+- `SUPABASE_ANON_KEY` is the publishable key. `SUPABASE_SERVICE_ROLE_KEY` is a secret key for the API. Both are in **Settings → API Keys**.
+- `DATABASE_URL` is the session pooler connection string from **Connect**, with your database password filled in.
 - `DATABASE_SSL_CA_PEM`: the database certificate (Database settings → SSL Configuration → Download certificate), as PEM text or in base64. Make the base64 form with `base64 < prod-ca-2021.crt | tr -d '\n'` (macOS: `base64 -i prod-ca-2021.crt`).
 - `EMBEDDER_SECRET`: any 16 or more random characters, for example from `openssl rand -hex 24`
 - `APP_URL`: the address Ink opens at, `http://localhost:8080` on your own computer
@@ -39,7 +40,7 @@ docker compose pull
 docker compose run --rm api node dist/scripts/migrate.js
 ```
 
-The second command applies the database migrations and records each one; run it after a version change when the release notes require migrations. A database that already has Ink's tables but no record of the migrations (set up by hand) is left alone.
+The second command applies the database migrations and records each one; run it after a version change when the release notes require migrations. The migrator stops if the database has Ink tables without migration records.
 
 ## 4. Set up sign-in
 

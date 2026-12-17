@@ -1,6 +1,6 @@
 # How search works
 
-_The numbers below are settings, not promises: each one names the constant in the code that holds it._
+The limits below describe the current search settings.
 
 Search (Cmd+K) looks through the signed-in writer's own pieces and nothing else. Every query is scoped to the writer in the database, and pieces the writer keeps out of memory are never searched by meaning.
 
@@ -42,7 +42,7 @@ When the exact words find nothing, search looks once more and forgives a typo, s
 - It goes through the writer's own pieces in memory (the 1,000 most recently edited, `NEAR_POOL`), so it needs no index or database change.
 - Every typed word must still be there. A word of 4 to 7 letters may be one mistake away from a word in the piece, a word of 8 or more may be two. A mistake is a wrong, missing or extra letter, or two neighbouring letters swapped. Words under 4 letters are never guessed at.
 - Fewest mistakes first, then the most recently edited. At most 20 results, shown and marked like any other words result.
-- Pieces already shown are kept out of "Close in meaning" as before.
+- The meaning group excludes pieces that appear in the words group.
 
 ## 2. Close in meaning
 
@@ -69,13 +69,9 @@ An existing queue above 500 drains without job deletion; admission waits for cap
 
 Similarity is a number from 0 to 1: how close two texts are in meaning, as the model sees it. Higher is closer. It is **not** a percentage and not a probability.
 
-A piece is shown only when its similarity is at least **0.53** (`MIN_CLOSE_SIMILARITY`), at most **5** pieces (`CLOSE_LIMIT`), closest first.
+The meaning group shows up to **5** pieces (`CLOSE_LIMIT`) with similarity of at least **0.53** (`MIN_CLOSE_SIMILARITY`). It lists the closest matches first.
 
-The cutoff is a guess from one archive of about 60 pieces, so it will be retuned. What it is based on:
-
-- A word or two gives the model little to work on. For queries like "table" or "sleep" everything scores about 0.45 to 0.5, real matches and noise alike, so no piece clears 0.53 and the group stays empty. Showing nothing is better than showing wrong pieces.
-- A concrete word with real matches ("rain") scores 0.53 to 0.61 for those pieces.
-- Related, in Echoes beside the page, compares whole pieces with each other, which scores differently, so it has its own, lower cutoff (0.45). Forgotten and Loose lines beside it use the same 0.53 as here, so they show only clearly close pieces and are often empty.
+Short queries can leave the meaning group empty when no piece meets the cutoff. Related in Echoes compares whole pieces and uses a cutoff of **0.45**. Forgotten and Loose lines use **0.53**.
 
 ### Which pieces are left out
 
@@ -96,7 +92,3 @@ Each writer may search 120 times a minute and ask for Echoes or Noticed 60 times
 - A translation is not found by words, and by meaning only when the model is confident.
 - Text in Latin letters for a language with its own script is found by words only.
 - Meaning is judged on a whole piece at once, so one relevant line in a long piece gets diluted.
-
-## Planned
-
-Vectors for each line or stanza, an open reranker that reads the query and each candidate together, and a private test set of real searches to tune against.

@@ -161,8 +161,8 @@ The live hosted Supabase database does **not** run `docker compose run --rm api 
 
 For a rollback, pin the previous exact version and redeploy. The release notes state any database compatibility limits; a rollback does not reverse migrations automatically.
 
-### First release with onboarding
+### Onboarding compatibility
 
-Confirm a backup and the current image tags. Before switching images, apply `apps/api/db/migrations/0016_writer_onboarding.sql` once through the hosted SQL procedure. Check row-level security, the absence of client policies, the cascading user key and the legacy backfill. Configure [authentication and email](auth-setup.md). Hold new signups during cutover. Record one UTC cutover instant as `ONBOARDING_ROLLOUT_AT` in the API environment file selected by `INK_ENV_FILE` (default `.env`). Verify the API sees that value before serving the matching web image. Every later deployment retains it, including rollback and retry. A new timestamp could incorrectly classify a returning writer with an unfinished notebook as a legacy account.
+Keep the original `ONBOARDING_ROLLOUT_AT` value in the API environment on every deployment, including retries and rollbacks. The API uses that UTC instant to classify accounts without an onboarding record. Migration `0016_writer_onboarding.sql` defines the onboarding table and backfills accounts that exist when it runs.
 
-Test both an existing empty account and a fresh signup. Check code delivery, password links, completion, skip, replay and sign-out. A rollback retains the table, all statuses and the cutoff. The previous images ignore the extra table.
+The first onboarding rollout uses a one-time cutover. For routine deployments, follow the release notes for migration requirements. When a release changes onboarding or authentication, check an existing empty account and a fresh sign-up. Check code delivery, password links, completion, skip, replay, and sign-out.
