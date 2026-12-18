@@ -1,4 +1,7 @@
 {
+  "0.10.1": [
+    "Search by meaning responds sooner while Ink indexes long pieces of writing."
+  ],
   "0.10.0": [
     "All current Ink features are free during early release. You can dismiss the reminder in the sidebar.",
     "The Poem, Story, and Notes cards fit the space available when you start a piece.",
