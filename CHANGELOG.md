@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/NaveenKharwar/Ink/compare/v0.10.0...v0.10.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **embedder:** yield between long-note parts ([#147](https://github.com/NaveenKharwar/Ink/issues/147)) ([4cec63d](https://github.com/NaveenKharwar/Ink/commit/4cec63dbf885af83b8daad67860b33582e9006f9))
+
 ## [0.10.0](https://github.com/NaveenKharwar/Ink/compare/v0.9.3...v0.10.0) (2026-12-17)
 
 
