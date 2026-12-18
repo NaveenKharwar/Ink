@@ -7,7 +7,7 @@ import threading
 class PriorityGate:
     """Serialises model access so one encode runs at a time.
 
-    High-priority callers (live search) run ahead of waiting background callers.
+    Serve at most two high-priority callers while normal work waits.
     Within each priority level, callers run in arrival order.
     """
 
@@ -16,23 +16,30 @@ class PriorityGate:
         self._busy = False
         self._high = deque()
         self._normal = deque()
+        self._high_turns = 0
 
     @contextmanager
     def turn(self, high: bool = False):
         token = object()
         with self._cond:
-            if not self._busy and not self._high and not self._normal:
-                self._busy = True
-            else:
-                waiters = self._high if high else self._normal
-                waiters.append(token)
+            waiters = self._high if high else self._normal
+            waiters.append(token)
+            try:
                 while True:
-                    next_waiters = self._high if self._high else self._normal
-                    if not self._busy and next_waiters and next_waiters[0] is token:
-                        next_waiters.popleft()
-                        self._busy = True
+                    prefer_high = self._high and (not self._normal or self._high_turns < 2)
+                    next_waiters = self._high if prefer_high else self._normal
+                    if not self._busy and next_waiters[0] is token:
                         break
                     self._cond.wait()
+            except BaseException:
+                waiters.remove(token)
+                if not self._normal:
+                    self._high_turns = 0
+                self._cond.notify_all()
+                raise
+            waiters.popleft()
+            self._high_turns = self._high_turns + 1 if high and self._normal else 0
+            self._busy = True
         try:
             yield
         finally:
