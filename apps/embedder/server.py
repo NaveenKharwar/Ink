@@ -95,8 +95,14 @@ def embed(texts, *, high: bool = False):
     loaded = get_model()
     split = [split_parts(t[:MAX_CHARS], loaded.tokenizer) for t in texts]
     every_part = [part for parts, _ in split for part in parts]
-    with encode_gate.turn(high=high):
-        vectors = loaded.encode(every_part, normalize_embeddings=True)
+    if high or len(every_part) == 1:
+        with encode_gate.turn(high=high):
+            vectors = loaded.encode(every_part, normalize_embeddings=True)
+    else:
+        vectors = []
+        for part in every_part:
+            with encode_gate.turn():
+                vectors.append(loaded.encode([part], normalize_embeddings=True)[0])
     out, at = [], 0
     for parts, counts in split:
         if len(parts) == 1:

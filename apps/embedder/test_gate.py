@@ -2,6 +2,7 @@
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from gate import PriorityGate
 
@@ -77,6 +78,57 @@ class PriorityGateTests(unittest.TestCase):
         with gate.turn(high=False):
             ran = True
         self.assertTrue(ran)
+
+    def test_normal_callers_progress_while_high_queue_stays_nonempty(self):
+        gate = PriorityGate()
+        order = []
+        ready = {}
+        wait = gate._cond.wait
+        threads = []
+
+        def observed_wait(*args, **kwargs):
+            ready[threading.current_thread().name].set()
+            return wait(*args, **kwargs)
+
+        def worker(label, high):
+            with gate.turn(high=high):
+                order.append(label)
+
+        with patch.object(gate._cond, "wait", side_effect=observed_wait):
+            with gate.turn():
+                for label in ["normal-1", "normal-2", *(f"high-{i}" for i in range(6))]:
+                    ready[label] = threading.Event()
+                    thread = threading.Thread(target=worker, args=(label, label.startswith("high")), name=label, daemon=True)
+                    thread.start()
+                    threads.append(thread)
+                    self.assertTrue(ready[label].wait(2))
+            for thread in threads:
+                thread.join(2)
+                self.assertFalse(thread.is_alive())
+
+        self.assertEqual(order, ["high-0", "high-1", "normal-1", "high-2", "high-3", "normal-2", "high-4", "high-5"])
+
+    def test_interrupted_wait_removes_its_queue_entry(self):
+        gate = PriorityGate()
+        failures = []
+
+        def interrupted():
+            try:
+                with gate.turn(high=True):
+                    failures.append("unexpected grant")
+            except InterruptedError:
+                failures.append("interrupted")
+
+        with gate.turn():
+            with patch.object(gate._cond, "wait", side_effect=InterruptedError):
+                thread = threading.Thread(target=interrupted, daemon=True)
+                thread.start()
+                thread.join(2)
+                self.assertFalse(thread.is_alive())
+        self.assertEqual(failures, ["interrupted"])
+        self.assertFalse(gate._high)
+        with gate.turn():
+            self.assertTrue(gate._busy)
 
 
 if __name__ == "__main__":
