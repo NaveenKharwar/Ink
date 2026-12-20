@@ -129,6 +129,38 @@ export function verticalSelectionRun(angle: number): boolean {
   return Math.abs(Math.sin(angle * Math.PI / 180)) > 0.999;
 }
 
+export type ChipBounds = {
+  x: number;
+  top: number;
+  bottom: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+};
+
+export function placeSelectionChip(
+  position: ChipBounds,
+  size: { width: number; height: number },
+  coarse: boolean,
+): { left: number; top: number } {
+  const maxLeft = Math.max(position.minX, position.maxX - size.width);
+  const left = Math.max(position.minX, Math.min(position.x - size.width / 2, maxLeft));
+  const above = position.top - size.height - 8;
+  const below = position.bottom + (coarse ? 28 : 8);
+  const fitsAbove = above >= position.minY;
+  const fitsBelow = below + size.height <= position.maxY;
+  const maxTop = Math.max(position.minY, position.maxY - size.height);
+  if (coarse) {
+    if (fitsBelow) return { left, top: below };
+    if (fitsAbove) return { left, top: above };
+    return { left, top: maxTop };
+  }
+  if (fitsAbove) return { left, top: above };
+  if (fitsBelow) return { left, top: below };
+  return { left, top: Math.max(position.minY, Math.min(position.top + 8, maxTop)) };
+}
+
 export function straightLinePoints(points: ReadonlyArray<MarkupPoint>): MarkupPoint[] {
   if (points.length < 2) return [...points];
   return [points[0]!, points[points.length - 1]!];

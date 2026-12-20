@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, type Ref } from "react";
 import { Button } from "../ui/Button";
+import { CloseIcon, HighlighterIcon } from "./icons";
 import {
   MARKUP_PALETTES,
   MARKUP_SIZE_NAMES,
   MARKUP_SIZE_PREVIEWS,
+  placeSelectionChip,
+  type ChipBounds,
   type MarkupColors,
   type MarkupSizes,
   type MarkupTool,
@@ -126,38 +129,33 @@ export function MarkupStylePanel({
   );
 }
 
-export type SelectionPosition = {
-  x: number;
-  top: number;
-  bottom: number;
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-};
+export type SelectionPosition = ChipBounds;
 
 export function SelectionHighlightChip({
   position,
   coarse,
+  activeColor,
   onHighlight,
+  onDismiss,
 }: {
   position: SelectionPosition;
   coarse: boolean;
+  activeColor?: string;
   onHighlight: (color: string) => void;
+  onDismiss?: () => void;
 }) {
   const chip = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = chip.current;
     if (!node) return;
-    const { offsetWidth: width, offsetHeight: height } = node;
-    const left = Math.max(position.minX, Math.min(position.x - width / 2, position.maxX - width));
-    const above = position.top - height - 8;
-    const below = position.bottom + (coarse ? 28 : 8);
-    const fitsAbove = above >= position.minY;
-    const fitsBelow = below + height <= position.maxY;
+    const { left, top } = placeSelectionChip(
+      position,
+      { width: node.offsetWidth, height: node.offsetHeight },
+      coarse,
+    );
     node.style.left = `${left}px`;
-    node.style.top = `${fitsBelow && (coarse || !fitsAbove) ? below : above}px`;
-    node.style.visibility = fitsAbove || fitsBelow ? "visible" : "hidden";
+    node.style.top = `${top}px`;
+    node.style.visibility = "visible";
   }, [coarse, position]);
 
   return (
@@ -166,22 +164,42 @@ export function SelectionHighlightChip({
       data-study-selection-chip
       role="group"
       aria-label="Highlight selected text"
-      className="absolute z-30 flex w-max flex-wrap items-center justify-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
-      style={{ maxWidth: position.maxX - position.minX }}
+      className="absolute z-30 flex w-max flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
+      style={{ maxWidth: position.maxX - position.minX, visibility: "hidden" }}
       onPointerDown={(event) => event.preventDefault()}
-
     >
-      {MARKUP_PALETTES.highlight.map(([name, value]) => (
-        <Button
-          key={value}
-          aria-label={`Highlight ${name.toLowerCase()}`}
-          title={`Highlight ${name.toLowerCase()}`}
-          className={markupSwatchButton}
-          onClick={() => onHighlight(value)}
-        >
-          <MarkupSwatch color={value} />
-        </Button>
-      ))}
+      <span aria-hidden="true" className="flex h-11 w-9 shrink-0 items-center justify-center text-ink-muted">
+        <HighlighterIcon size={16} />
+      </span>
+      <span aria-hidden="true" className="mr-0.5 h-6 w-px shrink-0 bg-line" />
+      {MARKUP_PALETTES.highlight.map(([name, value]) => {
+        const current = activeColor?.toLowerCase() === value.toLowerCase();
+        return (
+          <Button
+            key={value}
+            aria-label={`Highlight ${name.toLowerCase()}`}
+            title={`Highlight ${name.toLowerCase()}`}
+            className={`${markupSwatchButton} ${current ? "ring-2 ring-inset ring-ink/35" : ""}`}
+            onClick={() => onHighlight(value)}
+          >
+            <MarkupSwatch color={value} />
+          </Button>
+        );
+      })}
+      {onDismiss && (
+        <>
+          <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-line" />
+          <Button
+            aria-label="Clear selection"
+            aria-keyshortcuts="Escape"
+            title="Clear selection (Esc)"
+            className={`${markupSwatchButton} text-ink-muted`}
+            onClick={onDismiss}
+          >
+            <CloseIcon size={16} />
+          </Button>
+        </>
+      )}
     </div>
   );
 }

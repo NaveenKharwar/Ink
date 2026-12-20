@@ -125,6 +125,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         minY: top - frame.top + 8, maxY: bottom - frame.top - 8,
       });
     };
+    let hadSelection = false;
     const updateSelection = () => {
       const chosen = window.getSelection();
       const range = chosen && !chosen.isCollapsed && chosen.rangeCount > 0 ? chosen.getRangeAt(0) : null;
@@ -132,9 +133,13 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)?.closest(".pdf-text-layer");
       if (range && layer && readerScroll.current?.contains(layer)) {
         selectedRange.current = range.cloneRange();
-        setAnnouncement("Text selected. Highlight colours are available.");
+        if (!hadSelection) {
+          hadSelection = true;
+          setAnnouncement("Text selected. Highlight colours are available.");
+        }
       } else if (!document.activeElement?.closest("[data-study-selection-chip]")) {
         selectedRange.current = null;
+        hadSelection = false;
       }
       measure();
     };
@@ -146,6 +151,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     const onScroll = (event: Event) => { if (event.target === readerScroll.current) scheduleMeasure(); };
     const clearSelection = () => {
       selectedRange.current = null;
+      hadSelection = false;
       setSelection(null);
     };
     document.addEventListener("selectionchange", updateSelection);
@@ -174,11 +180,23 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     const bounds = canvas.getBoundingClientRect();
     const group = `text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const lines = selectionRectsToStrokes(selectedTextRects(range, layer), bounds, { color, group, page });
-    const highlighted = lines.length > 0 && reader.onHighlightSelection(lines);
+    if (lines.length === 0) {
+      selectedRange.current = null;
+      window.getSelection()?.removeAllRanges();
+      setSelection(null);
+      setAnnouncement("Nothing to highlight.");
+      readerScroll.current?.focus({ preventScroll: true });
+      return;
+    }
+    const highlighted = reader.onHighlightSelection(lines);
+    if (!highlighted) {
+      setAnnouncement("Couldn’t save highlight.");
+      return;
+    }
     selectedRange.current = null;
     window.getSelection()?.removeAllRanges();
     setSelection(null);
-    setAnnouncement(highlighted ? `Highlighted ${lines.length} ${lines.length === 1 ? "line" : "lines"}.` : lines.length ? "" : "Nothing to highlight.");
+    setAnnouncement(`Highlighted ${lines.length} ${lines.length === 1 ? "line" : "lines"}.`);
     readerScroll.current?.focus({ preventScroll: true });
   };
 
@@ -266,7 +284,9 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
                 <SelectionHighlightChip
                   position={selection}
                   coarse={coarse}
+                  activeColor={reader.colors.highlight}
                   onHighlight={highlightSelection}
+                  onDismiss={dismissSelection}
                 />
               )}
             </>

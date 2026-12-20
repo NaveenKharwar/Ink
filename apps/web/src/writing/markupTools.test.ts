@@ -207,3 +207,32 @@ it("keeps the dotted lattice registered to scene coordinates through zoom and th
   assert.deepEqual(fitPreviewGrid(raster, 200, 200), { x: -10, y: 65, scale: 0.25 });
   assert.deepEqual(fitPreviewGrid(raster, 600, 100), { x: 190, y: 15, scale: 0.25 });
 });
+
+it("keeps the selection highlight chip visible and clamped across viewport cases", async () => {
+  const { placeSelectionChip } = await import("./markupTools.js");
+  const size = { width: 220, height: 52 };
+  // Fine pointer prefers above when it fits.
+  assert.deepEqual(
+    placeSelectionChip({ x: 300, top: 200, bottom: 220, minX: 8, maxX: 600, minY: 60, maxY: 500 }, size, false),
+    { left: 190, top: 140 },
+  );
+  // Fine pointer flips below near the top edge.
+  assert.deepEqual(
+    placeSelectionChip({ x: 300, top: 70, bottom: 90, minX: 8, maxX: 600, minY: 60, maxY: 500 }, size, false),
+    { left: 190, top: 98 },
+  );
+  // Coarse pointer prefers below with clearance for native selection handles.
+  assert.deepEqual(
+    placeSelectionChip({ x: 300, top: 200, bottom: 220, minX: 8, maxX: 600, minY: 60, maxY: 500 }, size, true),
+    { left: 190, top: 248 },
+  );
+  // Tall selection exceeding the viewport stays clamped inside instead of hidden.
+  assert.deepEqual(
+    placeSelectionChip({ x: 20, top: 60, bottom: 495, minX: 8, maxX: 280, minY: 60, maxY: 500 }, size, false),
+    { left: 8, top: 68 },
+  );
+  assert.deepEqual(
+    placeSelectionChip({ x: 500, top: 60, bottom: 495, minX: 8, maxX: 280, minY: 60, maxY: 500 }, size, true),
+    { left: 60, top: 448 },
+  );
+});
