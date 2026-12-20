@@ -784,9 +784,9 @@ function PictureViewer({
           ) : url === "failed" ? (
             <span className="text-[13px] text-ink-muted">This picture couldn’t be loaded.</span>
           ) : (
-            <div role="status" aria-label="Loading the picture" className="relative flex h-full max-h-[480px] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-md bg-ground">
+            <div className="relative flex h-full max-h-[480px] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-md bg-ground">
               {picture.preview && (
-                <img src={picture.preview} alt="" aria-hidden="true" className="h-full w-full scale-110 object-cover blur-md" />
+                <img src={picture.preview} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />
               )}
               <Loader delayMs={150} size={20} label="Loading the picture" className="relative" />
             </div>
@@ -864,8 +864,8 @@ function LibraryPdfViewer({ item, userId, wide, added, onClose, onOpenPiece, onD
           <Button onClick={retry}>Retry</Button>
         </div>
           : pdf.status === "error" ? <p role="alert">This PDF couldn’t be displayed.</p>
-          : pdf.status === "loading" ? <ScreenLoader label="Opening PDF" className="min-h-36" />
-          : <div className="mx-auto max-w-[640px]"><PdfPage document={pdf.document} number={page} /></div>}
+          : pdf.status === "loading" ? <ScreenLoader label="Opening PDF" className="min-h-full" />
+          : <div className="mx-auto flex min-h-full max-w-[640px] flex-col justify-center"><PdfPage document={pdf.document} number={page} /></div>}
       </div>
       <FileViewerNavigation label="page"
         previous={page > 1 ? () => changePage(page - 1) : undefined}

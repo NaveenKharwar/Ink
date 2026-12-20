@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNearScreen } from "../lib/useNearScreen";
-import { Loader } from "../ui/Loader";
+import { Skeleton } from "../ui/Skeleton";
 import { DocumentIcon } from "./icons";
 import { FileThumbnail } from "./PictureTile";
 import type { PdfThumbnailCache } from "./pdfThumbnails";
@@ -22,6 +22,6 @@ export function PdfTileThumbnail({ cache, id, compact }: { cache: PdfThumbnailCa
   }, [near, cache, id]);
 
   return <FileThumbnail host={host} source={source} kind="PDF" compact={compact} hoverScale={!compact}
-    fallback={near && source === undefined ? <Loader size={compact ? 12 : 18} delayMs={200} label="Loading PDF preview" />
-      : <DocumentIcon size={compact ? 18 : 26} />} />;
+    fallback={source === null ? <DocumentIcon size={compact ? 18 : 26} />
+      : <Skeleton className="h-full w-full rounded-none" />} />;
 }
