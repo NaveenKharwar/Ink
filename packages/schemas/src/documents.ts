@@ -41,3 +41,16 @@ export const studyDocument = documentItem.extend({
 });
 export type StudyStroke = z.infer<typeof studyStroke>;
 export type StudyDocument = z.infer<typeof studyDocument>;
+
+export const STUDY_SHEETS_FIELD = "studySheets";
+
+export const studySheet = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(200),
+  anchor: z.array(z.number().int().min(0).max(255)).min(1).max(128).optional(),
+  order: z.number().int().nonnegative().optional(),
+  previewHeight: z.number().int().min(160).max(800).optional(),
+  previewWidth: z.number().int().min(50).max(200).optional(),
+  scene: z.string().max(4_000_000).optional()
+});
+export type StudySheet = z.infer<typeof studySheet>;

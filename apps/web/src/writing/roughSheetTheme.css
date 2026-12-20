@@ -1,0 +1,98 @@
+/* Theme Excalidraw with Ink's active Paper, Saffron, or Night tokens. */
+.ink-rough-sheet .excalidraw {
+  --ui-font: var(--font-sans);
+  --color-primary: var(--accent);
+  --color-primary-hover: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  --color-primary-darker: color-mix(in srgb, var(--accent) 82%, var(--ink));
+  --color-primary-darkest: color-mix(in srgb, var(--accent) 72%, var(--ink));
+  --color-primary-light: var(--accent-soft);
+  --color-primary-light-darker: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --color-surface-primary-container: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --color-on-primary-container: var(--accent);
+  --color-selection: color-mix(in srgb, var(--accent) 45%, transparent);
+  --color-on-surface: var(--ink);
+  --text-primary-color: var(--ink);
+  --default-bg-color: var(--surface);
+  --island-bg-color: var(--surface);
+  --popup-bg-color: var(--surface);
+  --popup-secondary-bg-color: var(--ground);
+  --sidebar-bg-color: var(--surface);
+  --input-bg-color: var(--surface);
+  --input-hover-bg-color: var(--surface-hover);
+  --color-surface-lowest: var(--surface);
+  --color-surface-low: var(--sheet);
+  --color-surface-mid: var(--ground);
+  --color-surface-high: var(--surface-hover);
+  --default-border-color: var(--line);
+  --dialog-border-color: var(--line-strong);
+  --list-border-color: var(--line);
+  --sidebar-border-color: var(--line);
+  --button-border: var(--line);
+  --button-hover-border: var(--line-strong);
+  --button-active-border: var(--accent);
+  --input-border-color: var(--line-strong);
+  --color-border-outline: var(--line-strong);
+  --color-border-outline-variant: var(--line);
+  --shadow-island: var(--shadow-menu);
+  --modal-shadow: var(--shadow-dialog);
+  --sidebar-shadow: var(--shadow-side-r);
+  --border-radius-lg: 14px;
+  --border-radius-md: 10px;
+}
+
+.ink-rough-sheet .excalidraw .Island {
+  border: 1px solid var(--line);
+}
+
+/* Ink provides its own bottom floating pill and top-right close button.
+   Hide Excalidraw's top toolbar, 3-dot menu, Library, Help, bottom bar, and external links. */
+.ink-rough-sheet-editor .excalidraw .App-menu_top,
+.ink-rough-sheet-editor .excalidraw .App-top-bar,
+.ink-rough-sheet-editor .excalidraw .App-toolbar--mobile,
+.ink-rough-sheet-editor .excalidraw .App-menu_bottom,
+.ink-rough-sheet-editor .excalidraw .layer-ui__wrapper__top-right,
+.ink-rough-sheet-editor .excalidraw .layer-ui__wrapper__footer,
+.ink-rough-sheet-editor .excalidraw .layer-ui__wrapper__footer-right,
+.ink-rough-sheet-editor .excalidraw .App-bottom-bar,
+.ink-rough-sheet-editor .excalidraw .help-icon,
+.ink-rough-sheet-editor .excalidraw .HelpButton,
+.ink-rough-sheet-editor .excalidraw .sidebar-trigger,
+.ink-rough-sheet-editor .excalidraw .main-menu-trigger,
+.ink-rough-sheet-editor .excalidraw button[aria-label="Help"],
+.ink-rough-sheet-editor .excalidraw button[aria-label="Library"],
+.ink-rough-sheet-editor .excalidraw input[aria-label="Library"],
+.ink-rough-sheet-editor .excalidraw a[href*="excalidraw.com"],
+.ink-rough-sheet-editor .excalidraw a[href*="github.com/excalidraw"],
+.ink-rough-sheet-editor .excalidraw .Island.App-toolbar__extra-tools-trigger,
+.ink-rough-sheet-editor .excalidraw .FixedSideContainer_side_top .excalidraw-eye-dropper-trigger,
+.ink-rough-sheet-editor .excalidraw .FixedSideContainer_side_top > .Stack {
+  display: none !important;
+}
+
+/* Keep inline card previews clean without floating Excalidraw controls. */
+.ink-rough-sheet-preview .excalidraw .layer-ui__wrapper,
+.ink-rough-sheet-preview .excalidraw .App-bottom-bar,
+.ink-rough-sheet-preview .excalidraw .App-menu_bottom,
+.ink-rough-sheet-preview .excalidraw .layer-ui__wrapper__footer,
+.ink-rough-sheet-preview .excalidraw .layer-ui__wrapper__top-right {
+  display: none !important;
+}
+
+.ink-rough-sheet .excalidraw.theme--dark {
+  --default-bg-color: var(--surface);
+  --island-bg-color: var(--surface);
+  --popup-bg-color: var(--surface);
+  --sidebar-bg-color: var(--surface);
+  --color-surface-lowest: var(--surface);
+  --color-surface-low: var(--sheet);
+  --color-surface-mid: var(--ground);
+  --color-surface-high: var(--surface-hover);
+  --color-primary: var(--accent);
+  --color-on-primary-container: var(--accent);
+  --color-surface-primary-container: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  --color-on-surface: var(--ink);
+  --text-primary-color: var(--ink);
+  --default-border-color: var(--line);
+  --color-border-outline-variant: var(--line);
+  --shadow-island: var(--shadow-menu);
+}

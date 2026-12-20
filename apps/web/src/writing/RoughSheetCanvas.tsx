@@ -1,0 +1,436 @@
+import { Excalidraw } from "@excalidraw/excalidraw";
+import "@excalidraw/excalidraw/index.css";
+import "./roughSheetTheme.css";
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
+import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "../ui/Button";
+import { TrashIcon } from "../ui/TrashIcon";
+import { PenNibIcon } from "./icons";
+import { MarkupSwatch, markupSwatchButton } from "./MarkupControls";
+import { studyPillIconClass } from "./StudySurface";
+
+type SheetTool = "selection" | "hand" | "freedraw" | "rectangle" | "ellipse" | "arrow" | "line" | "text" | "eraser";
+
+const CANVAS_BACKGROUNDS = [
+  ["Paper", "#fcfcfa"],
+  ["Stone", "#ebebe7"],
+  ["Saffron", "#fffaf0"],
+  ["Warm cream", "#f4e2bd"],
+  ["Night", "#1c1a17"],
+] as const;
+
+const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text-on-ink`;
+const iconProps = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+
+const SelectIcon = () => (
+  <svg {...iconProps}>
+    <path d="M5 3l14 9-6.5 1.5L9.5 20 5 3z" />
+  </svg>
+);
+const HandIcon = () => (
+  <svg {...iconProps}>
+    <path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10V5a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 20a6 6 0 0 0 11-3.3V11a2 2 0 0 0-4 0" />
+  </svg>
+);
+const RectIcon = () => (
+  <svg {...iconProps}>
+    <rect x="4" y="6" width="16" height="12" rx="2" />
+  </svg>
+);
+const EllipseIcon = () => (
+  <svg {...iconProps}>
+    <ellipse cx="12" cy="12" rx="8" ry="6.5" />
+  </svg>
+);
+const ArrowIcon = () => (
+  <svg {...iconProps}>
+    <path d="M5 19L19 5M11 5h8v8" />
+  </svg>
+);
+const LineIcon = () => (
+  <svg {...iconProps}>
+    <path d="M5 19L19 5" />
+  </svg>
+);
+const TextIcon = () => (
+  <svg {...iconProps}>
+    <path d="M5 6h14M12 6v13M9 19h6" />
+  </svg>
+);
+const EraserIcon = () => (
+  <svg {...iconProps}>
+    <path d="M20 20H9l-5-5a2 2 0 0 1 0-2.8l8.2-8.2a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20" />
+    <path d="M7.5 8.5l8 8" />
+  </svg>
+);
+const GridIcon = () => (
+  <svg {...iconProps}>
+    <path d="M4 9h16M4 15h16M9 4v16M15 4v16" />
+  </svg>
+);
+
+const SHEET_TOOLS: ReadonlyArray<{ id: SheetTool; label: string; icon: () => React.ReactNode }> = [
+  { id: "selection", label: "Select", icon: SelectIcon },
+  { id: "hand", label: "Pan", icon: HandIcon },
+  { id: "freedraw", label: "Pen", icon: () => <PenNibIcon size={18} /> },
+  { id: "rectangle", label: "Rectangle", icon: RectIcon },
+  { id: "ellipse", label: "Ellipse", icon: EllipseIcon },
+  { id: "arrow", label: "Arrow", icon: ArrowIcon },
+  { id: "line", label: "Line", icon: LineIcon },
+  { id: "text", label: "Text", icon: TextIcon },
+  { id: "eraser", label: "Eraser", icon: EraserIcon },
+];
+
+type ScenePayload = {
+  elements: readonly OrderedExcalidrawElement[];
+  appState?: { viewBackgroundColor?: string; gridModeEnabled?: boolean };
+  files?: BinaryFiles;
+};
+
+function readInkTheme(): "light" | "dark" {
+  if (typeof document === "undefined") return "light";
+  const scheme = document.documentElement.dataset.scheme;
+  if (scheme === "night") return "dark";
+  if (scheme === "paper" || scheme === "saffron") return "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function readInkSurface(): string {
+  if (typeof document === "undefined") return "#fcfcfa";
+  return getComputedStyle(document.documentElement).getPropertyValue("--surface").trim() || "#fcfcfa";
+}
+
+function parseScene(raw?: string): ExcalidrawInitialDataState {
+  const fallbackBg = readInkSurface();
+  if (!raw) return { appState: { viewBackgroundColor: fallbackBg } };
+  try {
+    const parsed = JSON.parse(raw) as Partial<ScenePayload>;
+    if (!parsed || !Array.isArray(parsed.elements)) return { appState: { viewBackgroundColor: fallbackBg } };
+    return {
+      elements: parsed.elements,
+      appState: {
+        viewBackgroundColor: parsed.appState?.viewBackgroundColor ?? fallbackBg,
+        gridModeEnabled: Boolean(parsed.appState?.gridModeEnabled),
+      },
+      files: parsed.files && typeof parsed.files === "object" ? parsed.files : undefined,
+      scrollToContent: true,
+    };
+  } catch {
+    return { appState: { viewBackgroundColor: fallbackBg } };
+  }
+}
+
+function serializeScene(
+  elements: readonly OrderedExcalidrawElement[],
+  appState: AppState,
+  files: BinaryFiles,
+  gridModeEnabled: boolean,
+): string {
+  const payload: ScenePayload = {
+    elements,
+    appState: {
+      viewBackgroundColor: appState.viewBackgroundColor,
+      gridModeEnabled,
+    },
+    files,
+  };
+  return JSON.stringify(payload);
+}
+
+export default function RoughSheetCanvas({
+  scene,
+  onSceneChange,
+  readOnly = false,
+  previewHeight = 220,
+}: {
+  scene?: string;
+  onSceneChange?: (next: string) => void;
+  readOnly?: boolean;
+  previewHeight?: number;
+}) {
+  const [theme, setTheme] = useState<"light" | "dark">(readInkTheme);
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
+  const [canvasBg, setCanvasBg] = useState<string>(() => parseScene(scene).appState?.viewBackgroundColor ?? readInkSurface());
+  const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(parseScene(scene).appState?.gridModeEnabled));
+  const showGridRef = useRef(showGrid);
+  showGridRef.current = showGrid;
+  const [bgOpen, setBgOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const bgButtonRef = useRef<HTMLButtonElement>(null);
+  const resetButtonRef = useRef<HTMLButtonElement>(null);
+  const bgPanelId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const initialData = useMemo(() => parseScene(scene), [readOnly ? scene : undefined]);
+  const lastSavedRef = useRef(scene ?? "");
+  const pendingRef = useRef<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onChangeRef = useRef(onSceneChange);
+  onChangeRef.current = onSceneChange;
+
+  useEffect(() => {
+    const update = () => setTheme(readInkTheme());
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-scheme"] });
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    media.addEventListener("change", update);
+    return () => {
+      observer.disconnect();
+      media.removeEventListener("change", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!readOnly && api) {
+      api.setActiveTool({ type: "freedraw" });
+    }
+  }, [api, readOnly]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (pendingRef.current !== null && onChangeRef.current) {
+        onChangeRef.current(pendingRef.current);
+        pendingRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const elements = initialData.elements;
+    const node = containerRef.current;
+    if (!readOnly || !api || !elements?.length || !node) return;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        api.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.85 });
+      });
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [api, initialData, readOnly]);
+
+  const flushScene = (serialized: string) => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    pendingRef.current = null;
+    lastSavedRef.current = serialized;
+    onChangeRef.current?.(serialized);
+  };
+
+  const selectTool = (tool: SheetTool) => {
+    setBgOpen(false);
+    setConfirmReset(false);
+    setActiveTool(tool);
+    api?.setActiveTool({ type: tool });
+  };
+
+  const changeBackground = (color: string) => {
+    setCanvasBg(color);
+    api?.updateScene({ appState: { viewBackgroundColor: color } });
+    if (api) {
+      const serialized = JSON.stringify({
+        elements: api.getSceneElements(),
+        appState: { viewBackgroundColor: color, gridModeEnabled: showGrid },
+        files: api.getFiles(),
+      } satisfies ScenePayload);
+      flushScene(serialized);
+    }
+  };
+
+  const toggleGrid = () => {
+    const next = !showGrid;
+    showGridRef.current = next;
+    setShowGrid(next);
+    setBgOpen(false);
+    setConfirmReset(false);
+    if (api) {
+      const serialized = JSON.stringify({
+        elements: api.getSceneElements(),
+        appState: { viewBackgroundColor: canvasBg, gridModeEnabled: next },
+        files: api.getFiles(),
+      } satisfies ScenePayload);
+      flushScene(serialized);
+    }
+  };
+
+  const resetCanvas = () => {
+    api?.resetScene();
+    const bg = canvasBg || readInkSurface();
+    api?.updateScene({ appState: { viewBackgroundColor: bg } });
+    flushScene(JSON.stringify({ elements: [], appState: { viewBackgroundColor: bg, gridModeEnabled: showGrid }, files: {} }));
+    setConfirmReset(false);
+    requestAnimationFrame(() => resetButtonRef.current?.focus());
+  };
+
+  const handleChange = (
+    elements: readonly OrderedExcalidrawElement[],
+    appState: AppState,
+    files: BinaryFiles,
+  ) => {
+    if (readOnly || !onChangeRef.current) return;
+    if (appState.viewBackgroundColor && appState.viewBackgroundColor !== canvasBg) {
+      setCanvasBg(appState.viewBackgroundColor);
+    }
+    const toolType = appState.activeTool?.type;
+    if (toolType && SHEET_TOOLS.some((entry) => entry.id === toolType) && toolType !== activeTool) {
+      setActiveTool(toolType as SheetTool);
+    }
+    const serialized = serializeScene(elements, appState, files, showGridRef.current);
+    if (serialized === lastSavedRef.current) return;
+    lastSavedRef.current = serialized;
+    pendingRef.current = serialized;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      if (pendingRef.current !== null && onChangeRef.current) {
+        onChangeRef.current(pendingRef.current);
+        pendingRef.current = null;
+      }
+    }, 400);
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className={readOnly ? "ink-rough-sheet ink-rough-sheet-preview pointer-events-none w-full" : "ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"}
+      style={readOnly ? { height: previewHeight } : undefined}
+    >
+      <Excalidraw
+        key={readOnly ? scene ?? "empty" : "editor"}
+        excalidrawAPI={setApi}
+        initialData={initialData}
+        theme={theme}
+        gridModeEnabled={readOnly ? Boolean(initialData.appState?.gridModeEnabled) : showGrid}
+        viewModeEnabled={readOnly}
+        zenModeEnabled={readOnly}
+        onChange={readOnly ? undefined : handleChange}
+        UIOptions={{
+          canvasActions: {
+            changeViewBackgroundColor: false,
+            clearCanvas: false,
+            export: false,
+            loadScene: false,
+            saveAsImage: false,
+            saveToActiveFile: false,
+            toggleTheme: false,
+          },
+        }}
+      />
+      {!readOnly && (
+        <div
+          className="pointer-events-none absolute inset-x-3 bottom-3 z-40 flex flex-col items-center gap-2 pb-[env(safe-area-inset-bottom)]"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            if (bgOpen) {
+              event.preventDefault();
+              event.stopPropagation();
+              setBgOpen(false);
+              bgButtonRef.current?.focus();
+            } else if (confirmReset) {
+              event.preventDefault();
+              event.stopPropagation();
+              setConfirmReset(false);
+              resetButtonRef.current?.focus();
+            }
+          }}
+        >
+          {bgOpen && (
+            <div
+              id={bgPanelId}
+              role="group"
+              aria-label="Canvas background"
+              className="pointer-events-auto flex items-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
+            >
+              {CANVAS_BACKGROUNDS.map(([label, color]) => (
+                <Button
+                  key={color}
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={canvasBg.toLowerCase() === color.toLowerCase()}
+                  className={`${markupSwatchButton} aria-pressed:bg-row-hover aria-pressed:ring-2 aria-pressed:ring-accent`}
+                  onClick={() => changeBackground(color)}
+                >
+                  <MarkupSwatch color={color} />
+                </Button>
+              ))}
+            </div>
+          )}
+          {confirmReset && (
+            <div
+              role="group"
+              aria-label="Confirm reset canvas"
+              className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-1.5 pl-4 font-sans text-[13px] text-ink shadow-[var(--shadow-menu)]"
+            >
+              <span>Reset canvas?</span>
+              <Button look="main" className="h-9! rounded-full! px-3! text-[13px]" onClick={resetCanvas}>
+                Reset
+              </Button>
+              <Button className="h-9! rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={() => { setConfirmReset(false); resetButtonRef.current?.focus(); }}>
+                Cancel
+              </Button>
+            </div>
+          )}
+          <div
+            role="group"
+            aria-label="Sheet tools"
+            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
+          >
+            {SHEET_TOOLS.map(({ id, label, icon }) => (
+              <Button
+                key={id}
+                aria-label={label}
+                title={label}
+                aria-pressed={activeTool === id}
+                className={toolButton}
+                onClick={() => selectTool(id)}
+              >
+                {icon()}
+              </Button>
+            ))}
+            <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
+            <Button
+              aria-label="Show grid"
+              title="Show grid"
+              aria-pressed={showGrid}
+              className={toolButton}
+              onClick={toggleGrid}
+            >
+              <GridIcon />
+            </Button>
+            <Button
+              ref={bgButtonRef}
+              aria-label="Canvas background"
+              title="Canvas background"
+              aria-expanded={bgOpen}
+              aria-controls={bgPanelId}
+              className={markupSwatchButton}
+              onClick={() => { setConfirmReset(false); setBgOpen((open) => !open); }}
+            >
+              <MarkupSwatch color={canvasBg} />
+            </Button>
+            <Button
+              ref={resetButtonRef}
+              aria-label="Reset canvas"
+              title="Reset canvas"
+              aria-expanded={confirmReset}
+              className={`${studyPillIconClass} text-ink-muted hover:text-danger`}
+              onClick={() => { setBgOpen(false); setConfirmReset((open) => !open); }}
+            >
+              <TrashIcon size={18} />
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

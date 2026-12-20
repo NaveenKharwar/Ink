@@ -1,5 +1,5 @@
 import type { CoverStyle } from "@ink/schemas";
-import { docToPlainText, studyDocument, META_FIELD, STUDY_DOCUMENTS_FIELD, type DocumentItem, type StudyDocument, type EditorDoc, type PieceStyle } from "@ink/schemas";
+import { docToPlainText, studyDocument, studySheet, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
@@ -162,22 +162,33 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   });
 
   const studyDocuments = ydoc.getMap(STUDY_DOCUMENTS_FIELD);
+  const studySheets = ydoc.getMap(STUDY_SHEETS_FIELD);
   useEffect(() => {
     if (!studyPreview) return;
     let previous = new Set<string>();
     const restore = () => {
-      const saved = new Map<string, StudyDocument>();
+      const savedDocs = new Map<string, StudyDocument>();
       studyDocuments.forEach((value, id) => {
         const result = studyDocument.safeParse(value);
-        if (result.success) saved.set(id, result.data);
+        if (result.success) savedDocs.set(id, result.data);
       });
+      const savedSheets = new Map<string, StudySheet>();
+      studySheets.forEach((value, id) => {
+        const result = studySheet.safeParse(value);
+        if (result.success) savedSheets.set(id, result.data);
+      });
+      const savedIds = new Set([...savedDocs.keys(), ...savedSheets.keys()]);
       const current = studyWidgetKey.getState(editor.state) ?? [];
       const doc = editor.state.doc;
       const anchored = new Map(current.map(({ id, pos }) => [id, pos]));
-      const durable = [...saved].map(([id, file]) => ({
-        id,
-        pos: resolveStudyPosition(ydoc, doc, file.anchor) ?? anchored.get(id) ?? doc.content.size,
-        order: file.order ?? Number.MAX_SAFE_INTEGER
+      const entries = [
+        ...[...savedDocs].map(([id, file]) => ({ id, anchor: file.anchor, order: file.order })),
+        ...[...savedSheets].map(([id, sheet]) => ({ id, anchor: sheet.anchor, order: sheet.order })),
+      ];
+      const durable = entries.map((entry) => ({
+        id: entry.id,
+        pos: resolveStudyPosition(ydoc, doc, entry.anchor) ?? anchored.get(entry.id) ?? doc.content.size,
+        order: entry.order ?? Number.MAX_SAFE_INTEGER
       })).sort((a, b) => a.pos - b.pos || a.order - b.order || a.id.localeCompare(b.id));
       const atPosition = new Map<number, typeof durable>();
       for (const anchor of durable) {
@@ -186,7 +197,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         atPosition.set(anchor.pos, group);
       }
       const anchors = current.flatMap((anchor) => {
-        if (!saved.has(anchor.id)) return previous.has(anchor.id) ? [] : [anchor];
+        if (!savedIds.has(anchor.id)) return previous.has(anchor.id) ? [] : [anchor];
         const next = atPosition.get(anchor.pos)?.shift();
         return next ? [next] : [];
       });
@@ -196,7 +207,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       }
       setStudyResources((current) => {
         const updated = current.flatMap((resource) => {
-          const document = saved.get(resource.id);
+          const document = savedDocs.get(resource.id);
           if (document) return [{
             ...resource,
             documentId: document.id,
@@ -205,10 +216,18 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             previewHeight: document.previewHeight ?? resource.previewHeight,
             previewWidth: document.previewWidth ?? resource.previewWidth,
           }];
-          return resource.documentId ? [] : [resource];
+          const sheet = savedSheets.get(resource.id);
+          if (sheet) return [{
+            ...resource,
+            name: sheet.name,
+            scene: sheet.scene ?? resource.scene,
+            previewHeight: sheet.previewHeight ?? resource.previewHeight,
+            previewWidth: sheet.previewWidth ?? resource.previewWidth,
+          }];
+          return resource.documentId || resource.kind === "sheet" ? [] : [resource];
         });
         const present = new Set(updated.map(({ id }) => id));
-        for (const [id, document] of saved) {
+        for (const [id, document] of savedDocs) {
           if (!present.has(id)) updated.push({
             id,
             documentId: document.id,
@@ -219,9 +238,20 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             ...(document.previewWidth !== undefined ? { previewWidth: document.previewWidth } : {}),
           });
         }
+        for (const [id, sheet] of savedSheets) {
+          if (!present.has(id)) updated.push({
+            id,
+            name: sheet.name,
+            kind: "sheet",
+            strokes: [],
+            ...(sheet.scene !== undefined ? { scene: sheet.scene } : {}),
+            ...(sheet.previewHeight !== undefined ? { previewHeight: sheet.previewHeight } : {}),
+            ...(sheet.previewWidth !== undefined ? { previewWidth: sheet.previewWidth } : {}),
+          });
+        }
         return updated;
       });
-      previous = new Set(saved.keys());
+      previous = savedIds;
     };
     restore();
     let mounted = true;
@@ -238,27 +268,39 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       ydoc.transact(() => {
         const counts = new Map<number, number>();
         for (const { id, pos } of anchors) {
-          const saved = studyDocument.safeParse(studyDocuments.get(id));
-          if (!saved.success) continue;
+          const savedDoc = studyDocument.safeParse(studyDocuments.get(id));
+          if (savedDoc.success) {
+            const order = counts.get(pos) ?? 0;
+            counts.set(pos, order + 1);
+            const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
+            if (savedDoc.data.order === order && savedDoc.data.anchor?.length === anchor.length &&
+              anchor.every((byte, index) => savedDoc.data.anchor?.[index] === byte)) continue;
+            studyDocuments.set(id, { ...savedDoc.data, anchor, order });
+            continue;
+          }
+          const savedSheet = studySheet.safeParse(studySheets.get(id));
+          if (!savedSheet.success) continue;
           const order = counts.get(pos) ?? 0;
           counts.set(pos, order + 1);
           const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
-          if (saved.data.order === order && saved.data.anchor?.length === anchor.length &&
-            anchor.every((byte, index) => saved.data.anchor?.[index] === byte)) continue;
-          studyDocuments.set(id, { ...saved.data, anchor, order });
+          if (savedSheet.data.order === order && savedSheet.data.anchor?.length === anchor.length &&
+            anchor.every((byte, index) => savedSheet.data.anchor?.[index] === byte)) continue;
+          studySheets.set(id, { ...savedSheet.data, anchor, order });
         }
       }, studyMoveMeta);
     };
     studyDocuments.observe(onAttachments);
+    studySheets.observe(onAttachments);
     ydoc.on("update", onRemote);
     editor.on("transaction", persistMove);
     return () => {
       mounted = false;
       studyDocuments.unobserve(onAttachments);
+      studySheets.unobserve(onAttachments);
       ydoc.off("update", onRemote);
       editor.off("transaction", persistMove);
     };
-  }, [editor, studyDocuments, studyPreview, ydoc]);
+  }, [editor, studyDocuments, studySheets, studyPreview, ydoc]);
 
   const saveStudyMarks = (id: string, strokes: StudyResource["strokes"]) => {
     const saved = studyDocument.safeParse(studyDocuments.get(id));
@@ -269,17 +311,40 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   };
 
   const saveStudySize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
-    const saved = studyDocument.safeParse(studyDocuments.get(id));
-    if (!saved.success) return;
+    const savedDoc = studyDocument.safeParse(studyDocuments.get(id));
+    if (savedDoc.success) {
+      const next = {
+        ...savedDoc.data,
+        ...(size.previewHeight !== undefined ? { previewHeight: size.previewHeight } : {}),
+        ...(size.previewWidth !== undefined ? { previewWidth: size.previewWidth } : {}),
+      };
+      if (next.previewHeight === savedDoc.data.previewHeight && next.previewWidth === savedDoc.data.previewWidth) return;
+      ydoc.transact(() => {
+        studyDocuments.set(id, next);
+      }, studySizeMeta);
+      return;
+    }
+    const savedSheet = studySheet.safeParse(studySheets.get(id));
+    if (!savedSheet.success) return;
     const next = {
-      ...saved.data,
+      ...savedSheet.data,
       ...(size.previewHeight !== undefined ? { previewHeight: size.previewHeight } : {}),
       ...(size.previewWidth !== undefined ? { previewWidth: size.previewWidth } : {}),
     };
-    if (next.previewHeight === saved.data.previewHeight && next.previewWidth === saved.data.previewWidth) return;
+    if (next.previewHeight === savedSheet.data.previewHeight && next.previewWidth === savedSheet.data.previewWidth) return;
     ydoc.transact(() => {
-      studyDocuments.set(id, next);
+      studySheets.set(id, next);
     }, studySizeMeta);
+  };
+
+  const saveStudySheetScene = (id: string, scene: string) => {
+    const saved = studySheet.safeParse(studySheets.get(id));
+    if (!saved.success) return;
+    if (saved.data.scene === scene) return;
+    if (scene.length > 4_000_000) return;
+    ydoc.transact(() => {
+      studySheets.set(id, { ...saved.data, scene });
+    }, studyMarksMeta);
   };
 
   const attachStudyPdf = (id: string, file: DocumentItem) => {
@@ -303,7 +368,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   };
   const addStudySheet = () => {
     const id = crypto.randomUUID();
-    insertStudyWidgets([{ id, kind: "sheet", name: "Rough sheet", strokes: [] }]);
+    const item: StudyResource = { id, kind: "sheet", name: "Rough sheet", strokes: [] };
+    insertStudyWidgets([item]);
+    const anchors = studyWidgetKey.getState(editor.state) ?? [];
+    const pos = anchors.find((anchor) => anchor.id === id)?.pos ?? editor.state.doc.content.size;
+    const order = anchors.filter((anchor) => anchor.pos === pos && (studyDocuments.has(anchor.id) || studySheets.has(anchor.id))).length;
+    studySheets.set(id, { id, name: item.name, anchor: encodeStudyPosition(ydoc, editor.state.doc, pos), order });
     setStudyActive(id);
   };
 
@@ -465,7 +535,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             <LinkCard editor={editor} />
             <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />
             {studyPreview && style === "notes" && <>
-              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => studyDocuments.delete(id)} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} />
+              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => { studyDocuments.delete(id); studySheets.delete(id); }} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} />
             </>}
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
             <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />

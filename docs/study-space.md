@@ -1,0 +1,19 @@
+# Rough sheets and Excalidraw
+
+Rough sheets embed a blank drawing canvas inside a piece. Each sheet syncs with the piece through the existing Yjs document state (`studySheets`), so drawings persist across reloads and follow the writer's account across devices.
+
+## Credits
+
+Rough sheets are powered by **[Excalidraw](https://excalidraw.com/)** (`@excalidraw/excalidraw`), an open-source virtual whiteboard released under the **MIT License**.
+
+- Project: https://github.com/excalidraw/excalidraw
+- License: MIT (no license key, no watermark)
+
+Thank you to the Excalidraw team and contributors for building and maintaining it. Ink includes Excalidraw as part of the app at no additional charge on every plan.
+
+## How it works
+
+- `apps/web/src/writing/RoughSheetCanvas.tsx` loads `@excalidraw/excalidraw` dynamically so writers only download the bundle when they open or preview a rough sheet.
+- Inside a piece, the inline `StudyCard` displays a read-only preview (`viewModeEnabled`). Opening the card launches the full Excalidraw editor in a headless `Dialog` with a top-right close button.
+- The active Ink scheme (`paper`, `saffron`, or `night`) maps to Excalidraw's `light` or `dark` theme.
+- Scene changes (`elements`, `viewBackgroundColor`, and embedded `files`) serialize as JSON and save to the `studySheets` Yjs map after a short debounce.
