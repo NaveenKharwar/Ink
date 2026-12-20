@@ -183,3 +183,21 @@ it("rejects a whole multiline highlight at the mark limit without updating the p
     doc.destroy();
   }
 });
+
+it("keeps the dotted lattice registered to scene coordinates through zoom and thumbnail fitting", async () => {
+  const { roughGrid, fitPreviewGrid } = await import("./roughSheetGrid.js");
+  for (const scale of [0.01, 0.1, 0.25, 1, 3, 30]) {
+    const origin = { x: -17.4, y: 92.7, scale };
+    const grid = roughGrid(origin);
+    assert.ok(grid.step >= 12 - 1e-9);
+    const multiple = grid.step / (28 * scale);
+    assert.ok(Math.abs(multiple - Math.round(multiple)) < 1e-9);
+    for (const [coordinate, phase] of [[origin.x, grid.x], [origin.y, grid.y]]) {
+      const tiles = (coordinate! - phase! - grid.step / 2) / grid.step;
+      assert.ok(Math.abs(tiles - Math.round(tiles)) < 1e-9);
+    }
+  }
+  const raster = { x: -20, y: 30, width: 400, height: 200, scale: 0.5 };
+  assert.deepEqual(fitPreviewGrid(raster, 200, 200), { x: -10, y: 65, scale: 0.25 });
+  assert.deepEqual(fitPreviewGrid(raster, 600, 100), { x: 190, y: 15, scale: 0.25 });
+});

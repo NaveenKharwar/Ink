@@ -49,6 +49,8 @@
 .ink-rough-sheet-editor .excalidraw .App-menu_top,
 .ink-rough-sheet-editor .excalidraw .App-top-bar,
 .ink-rough-sheet-editor .excalidraw .App-toolbar--mobile,
+.ink-rough-sheet-editor .excalidraw .mobile-misc-tools-container,
+.ink-rough-sheet-editor .excalidraw .footer-center,
 .ink-rough-sheet-editor .excalidraw .App-menu_bottom,
 .ink-rough-sheet-editor .excalidraw .layer-ui__wrapper__top-right,
 .ink-rough-sheet-editor .excalidraw .layer-ui__wrapper__footer,
@@ -66,15 +68,6 @@
 .ink-rough-sheet-editor .excalidraw .Island.App-toolbar__extra-tools-trigger,
 .ink-rough-sheet-editor .excalidraw .FixedSideContainer_side_top .excalidraw-eye-dropper-trigger,
 .ink-rough-sheet-editor .excalidraw .FixedSideContainer_side_top > .Stack {
-  display: none !important;
-}
-
-/* Keep inline card previews clean without floating Excalidraw controls. */
-.ink-rough-sheet-preview .excalidraw .layer-ui__wrapper,
-.ink-rough-sheet-preview .excalidraw .App-bottom-bar,
-.ink-rough-sheet-preview .excalidraw .App-menu_bottom,
-.ink-rough-sheet-preview .excalidraw .layer-ui__wrapper__footer,
-.ink-rough-sheet-preview .excalidraw .layer-ui__wrapper__top-right {
   display: none !important;
 }
 

@@ -1,10 +1,11 @@
 import { parseStudyScene } from "@ink/schemas";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { roughSheetText } from "./studyPersistence";
+import { fitPreviewGrid, paintRoughGrid, roughGridColor, type PreviewTransform } from "./roughSheetGrid";
 
-type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[] };
+type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[]; transform?: PreviewTransform; renderedBackground?: string; dark?: boolean };
 const thumbnails = new Map<string, Promise<Thumbnail>>();
 const limit = 24;
 
@@ -21,19 +22,40 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
     const background = parsed.appState?.viewBackgroundColor;
     const grid = parsed.appState?.gridModeEnabled;
     const text = roughSheetText(parsed.elements);
-    if (!parsed.elements.some((element) => !element.isDeleted)) return { background, grid, text };
-    const { exportToBlob, getNonDeletedElements, restoreElements } = await import("@excalidraw/excalidraw");
-    const elements = restoreElements(parsed.elements as unknown as ExcalidrawElement[], null);
+    if (!parsed.elements.some((element) => !element.isDeleted)) return { background, grid, text, dark };
+    const { exportToCanvas, getCommonBounds, getNonDeletedElements, restoreElements } = await import("@excalidraw/excalidraw");
+    const elements = getNonDeletedElements(restoreElements(parsed.elements as unknown as ExcalidrawElement[], null));
+    const frames = new Set(elements.filter((element) => element.type === "frame").map((element) => element.id));
+    const rootElements = elements.filter((element) => frames.has(element.id) || !element.frameId || !frames.has(element.frameId));
+    const [, , maxX, maxY] = getCommonBounds(rootElements);
+    const padding = 16;
+    let transform: PreviewTransform | undefined;
     const settings: Partial<AppState> = { viewBackgroundColor: background, exportBackground: true, exportWithDarkMode: dark };
-    const image = await exportToBlob({
-      elements: getNonDeletedElements(elements),
+    const canvas = await exportToCanvas({
+      elements,
       appState: settings,
       files: (parsed.files ?? {}) as BinaryFiles,
-      maxWidthOrHeight: maxSize,
-      exportPadding: 16,
-      mimeType: "image/png",
+      exportPadding: padding,
+      getDimensions(width: number, height: number) {
+        const scale = Math.min(1, maxSize / Math.max(width, height));
+        const rasterWidth = Math.max(1, Math.trunc(width * scale));
+        const rasterHeight = Math.max(1, Math.trunc(height * scale));
+        // Export fits the root elements, with optional frame labels above them.
+        // Its actual dimensions include padding on both sides and the label space.
+        transform = {
+          x: (width - maxX - padding) * scale,
+          y: (height - maxY - padding) * scale,
+          scale, width: rasterWidth, height: rasterHeight,
+        };
+        return { width: rasterWidth, height: rasterHeight, scale };
+      },
     });
-    return { image, background, grid, text };
+    const pixel = canvas.getContext("2d")?.getImageData(0, 0, 1, 1).data;
+    const renderedBackground = pixel ? `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})` : undefined;
+    const image = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob: Blob | null) => blob ? resolve(blob) : reject(new Error("Could not render rough sheet")), "image/png");
+    });
+    return { image, background, renderedBackground, grid, text, transform, dark };
   })().catch((error: unknown) => {
     if (thumbnails.get(key) === thumbnail) thumbnails.delete(key);
     throw error;
@@ -57,6 +79,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
   height: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const element = host.current;
@@ -66,7 +89,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
     return () => observer.disconnect();
   }, []);
   const [size, setSize] = useState<{ width: number; height: number; scheme: string }>();
-  const [preview, setPreview] = useState<{ url?: string; grid?: boolean; background?: string; text?: string[]; error?: boolean }>();
+  const [preview, setPreview] = useState<Omit<Thumbnail, "image"> & { url?: string; error?: boolean }>();
 
   useEffect(() => {
     const element = host.current;
@@ -106,7 +129,8 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
     void loadThumbnail(key, scene, Math.min(768, Math.max(width, height) * 2), scheme === "night").then((result) => {
       if (!active) return;
       const url = result.image && URL.createObjectURL(result.image);
-      setPreview({ url, grid: result.grid, background: result.background, text: result.text });
+      const { image: _image, ...metadata } = result;
+      setPreview({ url, ...metadata });
     }, () => {
       if (active) setPreview({ error: true, text: roughSheetText(parseStudyScene(scene)?.elements ?? []) });
     });
@@ -116,8 +140,25 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
   const url = preview?.url;
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
+  useLayoutEffect(() => {
+    const element = host.current;
+    const grid = overlay.current;
+    if (!element || !grid || !visible) return;
+    const paint = () => {
+      const { clientWidth: width, clientHeight: height } = element;
+      if (!width || !height) return;
+      paintRoughGrid(grid, preview?.transform
+        ? fitPreviewGrid(preview.transform, width, height)
+        : { x: 0, y: 0, scale: 1 });
+    };
+    paint();
+    const observer = new ResizeObserver(paint);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [preview, visible]);
+
   return (
-    <div ref={host} className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.background }}>
+    <div ref={host} className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.renderedBackground ?? preview?.background }}>
       {preview?.url &&
         <img src={preview.url} alt="Rough sheet drawing" className="block h-full w-full object-contain" draggable={false} />}
       {!!preview?.text?.length && (
@@ -125,7 +166,8 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
           {preview.text.map((text, index) => <li key={index}>{text}</li>)}
         </ul>
       )}
-      {preview?.grid && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle,color-mix(in_srgb,var(--ink)_25%,transparent)_1px,transparent_1px)] bg-size-[28px_28px]" />}
+      {preview?.grid && <div ref={overlay} data-rough-dot-grid aria-hidden="true" className="pointer-events-none absolute inset-0"
+        style={{ backgroundImage: `radial-gradient(circle, ${roughGridColor(preview.background ?? "#fcfcfa", !!preview.dark && !!preview.url)} var(--rough-grid-radius, 1.35px), transparent var(--rough-grid-radius, 1.35px))` }} />}
       {preview?.error && <p className="m-0 p-4 font-sans text-sm text-ink">Open the rough sheet to view the drawing.</p>}
     </div>
   );

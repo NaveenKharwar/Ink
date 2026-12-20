@@ -1,6 +1,6 @@
 import { parseStudyScene } from "@ink/schemas";
 import { downloadStudyJson } from "./StudyRecovery";
-import { Excalidraw } from "@excalidraw/excalidraw";
+import { Excalidraw, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import "./roughSheetTheme.css";
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
@@ -13,6 +13,7 @@ import { PenNibIcon } from "./icons";
 import { MarkupSwatch, markupSwatchButton, pressedSwatch } from "./MarkupControls";
 import { studyPillIconClass } from "./StudySurface";
 import { roughSheetText } from "./studyPersistence";
+import { paintRoughGrid, roughGridColor } from "./roughSheetGrid";
 
 type SheetTool = "selection" | "hand" | "freedraw" | "rectangle" | "ellipse" | "arrow" | "line" | "text" | "eraser";
 
@@ -122,17 +123,6 @@ function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
   };
 }
 
-function isDarkColor(hex: string): boolean {
-  const clean = hex.replace("#", "");
-  if (clean.length !== 6) return false;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return (r * 299 + g * 587 + b * 114) / 1000 < 128;
-}
-
-const GRID_STEP = 28;
-
 export type RoughSheetEscape = (target: EventTarget | null) => "handled" | "delegate" | undefined;
 
 type CanvasProps = {
@@ -163,19 +153,19 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
   const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
   const [canvasBg, setCanvasBg] = useState<string>(() => initialData.appState?.viewBackgroundColor ?? readInkSurface());
   const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(initialData.appState?.gridModeEnabled));
-  const viewport = useRef({ x: 0, y: 0, zoom: 1 });
+  const viewport = useRef<Pick<AppState, "scrollX" | "scrollY" | "offsetLeft" | "offsetTop" | "zoom"> | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const gridFrame = useRef(0);
   const paintGrid = () => {
     if (!grid.current || gridFrame.current) return;
     gridFrame.current = requestAnimationFrame(() => {
       gridFrame.current = 0;
-      const { x, y, zoom } = viewport.current;
-      const step = Math.max(12, Math.min(80, GRID_STEP * zoom));
-      const radius = Math.max(1.1, Math.min(2.2, 1.35 * Math.sqrt(zoom)));
-      grid.current?.style.setProperty("--rough-grid-size", `${step}px`);
-      grid.current?.style.setProperty("--rough-grid-radius", `${radius}px`);
-      grid.current?.style.setProperty("--rough-grid-position", `${(x * zoom) % step}px ${(y * zoom) % step}px`);
+      const element = grid.current;
+      const state = viewport.current;
+      if (!element || !state) return;
+      const { x, y } = sceneCoordsToViewportCoords({ sceneX: 0, sceneY: 0 }, state);
+      const bounds = element.getBoundingClientRect();
+      paintRoughGrid(element, { x: x - bounds.left, y: y - bounds.top, scale: state.zoom.value });
     });
   };
   const showGridRef = useRef(showGrid);
@@ -255,7 +245,23 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
     };
   }, []);
 
-  useLayoutEffect(() => { if (showGrid) paintGrid(); }, [showGrid]);
+  useLayoutEffect(() => {
+    if (!showGrid || !api || !root.current) return;
+    paintGrid();
+    const observer = new ResizeObserver(paintGrid);
+    observer.observe(root.current);
+    const unsubscribe = api.onScrollChange((scrollX, scrollY, zoom) => {
+      const { offsetLeft, offsetTop } = api.getAppState();
+      viewport.current = { scrollX, scrollY, zoom, offsetLeft, offsetTop };
+      paintGrid();
+    });
+    window.addEventListener("resize", paintGrid);
+    return () => {
+      observer.disconnect();
+      unsubscribe();
+      window.removeEventListener("resize", paintGrid);
+    };
+  }, [showGrid, api]);
 
   const queueScene = (elements: readonly OrderedExcalidrawElement[], background: string, files: BinaryFiles) => {
     const saved = previous.current;
@@ -364,12 +370,13 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
   ) => {
     const background = appState.viewBackgroundColor || canvasBg;
     if (background !== canvasBg) setCanvasBg(background);
-    const x = appState.scrollX ?? 0;
-    const y = appState.scrollY ?? 0;
-    const zoom = appState.zoom?.value ?? 1;
     const last = viewport.current;
-    if (last.x !== x || last.y !== y || last.zoom !== zoom) {
-      viewport.current = { x, y, zoom };
+    if (!last || last.scrollX !== appState.scrollX || last.scrollY !== appState.scrollY ||
+        last.offsetLeft !== appState.offsetLeft || last.offsetTop !== appState.offsetTop || last.zoom.value !== appState.zoom.value) {
+      viewport.current = {
+        scrollX: appState.scrollX, scrollY: appState.scrollY,
+        offsetLeft: appState.offsetLeft, offsetTop: appState.offsetTop, zoom: appState.zoom,
+      };
       paintGrid();
     }
     const toolType = appState.activeTool?.type;
@@ -379,9 +386,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
     queueScene(elements, background, files);
   };
 
-  // The dark-theme canvas filter inverts the surface beneath the dots.
-  const visuallyDark = theme === "dark" ? !isDarkColor(canvasBg) : isDarkColor(canvasBg);
-  const dotColor = visuallyDark ? "rgba(237, 237, 236, 0.28)" : "rgba(23, 24, 26, 0.24)";
+  const dotColor = roughGridColor(canvasBg, theme === "dark");
 
   return (
     <div
@@ -435,8 +440,8 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
           className="pointer-events-none absolute inset-0 z-10"
           style={{
             backgroundImage: `radial-gradient(circle, ${dotColor} var(--rough-grid-radius, 1.35px), transparent var(--rough-grid-radius, 1.35px))`,
-            backgroundSize: "var(--rough-grid-size, 28px) var(--rough-grid-size, 28px)",
-            backgroundPosition: "var(--rough-grid-position, 0 0)",
+            backgroundSize: "28px 28px",
+            backgroundPosition: "-14px -14px",
           }}
         />
       )}
