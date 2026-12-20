@@ -2,14 +2,14 @@ import { useId, useRef, useState, type PointerEvent, type ReactNode, type RefObj
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { TrashIcon } from "../ui/TrashIcon";
-import { CloseIcon, FocusIcon, HighlighterIcon, PenNibIcon, UndoIcon } from "./icons";
+import { CloseIcon, FocusIcon, HighlighterIcon, MenuIcon, PenNibIcon, UndoIcon } from "./icons";
 import { MarkupStyleButton, MarkupStylePanel } from "./MarkupControls";
 import type { MarkupColors, MarkupSizes, MarkupTool } from "./markupTools";
 
 const quiet = "border-0! bg-transparent hover:bg-row-hover aria-disabled:cursor-default aria-disabled:text-ink-muted aria-disabled:opacity-50";
 export const studyIconClass = `flex w-11 shrink-0 items-center justify-center px-0! ${quiet}`;
 export const studyPillIconClass = `flex size-11 shrink-0 items-center justify-center rounded-full! px-0! ${quiet}`;
-export const studyCompactIconClass = `${studyIconClass} size-8! [@media(hover:none)]:size-11!`;
+export const studyCompactIconClass = `${studyIconClass} size-11!`;
 const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text-on-ink`;
 const floatingControls = "pointer-events-none absolute z-10 opacity-0 transition-opacity duration-150 group-hover/study-frame:pointer-events-auto group-hover/study-frame:opacity-100 group-has-[:focus-visible]/study-frame:pointer-events-auto group-has-[:focus-visible]/study-frame:opacity-100 motion-reduce:transition-none";
 const controlSurface = "rounded-md border border-line bg-surface";
@@ -29,6 +29,7 @@ export function StudyCard({
   size,
   onHeight,
   onWidth,
+  onResizeEnd,
   onOpen,
   onRemove,
   controls,
@@ -41,12 +42,14 @@ export function StudyCard({
   size: StudySize;
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
+  onResizeEnd: () => void;
   onOpen: () => void;
   onRemove: () => void;
   controls?: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }) {
+  const actionsId = useId();
   const [touchControls, setTouchControls] = useState(false);
   const [resizing, setResizing] = useState(false);
   const card = useRef<HTMLElement>(null);
@@ -78,6 +81,7 @@ export function StudyCard({
     if (resize.current?.pointer !== event.pointerId) return;
     resize.current = null;
     setResizing(false);
+    onResizeEnd();
   };
 
   const resizeHandle = (axis: ResizeAxis) => (
@@ -108,6 +112,7 @@ export function StudyCard({
         if (next === null) return;
         event.preventDefault();
         if (isWidth) onWidth(next); else onHeight(next);
+        onResizeEnd();
       }}
     >
       <span aria-hidden="true" className={`flex items-center justify-center gap-0.5 rounded-full border border-line-strong bg-surface ${axis === "width" ? "h-9 w-3.5 flex-col" : "h-3.5 w-9"}`}>
@@ -125,11 +130,11 @@ export function StudyCard({
       style={{ width: `${width}%`, marginInlineStart: `${startOffset}%` }}
       className={`group/study-frame relative min-w-0 rounded-lg border border-line-strong bg-surface font-sans text-ink hover:z-20 hover:border-ink-muted/60 focus-within:z-20 has-[:focus-visible]:border-ink-muted ${touchControls || resizing ? "z-20" : ""}`}
     >
-      <div>
+      <div className="flex border-b border-line">
         <Button
           aria-label={`Open ${name}`}
           title={`Open ${kindLabel}`}
-          className="flex h-9! w-full min-w-0 items-center rounded-none! border-0! border-b! border-line! bg-transparent! px-3! text-left text-sm hover:bg-row-hover! [&>span]:w-full [&>span]:min-w-0"
+          className="flex min-h-11 min-w-11 flex-1 items-center rounded-none! border-0! bg-transparent! px-3! text-left text-sm hover:bg-row-hover! [&>span]:w-full [&>span]:min-w-0"
           onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}
         >
           <span className="flex items-center gap-2">
@@ -138,6 +143,17 @@ export function StudyCard({
             <span className="shrink-0 text-ink-muted"><FocusIcon size={16} /></span>
           </span>
         </Button>
+        <Button
+          aria-label={`Actions for ${name}`}
+          aria-controls={actionsId}
+          aria-expanded={touchControls}
+          className={`${studyIconClass} hidden rounded-none! border-0! border-l! border-line [@media(any-pointer:coarse)]:flex`}
+          onClick={() => setTouchControls((shown) => !shown)}
+        >
+          <MenuIcon size={18} />
+        </Button>
+      </div>
+      <div>
         <div
           ref={scrollRef}
           role="region"
@@ -145,25 +161,26 @@ export function StudyCard({
           tabIndex={0}
           className="overflow-y-auto rounded-[7px] bg-ground [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
           style={{ maxHeight: size.height }}
-          onClick={() => { if (window.matchMedia("(hover: none)").matches) setTouchControls((shown) => !shown); }}
         >
           {children}
         </div>
-        <div className={`${floatingControls} top-full left-1/2 -translate-x-1/2 -translate-y-1/2 ${touchControls || resizing ? revealedControls : ""}`}>
-          {resizeHandle("height")}
-        </div>
-        <div
-          role="group"
-          aria-label={`Controls for ${name}`}
-          className={`${floatingControls} ${controlSurface} top-11 right-4 flex max-w-[calc(100%-24px)] items-center shadow-[var(--shadow-menu)] ${touchControls || resizing ? revealedControls : ""}`}
-        >
-          {controls}
-          <Button aria-label={`Remove ${name} from writing`} title="Remove from note" className={`${studyCompactIconClass} text-ink-muted hover:text-danger`} onClick={onRemove}>
-            <TrashIcon size={16} />
-          </Button>
-        </div>
-        <div className={`${floatingControls} left-full top-1/2 -translate-x-1/2 -translate-y-1/2 ${touchControls || resizing ? revealedControls : ""}`}>
-          {resizeHandle("width")}
+        <div id={actionsId} className="contents">
+          <div className={`${floatingControls} top-full left-1/2 -translate-x-1/2 -translate-y-1/2 ${touchControls || resizing ? revealedControls : ""}`}>
+            {resizeHandle("height")}
+          </div>
+          <div
+            role="group"
+            aria-label={`Controls for ${name}`}
+            className={`${floatingControls} ${controlSurface} top-12 right-2 flex max-w-[calc(100%-16px)] flex-wrap items-center shadow-[var(--shadow-menu)] ${touchControls || resizing ? revealedControls : ""}`}
+          >
+            {controls}
+            <Button aria-label={`Remove ${name} from writing`} title="Remove from note" className={`${studyCompactIconClass} text-ink-muted hover:text-danger`} onClick={onRemove}>
+              <TrashIcon size={16} />
+            </Button>
+          </div>
+          <div className={`${floatingControls} left-full top-1/2 -translate-x-1/2 -translate-y-1/2 ${touchControls || resizing ? revealedControls : ""}`}>
+            {resizeHandle("width")}
+          </div>
         </div>
       </div>
     </article>
@@ -250,7 +267,7 @@ export function StudyDialog({
           <div className="mx-auto max-w-[900px]">{children}</div>
         </div>
         {overlaySlot}
-        <div className="absolute top-3 right-3 z-20 flex gap-2 wide:right-4">
+        <div data-study-reader-actions className="absolute top-[max(12px,env(safe-area-inset-top))] right-[max(12px,env(safe-area-inset-right))] z-20 flex gap-2 wide:right-4">
           {topActions}
           <Button
             aria-label="Close"
@@ -261,7 +278,7 @@ export function StudyDialog({
             <CloseIcon size={18} />
           </Button>
         </div>
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-col items-center gap-2 pb-[env(safe-area-inset-bottom)]">
+        <div className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] z-20 flex flex-col items-center gap-2">
           {panelVisible && activeMarkupTool && (
             <MarkupStylePanel
               id={stylePanelId}
@@ -280,6 +297,7 @@ export function StudyDialog({
           <div
             role="group"
             aria-label={toolsLabel}
+            data-study-reader-tools
             className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
             onKeyDown={(event) => {
               if (event.key !== "Escape" || !marking) return;

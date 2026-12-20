@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import type { DocumentItem } from "@ink/schemas";
@@ -82,7 +82,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       const edgeSpace = Math.max(44, parseFloat(padding.paddingRight) + 22);
       const leadingSpace = content.left - visibleLeft - edgeSpace;
       const trailingSpace = visibleRight - content.right - edgeSpace;
-      const maximum = Math.max(1, Math.min(200, Math.floor((visibleRight - visibleLeft - 2 * edgeSpace) / content.width * 100)));
+      const maximum = Math.max(50, Math.min(200, Math.floor((visibleRight - visibleLeft - 2 * edgeSpace) / content.width * 100)));
       setWidthLimits({
         min: Math.min(maximum, Math.max(50, Math.ceil(224 / content.width * 100))),
         max: maximum,
@@ -94,37 +94,41 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     window.addEventListener("resize", measure); measure();
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [editor]);
-  const sizeSaveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const pendingPdfSizes = useRef<Map<string, { previewHeight?: number; previewWidth?: number }>>(new Map());
-  useEffect(() => () => {
-    for (const timer of sizeSaveTimers.current.values()) clearTimeout(timer);
-    sizeSaveTimers.current.clear();
-    pendingPdfSizes.current.clear();
+  const pendingSizes = useRef<Map<string, { previewHeight?: number; previewWidth?: number }>>(new Map());
+  const saveSize = useRef(onPdfSize);
+  saveSize.current = onPdfSize;
+  const flushSize = (id: string) => {
+    const size = pendingSizes.current.get(id);
+    pendingSizes.current.delete(id);
+    if (size) saveSize.current?.(id, size);
+  };
+  useLayoutEffect(() => {
+    const flush = () => { for (const id of pendingSizes.current.keys()) flushSize(id); };
+    const onVisibility = () => { if (document.hidden) flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
   }, []);
-  const persistPdfSize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
-    if (!onPdfSize) return;
-    pendingPdfSizes.current.set(id, { ...pendingPdfSizes.current.get(id), ...size });
-    const prev = sizeSaveTimers.current.get(id);
-    if (prev) clearTimeout(prev);
-    sizeSaveTimers.current.set(id, setTimeout(() => {
-      sizeSaveTimers.current.delete(id);
-      const merged = pendingPdfSizes.current.get(id);
-      pendingPdfSizes.current.delete(id);
-      if (merged) onPdfSize(id, merged);
-    }, 150));
+  const queueSize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
+    pendingSizes.current.set(id, { ...pendingSizes.current.get(id), ...size });
   };
   const changeWidth = (id: string, value: number) => {
-    const width = Math.max(widthLimits.min, Math.min(widthLimits.max, Math.round(value)));
+    if (!Number.isFinite(value)) return;
+    const width = Math.max(50, widthLimits.min, Math.min(widthLimits.max, Math.round(value)));
     try { localStorage.setItem(widthKey, String(width)); } catch { /* ignore */ }
     setResources((all) => all.map((resource) => resource.id === id ? { ...resource, previewWidth: width } : resource));
     const current = resourcesRef.current.find((resource) => resource.id === id);
-    if (current && (current.kind === "sheet" || current.documentId)) persistPdfSize(id, { previewWidth: width });
+    if (current && (current.kind === "sheet" || current.documentId)) queueSize(id, { previewWidth: width });
   };
   const changeHeight = (resource: Resource, value: number) => {
     const height = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(value)));
     try { localStorage.setItem(heightKey(resource.kind), String(height)); } catch { /* ignore */ }
     setResources((all) => all.map((entry) => entry.id === resource.id ? { ...entry, previewHeight: height } : entry));
-    if (resource.kind === "sheet" || resource.documentId) persistPdfSize(resource.id, { previewHeight: height });
+    if (resource.kind === "sheet" || resource.documentId) queueSize(resource.id, { previewHeight: height });
   };
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -133,10 +137,9 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     update();
     return () => { editor.off("transaction", update); };
   }, [editor]);
+  const clearPending = () => { contacts.current.reset(); setPending([]); };
   const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
   const [pending, setPending] = useState<Array<Stroke & { id: number }>>([]);
-  const shiftLineRef = useRef(false);
-  const clearPending = () => { contacts.current.reset(); setPending([]); };
 
   const removePdf = (id: string) => {
     onPdfDetach(id);
@@ -169,12 +172,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     return { x: (event.clientX - rect.left) / rect.width * 1000, y: (event.clientY - rect.top) / rect.height * 1400 };
   };
   const sample = (event: PointerEvent<SVGSVGElement>): ContactSample => ({ id: event.pointerId, type: event.pointerType, width: event.width, height: event.height, clientX: event.clientX, clientY: event.clientY, point: point(event), time: event.timeStamp });
-  const showPending = (values: ReturnType<PalmRejection<Omit<Stroke, "points">>["previews"]>) => setPending(values.map((value) => ({ ...value.value, id: value.id, points: shiftLineRef.current ? straightLinePoints(value.points) : value.points })));
+  const showPending = (values: ReturnType<PalmRejection<Omit<Stroke, "points">>["previews"]>) => setPending(values.map((value) => ({ ...value.value, id: value.id, points: drawingContacts.current.get(value.id)?.straight ? straightLinePoints(value.points) : value.points })));
   const start = (event: PointerEvent<SVGSVGElement>) => {
     if (mode !== "write" || event.button !== 0) return;
     event.preventDefault();
     setStylePanelOpen(false);
-    shiftLineRef.current = event.shiftKey;
+    drawingContacts.current.set(event.pointerId, { straight: event.shiftKey, surface: event.currentTarget });
     event.currentTarget.setPointerCapture(event.pointerId);
     const stroke: Omit<Stroke, "points"> = {
       kind: markupTool,
@@ -185,7 +188,9 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     showPending(contacts.current.down(sample(event), stroke));
   };
   const move = (event: PointerEvent<SVGSVGElement>) => {
-    shiftLineRef.current = event.shiftKey;
+    const contact = drawingContacts.current.get(event.pointerId);
+    if (!contact) return;
+    contact.straight = event.shiftKey;
     const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? [];
     const rect = event.currentTarget.getBoundingClientRect();
     if (coalesced.length) {
@@ -194,8 +199,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     } else showPending(contacts.current.move(sample(event)));
   };
   const end = (event: PointerEvent<SVGSVGElement>) => {
-    const straight = event.shiftKey || shiftLineRef.current;
-    shiftLineRef.current = false;
+    const straight = drawingContacts.current.has(event.pointerId) && event.shiftKey;
+    drawingContacts.current.delete(event.pointerId);
     const completed = contacts.current.up(event.pointerId, false, event.timeStamp);
     if (completed) {
       const points = straight ? straightLinePoints(completed.points) : completed.points;
@@ -204,7 +209,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     showPending(contacts.current.previews());
   };
   const cancel = (event: PointerEvent<SVGSVGElement>) => {
-    shiftLineRef.current = false;
+    drawingContacts.current.delete(event.pointerId);
     contacts.current.up(event.pointerId, true, event.timeStamp);
     showPending(contacts.current.previews());
   };
@@ -244,7 +249,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       if (resource.kind === "pdf" && resource.documentId) {
         const page = resource.page ?? 1;
         return createPortal(<StoredStudyPdf key={resource.documentId} writer={userId} id={resource.documentId} name={resource.name} page={page} wide={wide}
-          size={{ height, width: resource.previewWidth ?? defaultPdfWidth, limits: widthLimits }} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)}
+          size={{ height, width: resource.previewWidth ?? defaultPdfWidth, limits: widthLimits }} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)} onResizeEnd={() => flushSize(resource.id)}
           onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={() => setActive(null)} onRemove={() => removePdf(resource.id)}
           onPage={(number) => {
             clearPending();
@@ -281,6 +286,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           size={{ height, width: resource.previewWidth ?? defaultPdfWidth, limits: widthLimits }}
           onHeight={(value) => changeHeight(resource, value)}
           onWidth={(value) => changeWidth(resource.id, value)}
+          onResizeEnd={() => flushSize(resource.id)}
           onOpen={() => { setMode("write"); setActive(resource.id); }}
           onRemove={() => removePdf(resource.id)}
         >
@@ -294,7 +300,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         {recovery}
         <StudyRecovery drafts={[]} scenes={item.scenes} />
         <div className="relative min-h-0 flex-1 overflow-hidden bg-ground">
-          <div className="absolute top-3 right-3 z-50 wide:right-4">
+          <div className="absolute top-[max(12px,env(safe-area-inset-top))] right-[max(12px,env(safe-area-inset-right))] z-50 wide:right-4">
             <Button
               aria-label="Close"
               title="Close"

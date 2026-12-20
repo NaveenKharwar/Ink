@@ -1,6 +1,5 @@
-import type { Ref } from "react";
+import { useLayoutEffect, useRef, type Ref } from "react";
 import { Button } from "../ui/Button";
-import { HighlighterIcon } from "./icons";
 import {
   MARKUP_PALETTES,
   MARKUP_SIZE_NAMES,
@@ -121,28 +120,50 @@ export function MarkupStylePanel({
   );
 }
 
+export type SelectionPosition = {
+  x: number;
+  top: number;
+  bottom: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+};
+
 export function SelectionHighlightChip({
   position,
   coarse,
-  containerWidth,
   onHighlight,
   onDismiss,
 }: {
-  position: { x: number; top: number; bottom: number };
+  position: SelectionPosition;
   coarse: boolean;
-  containerWidth: number;
   onHighlight: (color: string) => void;
   onDismiss: () => void;
 }) {
+  const chip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = chip.current;
+    if (!node) return;
+    const { offsetWidth: width, offsetHeight: height } = node;
+    const left = Math.max(position.minX, Math.min(position.x - width / 2, position.maxX - width));
+    const above = position.top - height - 8;
+    const below = position.bottom + (coarse ? 28 : 8);
+    const fitsAbove = above >= position.minY;
+    const fitsBelow = below + height <= position.maxY;
+    node.style.left = `${left}px`;
+    node.style.top = `${fitsBelow && (coarse || !fitsAbove) ? below : above}px`;
+    node.style.visibility = fitsAbove || fitsBelow ? "visible" : "hidden";
+  }, [coarse, position]);
+
   return (
     <div
+      ref={chip}
+      data-study-selection-chip
       role="group"
       aria-label="Highlight selected text"
-      className="absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
-      style={{
-        left: Math.max(130, Math.min(position.x, containerWidth - 130)),
-        top: Math.max(8, coarse ? position.bottom + 28 : position.top - 58),
-      }}
+      className="absolute z-30 flex w-max flex-wrap items-center justify-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
+      style={{ maxWidth: position.maxX - position.minX }}
       onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -151,9 +172,6 @@ export function SelectionHighlightChip({
         onDismiss();
       }}
     >
-      <span aria-hidden="true" className="flex size-9 items-center justify-center text-ink-muted">
-        <HighlighterIcon size={18} />
-      </span>
       {MARKUP_PALETTES.highlight.map(([name, value]) => (
         <Button
           key={value}

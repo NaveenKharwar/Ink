@@ -7,6 +7,7 @@ import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialD
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/Button";
+import { useVisibleArea } from "../lib/visibleArea";
 import { TrashIcon } from "../ui/TrashIcon";
 import { PenNibIcon } from "./icons";
 import { MarkupSwatch, markupSwatchButton } from "./MarkupControls";
@@ -172,6 +173,7 @@ export default function RoughSheetCanvas(props: CanvasProps) {
 
 function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeight = 220, initialData }:
   CanvasProps & { initialData: ExcalidrawInitialDataState }) {
+  const keyboard = useVisibleArea(!readOnly)?.keyboard ?? 0;
   const [theme, setTheme] = useState<"light" | "dark">(readInkTheme);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
@@ -398,7 +400,11 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
       )}
       {!readOnly && (
         <div
-          className="pointer-events-none absolute inset-x-3 bottom-3 z-40 flex flex-col items-center gap-2 pb-[env(safe-area-inset-bottom)]"
+          className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] left-[max(12px,env(safe-area-inset-left))] z-40 flex flex-col items-center gap-2 overflow-y-auto"
+          style={{
+            bottom: `calc(${keyboard}px + max(12px, env(safe-area-inset-bottom)))`,
+            maxHeight: `calc(100% - ${keyboard}px - max(12px, env(safe-area-inset-bottom)) - 44px - max(20px, env(safe-area-inset-top)))`,
+          }}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             if (bgOpen) {
@@ -419,7 +425,7 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
               id={bgPanelId}
               role="group"
               aria-label="Canvas background"
-              className="pointer-events-auto flex items-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
+              className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
             >
               {CANVAS_BACKGROUNDS.map(([label, color]) => (
                 <Button
@@ -439,13 +445,13 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
             <div
               role="group"
               aria-label="Confirm reset canvas"
-              className="pointer-events-auto flex items-center gap-2 rounded-full border border-line bg-surface py-1 pr-1.5 pl-4 font-sans text-[13px] text-ink shadow-[var(--shadow-menu)]"
+              className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2 rounded-[28px] border border-line bg-surface py-1 pr-1.5 pl-4 font-sans text-[13px] text-ink shadow-[var(--shadow-menu)]"
             >
               <span>Reset canvas?</span>
-              <Button look="main" className="h-9! rounded-full! px-3! text-[13px]" onClick={resetCanvas}>
+              <Button look="main" className="min-h-11 min-w-11 rounded-full! px-3! text-[13px]" onClick={resetCanvas}>
                 Reset
               </Button>
-              <Button className="h-9! rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={() => { setConfirmReset(false); resetButtonRef.current?.focus(); }}>
+              <Button className="min-h-11 min-w-11 rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={() => { setConfirmReset(false); resetButtonRef.current?.focus(); }}>
                 Cancel
               </Button>
             </div>
@@ -453,7 +459,7 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
           <div
             role="group"
             aria-label="Sheet tools"
-            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
+            className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
           >
             {SHEET_TOOLS.map(({ id, label, icon }) => (
               <Button

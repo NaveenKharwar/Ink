@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Button } from "../ui/Button";
 import { ScreenLoader } from "../ui/Loader";
 import { ChevronSideIcon, DocumentIcon, DownloadIcon } from "./icons";
-import { SelectionHighlightChip } from "./MarkupControls";
-import { selectionRectsToStrokes, type MarkupColors, type MarkupSizes, type MarkupStroke, type MarkupTool } from "./markupTools";
+import { SelectionHighlightChip, type SelectionPosition } from "./MarkupControls";
+import { selectionRectsToStrokes, verticalSelectionRun, type MarkupColors, type MarkupSizes, type MarkupStroke, type MarkupTool } from "./markupTools";
 import { PdfPage, usePdf } from "./PdfPreview";
 import { StudyCard, StudyDialog, studyCompactIconClass, studyIconClass, studyPillIconClass, type StudySize } from "./StudySurface";
 
@@ -37,6 +37,7 @@ type Props = {
   size: StudySize;
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
+  onResizeEnd: () => void;
 };
 
 function Pager({ page, count, onPage, compact = false, pill = false, short = false }: { page: number; count: number; onPage: (page: number) => void; compact?: boolean; pill?: boolean; short?: boolean }) {
@@ -56,69 +57,135 @@ function Pager({ page, count, onPage, compact = false, pill = false, short = fal
   );
 }
 
-export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, size, onHeight, onWidth }: Props) {
+function selectedTextRects(range: Range, layer: Element) {
+  const rotation = Number(layer.getAttribute("data-main-rotation")) || 0;
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  const rects = [];
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!range.intersectsNode(text) || !text.parentElement) continue;
+    const selected = document.createRange();
+    selected.selectNodeContents(text);
+    if (text === range.startContainer) selected.setStart(text, range.startOffset);
+    if (text === range.endContainer) selected.setEnd(text, range.endOffset);
+    const runRotation = parseFloat(getComputedStyle(text.parentElement).getPropertyValue("--rotate")) || 0;
+    const vertical = verticalSelectionRun(rotation + runRotation);
+    for (const rect of selected.getClientRects()) {
+      rects.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, vertical });
+    }
+  }
+  return rects;
+}
+
+export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, size, onHeight, onWidth, onResizeEnd }: Props) {
   const pdf = usePdf(file ?? url);
   const inlineScroll = useRef<HTMLDivElement>(null);
   const readerScroll = useRef<HTMLDivElement>(null);
   const readerFrame = useRef<HTMLDivElement>(null);
-  const [selection, setSelection] = useState<{ x: number; top: number; bottom: number } | null>(null);
+  const selectedRange = useRef<Range | null>(null);
+  const [selection, setSelection] = useState<SelectionPosition | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const readerTool = reader?.tool ?? null;
   const marking = reader !== null && reader.tool !== "read";
   const count = pdf.status === "ready" ? pdf.document.numPages : 0;
 
   useEffect(() => {
-    if (readerTool !== "read") {
-      setSelection(null);
-      return;
-    }
-    const updateSelection = () => {
-      const chosen = window.getSelection();
+    selectedRange.current = null;
+    setSelection(null);
+    if (readerTool !== "read") return;
+    const measure = () => {
       const host = readerFrame.current;
-      if (!host || !chosen || chosen.isCollapsed || chosen.rangeCount === 0) {
-        setSelection(null);
-        return;
-      }
-      const range = chosen.getRangeAt(0);
-      if (!(range.commonAncestorContainer instanceof Node) || !readerScroll.current?.contains(range.commonAncestorContainer)) {
+      const scroll = readerScroll.current;
+      const range = selectedRange.current;
+      if (!host || !scroll || !range || range.collapsed || !scroll.contains(range.commonAncestorContainer)) {
         setSelection(null);
         return;
       }
       const box = range.getBoundingClientRect();
-      const area = host.getBoundingClientRect();
-      if (!box.width) {
+      const frame = host.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const actions = host.querySelector("[data-study-reader-actions]")?.getBoundingClientRect();
+      const tools = host.querySelector("[data-study-reader-tools]")?.getBoundingClientRect();
+      const left = Math.max(frame.left, viewport?.offsetLeft ?? 0);
+      const right = Math.min(frame.right, viewport ? viewport.offsetLeft + viewport.width : window.innerWidth);
+      const top = Math.max(frame.top, actions?.bottom ?? frame.top, viewport?.offsetTop ?? 0);
+      const bottom = Math.min(frame.bottom, tools?.top ?? frame.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight);
+      if (!box.width || box.bottom < top || box.top > bottom || box.right < left || box.left > right) {
         setSelection(null);
         return;
       }
-      setSelection({ x: box.left + box.width / 2 - area.left, top: box.top - area.top, bottom: box.bottom - area.top });
-      setAnnouncement("Text selected. Highlight colours are available.");
+      setSelection({
+        x: (Math.max(left, box.left) + Math.min(right, box.right)) / 2 - frame.left,
+        top: Math.max(box.top, top) - frame.top,
+        bottom: Math.min(box.bottom, bottom) - frame.top,
+        minX: left - frame.left + 8, maxX: right - frame.left - 8,
+        minY: top - frame.top + 8, maxY: bottom - frame.top - 8,
+      });
+    };
+    const updateSelection = () => {
+      const chosen = window.getSelection();
+      const range = chosen && !chosen.isCollapsed && chosen.rangeCount > 0 ? chosen.getRangeAt(0) : null;
+      const layer = range && (range.commonAncestorContainer instanceof Element
+        ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)?.closest(".pdf-text-layer");
+      if (range && layer && readerScroll.current?.contains(layer)) {
+        selectedRange.current = range.cloneRange();
+        setAnnouncement("Text selected. Highlight colours are available.");
+      } else if (!document.activeElement?.closest("[data-study-selection-chip]")) {
+        selectedRange.current = null;
+      }
+      measure();
+    };
+    let frameId = 0;
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(frameId);
+      frameId = requestAnimationFrame(measure);
+    };
+    const onScroll = (event: Event) => { if (event.target === readerScroll.current) scheduleMeasure(); };
+    const clearSelection = () => {
+      selectedRange.current = null;
+      setSelection(null);
     };
     document.addEventListener("selectionchange", updateSelection);
-    return () => document.removeEventListener("selectionchange", updateSelection);
-  }, [readerTool]);
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("resize", clearSelection);
+    screen.orientation?.addEventListener("change", clearSelection);
+    window.visualViewport?.addEventListener("scroll", scheduleMeasure);
+    window.visualViewport?.addEventListener("resize", scheduleMeasure);
+    return () => {
+      cancelAnimationFrame(frameId);
+      document.removeEventListener("selectionchange", updateSelection);
+      document.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", clearSelection);
+      screen.orientation?.removeEventListener("change", clearSelection);
+      window.visualViewport?.removeEventListener("scroll", scheduleMeasure);
+      window.visualViewport?.removeEventListener("resize", scheduleMeasure);
+    };
+  }, [readerTool, page, pdf.status]);
 
   const highlightSelection = (color: string) => {
     if (!reader) return;
-    const chosen = window.getSelection();
+    const range = selectedRange.current;
+    const layer = readerScroll.current?.querySelector(".pdf-text-layer");
     const canvas = readerScroll.current?.querySelector("canvas");
-    if (!chosen || chosen.rangeCount === 0 || !canvas) return;
+    if (!range || range.collapsed || !layer?.contains(range.commonAncestorContainer) || !canvas) return;
     const bounds = canvas.getBoundingClientRect();
     const group = `text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const lines = selectionRectsToStrokes([...chosen.getRangeAt(0).getClientRects()], bounds, { color, group, page });
+    const lines = selectionRectsToStrokes(selectedTextRects(range, layer), bounds, { color, group, page });
     const highlighted = lines.length > 0 && reader.onHighlightSelection(lines);
-    chosen.removeAllRanges();
+    selectedRange.current = null;
+    window.getSelection()?.removeAllRanges();
     setSelection(null);
     setAnnouncement(highlighted ? `Highlighted ${lines.length} ${lines.length === 1 ? "line" : "lines"}.` : lines.length ? "" : "Nothing to highlight.");
     readerScroll.current?.focus({ preventScroll: true });
   };
 
   const dismissSelection = () => {
+    selectedRange.current = null;
     window.getSelection()?.removeAllRanges();
     setSelection(null);
     readerScroll.current?.focus();
   };
 
-  const coarse = typeof window !== "undefined" && window.matchMedia("(hover: none)").matches;
+  const coarse = typeof window !== "undefined" && window.matchMedia("(any-pointer: coarse)").matches;
 
   useLayoutEffect(() => {
     if (inlineScroll.current) inlineScroll.current.scrollTop = 0;
@@ -140,6 +207,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         size={size}
         onHeight={onHeight}
         onWidth={onWidth}
+        onResizeEnd={onResizeEnd}
         onOpen={onOpen}
         onRemove={onRemove}
         controls={<Pager page={page} count={count} onPage={onPage} compact />}
@@ -185,7 +253,6 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
                 <SelectionHighlightChip
                   position={selection}
                   coarse={coarse}
-                  containerWidth={readerFrame.current?.clientWidth ?? 390}
                   onHighlight={highlightSelection}
                   onDismiss={dismissSelection}
                 />

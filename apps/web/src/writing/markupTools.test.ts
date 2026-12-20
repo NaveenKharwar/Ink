@@ -11,6 +11,7 @@ import {
   strokeOpacity,
   strokeWidthForTool,
   undoLastStrokeGroup,
+  verticalSelectionRun,
   type MarkupStroke,
 } from "./markupTools.js";
 
@@ -62,6 +63,21 @@ describe("markupTools", () => {
         ],
       },
     ]);
+  });
+
+  it("uses the text-run axis at quarter turns", () => {
+    assert.equal(verticalSelectionRun(90), true);
+    assert.equal(verticalSelectionRun(270), true);
+    assert.equal(verticalSelectionRun(180), false);
+    assert.equal(verticalSelectionRun(0), false);
+    assert.deepEqual(selectionRectsToStrokes([
+      { left: 110, right: 130, top: 220, bottom: 320, width: 20, height: 100, vertical: true },
+    ], { left: 100, top: 200, width: 500, height: 700 }, {
+      color: "#e8bd43", group: "rotation", page: 1,
+    })[0], {
+      kind: "highlight", color: "#e8bd43", group: "rotation", page: 1, width: 40,
+      points: [{ x: 40, y: 40 }, { x: 40, y: 240 }],
+    });
   });
 
   it("returns empty array when bounds have zero dimensions", () => {

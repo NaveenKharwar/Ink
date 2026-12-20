@@ -73,6 +73,7 @@ export type RectLike = {
   bottom: number;
   width: number;
   height: number;
+  vertical?: boolean;
 };
 
 export function selectionRectsToStrokes(
@@ -86,20 +87,28 @@ export function selectionRectsToStrokes(
   const strokes: MarkupStroke[] = [];
   for (const rect of rects) {
     if (rect.width <= 2 || rect.height <= 2) continue;
-    const middle = ((rect.top + rect.height / 2 - bounds.top) / bounds.height) * viewHeight;
+    const left = (rect.left - bounds.left) / bounds.width * viewWidth;
+    const top = (rect.top - bounds.top) / bounds.height * viewHeight;
+    const width = rect.width / bounds.width * viewWidth;
+    const height = rect.height / bounds.height * viewHeight;
+    const x = left + width / 2;
+    const y = top + height / 2;
     strokes.push({
       kind: "highlight",
       color: options.color,
       group: options.group,
       page: options.page,
-      width: (rect.height / bounds.height) * viewHeight,
-      points: [
-        { x: ((rect.left - bounds.left) / bounds.width) * viewWidth, y: middle },
-        { x: ((rect.right - bounds.left) / bounds.width) * viewWidth, y: middle },
-      ],
+      width: rect.vertical ? width : height,
+      points: rect.vertical
+        ? [{ x, y: top }, { x, y: top + height }]
+        : [{ x: left, y }, { x: left + width, y }],
     });
   }
   return strokes;
+}
+
+export function verticalSelectionRun(angle: number): boolean {
+  return Math.abs(Math.sin(angle * Math.PI / 180)) > 0.999;
 }
 
 export function straightLinePoints(points: ReadonlyArray<MarkupPoint>): MarkupPoint[] {
