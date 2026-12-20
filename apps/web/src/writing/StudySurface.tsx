@@ -30,6 +30,7 @@ export function StudyCard({
   onHeight,
   onWidth,
   onResizeEnd,
+  onResizeStart,
   onOpen,
   onRemove,
   controls,
@@ -43,6 +44,7 @@ export function StudyCard({
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
   onResizeEnd: () => void;
+  onResizeStart?: () => void;
   onOpen: () => void;
   onRemove: () => void;
   controls?: ReactNode;
@@ -64,6 +66,7 @@ export function StudyCard({
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     setResizing(true);
+    onResizeStart?.();
     const isWidth = axis === "width";
     resize.current = { pointer: event.pointerId, axis, start: isWidth ? event.clientX : event.clientY, value: isWidth ? width : size.height, column, moved: false };
   };

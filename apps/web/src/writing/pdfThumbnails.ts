@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { getCachedPdf } from "../lib/pdfCache";
+import { getCachedPdf, watchPdfInvalidation } from "../lib/pdfCache";
 import { forgetPdfThumbnail, pdfThumbnailLimit, readPdfThumbnails, savePdfThumbnail } from "../lib/pdfThumbnailStorage";
 import { createPdfThumbnail } from "./PdfPreview";
 
@@ -73,7 +73,12 @@ export type PdfThumbnailCache = ReturnType<typeof createCache>;
 export function usePdfThumbnailCache(writer: string, shared?: PdfThumbnailCache) {
   const cache = useMemo(() => shared ?? createCache(writer), [shared, writer]);
   useEffect(() => {
-    if (!shared) return () => cache.clear();
-  }, [cache, shared]);
+    if (shared) return;
+    const stop = watchPdfInvalidation(writer, undefined, (id) => {
+      if (id) void cache.forget(id);
+      else cache.clear();
+    });
+    return () => { stop(); cache.clear(); };
+  }, [cache, shared, writer]);
   return cache;
 }

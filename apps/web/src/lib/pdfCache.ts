@@ -1,5 +1,5 @@
 import type { DocumentItem } from "@ink/schemas";
-import { ApiError, documents } from "./api";
+import { ApiError, documents, signedInWriter } from "./api";
 import { clearCachedPdfs, forgetCachedPdf, readCachedPdf, saveCachedPdf } from "./pdfFileStorage";
 import { clearPdfThumbnails, forgetPdfThumbnail } from "./pdfThumbnailStorage";
 
@@ -9,6 +9,37 @@ type WriterCache = {
   downloads: Map<string, Pending>;
   library?: ReturnType<typeof documents.list>;
 };
+
+type Invalidation = { writer: string; id?: string };
+const invalidations = new EventTarget();
+let channel: BroadcastChannel | undefined;
+
+function notifyInvalidation(detail: Invalidation, broadcast = true) {
+  invalidations.dispatchEvent(new CustomEvent("pdf-invalidated", { detail }));
+  if (broadcast) invalidationChannel()?.postMessage(detail);
+}
+
+function invalidationChannel() {
+  if (!channel && typeof BroadcastChannel !== "undefined") {
+    channel = new BroadcastChannel("ink-pdf-cache");
+    channel.onmessage = ({ data }: MessageEvent<Invalidation>) => {
+      if (typeof data?.writer !== "string" || typeof data.id !== "string") return;
+      abortDownload(data.writer, data.id);
+      notifyInvalidation(data, false);
+    };
+  }
+  return channel;
+}
+
+export function watchPdfInvalidation(writer: string, id: string | undefined, forget: (id?: string) => void) {
+  invalidationChannel();
+  const handle = (event: Event) => {
+    const detail = (event as CustomEvent<Invalidation>).detail;
+    if (detail.writer === writer && (!id || !detail.id || id === detail.id)) forget(detail.id);
+  };
+  invalidations.addEventListener("pdf-invalidated", handle);
+  return () => invalidations.removeEventListener("pdf-invalidated", handle);
+}
 
 const writers = new Map<string, WriterCache>();
 
@@ -23,23 +54,32 @@ function writerCache(writer: string): WriterCache {
 
 function libraryFor(writer: string, cache: WriterCache) {
   if (!cache.library) {
-    cache.library = documents.list(writer, cache.controller.signal).finally(() => { cache.library = undefined; });
+    cache.library = documents.list(writer, AbortSignal.any([cache.controller.signal, AbortSignal.timeout(5000)])).finally(() => { cache.library = undefined; });
   }
   return cache.library;
 }
 
 async function load(writer: string, id: string, cache: WriterCache, signal: AbortSignal): Promise<Blob> {
+  if (await signedInWriter() !== writer) throw new ApiError(401, "unauthorized", "Not signed in");
   const saved = await readCachedPdf(writer, id).catch(() => undefined);
   signal.throwIfAborted();
   if (saved) {
-    const library = await libraryFor(writer, cache);
-    signal.throwIfAborted();
-    const item = library.items.find((item) => item.id === id);
-    if (!item) {
-      await Promise.allSettled([forgetCachedPdf(writer, id), forgetPdfThumbnail(writer, id)]);
-      throw new ApiError(404, "not_found", "PDF not found");
+    if (navigator.onLine === false) return saved;
+    try {
+      const library = await libraryFor(writer, cache);
+      signal.throwIfAborted();
+      const item = library.items.find((item) => item.id === id);
+      if (!item) throw new ApiError(404, "not_found", "PDF not found");
+      if (item.bytes === saved.size) return saved;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError") ||
+          (error instanceof ApiError && error.status >= 500)) return saved;
+      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+        await invalidatePdf(writer, id);
+      }
+      throw error;
     }
-    if (item.bytes === saved.size) return saved;
   }
   try {
     const file = await documents.get(writer, id, signal);
@@ -49,7 +89,7 @@ async function load(writer: string, id: string, cache: WriterCache, signal: Abor
     return file;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
-      await Promise.allSettled([forgetCachedPdf(writer, id), forgetPdfThumbnail(writer, id)]);
+      await invalidatePdf(writer, id);
     }
     throw error;
   }
@@ -78,11 +118,20 @@ export async function uploadPdf(writer: string, item: DocumentItem, file: Blob) 
   if (!signal.aborted) await saveCachedPdf(writer, item.id, file, signal).catch(() => undefined);
 }
 
-export async function forgetPdf(writer: string, id: string) {
+function abortDownload(writer: string, id: string) {
   const cache = writers.get(writer);
   cache?.downloads.get(id)?.controller.abort();
   cache?.downloads.delete(id);
+}
+
+async function invalidatePdf(writer: string, id: string) {
+  notifyInvalidation({ writer, id });
   await Promise.allSettled([forgetCachedPdf(writer, id), forgetPdfThumbnail(writer, id)]);
+}
+
+export async function forgetPdf(writer: string, id: string) {
+  abortDownload(writer, id);
+  await invalidatePdf(writer, id);
 }
 
 export async function clearWriterPdfCache(writer: string) {
@@ -90,5 +139,6 @@ export async function clearWriterPdfCache(writer: string) {
   cache?.controller.abort();
   if (cache) for (const pending of cache.downloads.values()) pending.controller.abort();
   writers.delete(writer);
+  notifyInvalidation({ writer }, false);
   await Promise.allSettled([clearCachedPdfs(writer), clearPdfThumbnails(writer)]);
 }

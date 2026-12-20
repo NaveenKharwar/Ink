@@ -78,6 +78,7 @@ function selectedTextRects(range: Range, layer: Element) {
 
 export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, size, onHeight, onWidth, onResizeEnd }: Props) {
   const pdf = usePdf(file ?? url);
+  const [resizing, setResizing] = useState(false);
   const inlineScroll = useRef<HTMLDivElement>(null);
   const readerScroll = useRef<HTMLDivElement>(null);
   const readerFrame = useRef<HTMLDivElement>(null);
@@ -192,10 +193,10 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     if (readerScroll.current) readerScroll.current.scrollTop = 0;
   }, [page]);
 
-  const displayPage = (overlay: ReactNode, selectable = true) => {
+  const displayPage = (overlay: ReactNode, selectable = true, inline = false) => {
     if (pdf.status === "error") return <p role="alert" className="bg-ground p-4 font-sans text-sm text-ink">This PDF couldn’t be displayed.</p>;
     if (pdf.status === "loading") return <ScreenLoader label="Loading PDF" className="min-h-36 bg-ground" />;
-    return <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} selectable={selectable} />;
+    return <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} selectable={selectable} active={!inline || !reader} resizing={inline && resizing} />;
   };
 
   return (
@@ -207,13 +208,14 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         size={size}
         onHeight={onHeight}
         onWidth={onWidth}
-        onResizeEnd={onResizeEnd}
+        onResizeStart={() => setResizing(true)}
+        onResizeEnd={() => { setResizing(false); onResizeEnd(); }}
         onOpen={onOpen}
         onRemove={onRemove}
         controls={<Pager page={page} count={count} onPage={onPage} compact />}
         scrollRef={inlineScroll}
       >
-        {displayPage(ink)}
+        {displayPage(ink, true, true)}
       </StudyCard>
       {reader && (
         <StudyDialog

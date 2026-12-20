@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { loadPdfRuntime } from "./pdfRuntime";
 import { Loader } from "../ui/Loader";
 import "./pdfTextLayer.css";
 
-GlobalWorkerOptions.workerSrc = worker;
-
 type PdfState = { status: "loading" } | { status: "error" } | { status: "ready"; document: PDFDocumentProxy };
-
-function openPdf(input: { url: string } | { data: ArrayBuffer }) {
-  return getDocument({ ...input, enableXfa: false });
-}
 
 function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, viewport: ReturnType<PDFPageProxy["getViewport"]>, scale = 1) {
   canvas.width = Math.ceil(viewport.width * scale);
@@ -19,9 +13,9 @@ function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, viewport: Retur
 }
 
 export async function createPdfThumbnail(file: Blob, signal: AbortSignal) {
-  const data = await file.arrayBuffer();
+  const [{ getDocument }, data] = await Promise.all([loadPdfRuntime(), file.arrayBuffer()]);
   signal.throwIfAborted();
-  const loading = openPdf({ data });
+  const loading = getDocument({ data, enableXfa: false });
   const destroy = () => loading.destroy().catch(() => undefined);
   const abort = () => void destroy();
   signal.addEventListener("abort", abort, { once: true });
@@ -45,11 +39,14 @@ export function usePdf(source: string | Blob): PdfState {
   useEffect(() => {
     if (!source) return;
     let active = true;
-    let task: ReturnType<typeof getDocument> | undefined;
+    let task: PDFDocumentLoadingTask | undefined;
     void (async () => {
-      const input = typeof source === "string" ? { url: source } : { data: await source.arrayBuffer() };
+      const [{ getDocument }, input] = await Promise.all([
+        loadPdfRuntime(),
+        typeof source === "string" ? { url: source } : source.arrayBuffer().then((data) => ({ data })),
+      ]);
       if (!active) return;
-      task = openPdf(input);
+      task = getDocument({ ...input, enableXfa: false });
       const document = await task.promise;
       if (active) setResult({ source, state: { status: "ready", document } });
     })().catch(() => {
@@ -60,7 +57,7 @@ export function usePdf(source: string | Blob): PdfState {
   return result?.source === source ? result.state : { status: "loading" };
 }
 
-export function PdfPage({ document: pdf, number, overlay, selectable = true }: { document: PDFDocumentProxy; number: number; overlay?: ReactNode; selectable?: boolean }) {
+export function PdfPage({ document: pdf, number, overlay, selectable = true, active = true, resizing = false }: { document: PDFDocumentProxy; number: number; overlay?: ReactNode; selectable?: boolean; active?: boolean; resizing?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textHost = useRef<HTMLDivElement>(null);
@@ -69,45 +66,53 @@ export function PdfPage({ document: pdf, number, overlay, selectable = true }: {
   const [failedSize, setFailedSize] = useState<string | null>(null);
   const [layout, setLayout] = useState<{ page: PDFPageProxy; viewport: ReturnType<PDFPageProxy["getViewport"]> }>();
   const key = `${number}:${width}`;
+  const painted = useRef<{ pdf: PDFDocumentProxy; key: string } | undefined>(undefined);
 
   useEffect(() => {
     const element = frame.current;
-    if (!element) return;
-    const measure = () => setWidth(element.clientWidth);
+    if (!element || !active || resizing) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const measure = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setWidth(element.clientWidth), 120);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    measure();
-    return () => observer.disconnect();
-  }, []);
+    setWidth(element.clientWidth);
+    return () => { clearTimeout(timer); observer.disconnect(); };
+  }, [active, resizing]);
 
   useEffect(() => {
     const host = textHost.current;
-    if (!layout || !host) return;
-    let active = true;
-    const layer = document.createElement("div");
-    layer.className = "pdf-text-layer";
-    layer.style.setProperty("--total-scale-factor", String(layout.viewport.scale * layout.page.userUnit));
-    const text = new TextLayer({ textContentSource: layout.page.streamTextContent(), container: layer, viewport: layout.viewport });
-    void text.render().then(() => {
-      if (active) host.replaceChildren(layer);
+    if (!layout || !host || !active || resizing) return;
+    let live = true;
+    let cancel: (() => void) | undefined;
+    void loadPdfRuntime().then(async ({ TextLayer }) => {
+      if (!live) return;
+      const layer = document.createElement("div");
+      layer.className = "pdf-text-layer";
+      layer.style.setProperty("--total-scale-factor", String(layout.viewport.scale * layout.page.userUnit));
+      const text = new TextLayer({ textContentSource: layout.page.streamTextContent(), container: layer, viewport: layout.viewport });
+      cancel = () => text.cancel();
+      await text.render();
+      if (live) host.replaceChildren(layer);
     }).catch(() => undefined);
-    host.replaceChildren();
     return () => {
-      active = false;
-      text.cancel();
+      live = false;
+      cancel?.();
       host.replaceChildren();
     };
-  }, [layout]);
+  }, [layout, active, resizing]);
 
   useEffect(() => {
-    if (!width) return;
-    let active = true;
+    if (!width || !active || resizing || frame.current?.clientWidth !== width || (painted.current?.pdf === pdf && painted.current.key === key)) return;
+    let live = true;
     let cancelRender: (() => void) | undefined;
     void (async () => {
       try {
         const page = await pdf.getPage(number);
         const target = canvas.current;
-        if (!active || !target) return;
+        if (!live || !target) return;
         const base = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: width / base.width });
         const scale = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(viewport.width, viewport.height), Math.sqrt(8_000_000 / (viewport.width * viewport.height)));
@@ -116,21 +121,22 @@ export function PdfPage({ document: pdf, number, overlay, selectable = true }: {
         const task = drawPage(page, buffer, viewport, scale);
         cancelRender = () => task.cancel();
         await task.promise;
-        if (!active) return;
+        if (!live) return;
         const context = target.getContext("2d");
         if (!context) { setFailedSize(key); return; }
         target.width = buffer.width;
         target.height = buffer.height;
         context.drawImage(buffer, 0, 0);
+        painted.current = { pdf, key };
         setRenderedPage(number);
         setFailedSize(null);
         setLayout({ page, viewport });
       } catch {
-        if (active) setFailedSize(key);
+        if (live) setFailedSize(key);
       }
     })();
-    return () => { active = false; cancelRender?.(); };
-  }, [pdf, key, number, width]);
+    return () => { live = false; cancelRender?.(); };
+  }, [pdf, key, number, width, active, resizing]);
 
   const ready = renderedPage === number;
   const failed = !ready && failedSize === key;

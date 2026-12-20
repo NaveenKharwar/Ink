@@ -121,23 +121,6 @@ function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
   };
 }
 
-function serializeScene(
-  elements: readonly OrderedExcalidrawElement[],
-  appState: AppState,
-  files: BinaryFiles,
-  gridModeEnabled: boolean,
-): string {
-  const payload: ScenePayload = {
-    elements,
-    appState: {
-      viewBackgroundColor: appState.viewBackgroundColor,
-      gridModeEnabled,
-    },
-    files,
-  };
-  return JSON.stringify(payload);
-}
-
 function isDarkColor(hex: string): boolean {
   const clean = hex.replace("#", "");
   if (clean.length !== 6) return false;
@@ -153,33 +136,44 @@ type CanvasProps = {
   scene?: string;
   revision?: string;
   onSceneChange?: (next: string, base: string | undefined, draftId: string) => string | undefined;
-  readOnly?: boolean;
-  previewHeight?: number;
 };
 
 export default function RoughSheetCanvas(props: CanvasProps) {
-  const [openedScene] = useState(props.scene);
-  const raw = props.readOnly ? props.scene : openedScene;
+  const [raw] = useState(props.scene);
   const initialData = useMemo(() => parseScene(raw), [raw]);
   if (!initialData) return (
     <div className="bg-surface p-4 font-sans text-sm text-ink">
       <p role="alert">This rough sheet can’t open. Download the original drawing to recover it.</p>
-      {!props.readOnly && raw !== undefined &&
+      {raw !== undefined &&
         <Button onClick={() => downloadStudyJson("rough-sheet.excalidraw", raw)}>Download drawing</Button>}
     </div>
   );
   return <Canvas {...props} scene={raw} initialData={initialData} />;
 }
 
-function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeight = 220, initialData }:
+function Canvas({ scene, revision, onSceneChange, initialData }:
   CanvasProps & { initialData: ExcalidrawInitialDataState }) {
-  const keyboard = useVisibleArea(!readOnly)?.keyboard ?? 0;
+  const keyboard = useVisibleArea(true)?.keyboard ?? 0;
   const [theme, setTheme] = useState<"light" | "dark">(readInkTheme);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
   const [canvasBg, setCanvasBg] = useState<string>(() => initialData.appState?.viewBackgroundColor ?? readInkSurface());
   const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(initialData.appState?.gridModeEnabled));
-  const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
+  const viewport = useRef({ x: 0, y: 0, zoom: 1 });
+  const grid = useRef<HTMLDivElement>(null);
+  const gridFrame = useRef(0);
+  const paintGrid = () => {
+    if (!grid.current || gridFrame.current) return;
+    gridFrame.current = requestAnimationFrame(() => {
+      gridFrame.current = 0;
+      const { x, y, zoom } = viewport.current;
+      const step = Math.max(12, Math.min(80, GRID_STEP * zoom));
+      const radius = Math.max(1.1, Math.min(2.2, 1.35 * Math.sqrt(zoom)));
+      grid.current?.style.setProperty("--rough-grid-size", `${step}px`);
+      grid.current?.style.setProperty("--rough-grid-radius", `${radius}px`);
+      grid.current?.style.setProperty("--rough-grid-position", `${(x * zoom) % step}px ${(y * zoom) % step}px`);
+    });
+  };
   const showGridRef = useRef(showGrid);
   showGridRef.current = showGrid;
   const [bgOpen, setBgOpen] = useState(false);
@@ -187,7 +181,6 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
   const bgButtonRef = useRef<HTMLButtonElement>(null);
   const resetButtonRef = useRef<HTMLButtonElement>(null);
   const bgPanelId = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef(revision);
   const draftId = useRef<string | undefined>(undefined);
   const interacted = useRef(false);
@@ -197,7 +190,13 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
     if (saved !== undefined) baseRef.current = saved;
   };
   const lastSavedRef = useRef(scene ?? "");
-  const pendingRef = useRef<string | null>(null);
+  const pendingRef = useRef<ScenePayload | null>(null);
+  const previous = useRef<{
+    elements: ReadonlyArray<Pick<OrderedExcalidrawElement, "id" | "version" | "versionNonce" | "isDeleted">>;
+    files: BinaryFiles;
+    background: string;
+    grid: boolean;
+  } | undefined>(undefined);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onChangeRef = useRef(onSceneChange);
   onChangeRef.current = onSceneChange;
@@ -215,56 +214,58 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
   }, []);
 
   useEffect(() => {
-    if (!readOnly && api) {
-      api.setActiveTool({ type: "freedraw" });
-    }
-  }, [api, readOnly]);
+    api?.setActiveTool({ type: "freedraw" });
+  }, [api]);
+
+  const flush = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (!pending) return;
+    const serialized = JSON.stringify(pending);
+    if (serialized === lastSavedRef.current) return;
+    lastSavedRef.current = serialized;
+    saveScene(serialized);
+  };
 
   useLayoutEffect(() => {
-    const flush = () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = null;
-      if (pendingRef.current !== null) {
-        saveScene(pendingRef.current);
-        pendingRef.current = null;
-      }
-    };
     const onHide = () => { if (document.hidden) flush(); };
     document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      cancelAnimationFrame(gridFrame.current);
+      gridFrame.current = 0;
       flush();
     };
   }, []);
 
-  useEffect(() => {
-    const elements = initialData.elements;
-    const node = containerRef.current;
-    if (!readOnly || !api || !elements?.length || !node) return;
-    let frame = 0;
-    const fit = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        api.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: 0.85 });
-      });
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(node);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [api, initialData, readOnly]);
+  useLayoutEffect(() => { if (showGrid) paintGrid(); }, [showGrid]);
 
-  const flushScene = (serialized: string) => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    pendingRef.current = null;
-    lastSavedRef.current = serialized;
-    saveScene(serialized);
+  const queueScene = (elements: readonly OrderedExcalidrawElement[], background: string, files: BinaryFiles) => {
+    const saved = previous.current;
+    const gridEnabled = showGridRef.current;
+    const sameFiles = saved?.files === files || (saved !== undefined &&
+      Object.keys(saved.files).length === Object.keys(files).length &&
+      Object.entries(files).every(([id, file]) => file.dataURL === saved.files[id]?.dataURL));
+    if (saved && saved.grid === gridEnabled && saved.background === background && sameFiles &&
+        elements.length === saved.elements.length && elements.every((element, index) => {
+          const last = saved.elements[index];
+          return last?.id === element.id && last.version === element.version &&
+            last.versionNonce === element.versionNonce && last.isDeleted === element.isDeleted;
+        })) return;
+    previous.current = {
+      elements: elements.map(({ id, version, versionNonce, isDeleted }) => ({ id, version, versionNonce, isDeleted })),
+      files,
+      background,
+      grid: gridEnabled,
+    };
+    if (!interacted.current) return;
+    pendingRef.current = { elements, files, appState: { viewBackgroundColor: background, gridModeEnabled: gridEnabled } };
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(flush, 400);
   };
 
   const selectTool = (tool: SheetTool) => {
@@ -275,39 +276,28 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
   };
 
   const changeBackground = (color: string) => {
+    interacted.current = true;
     setCanvasBg(color);
     api?.updateScene({ appState: { viewBackgroundColor: color } });
-    if (api) {
-      const serialized = JSON.stringify({
-        elements: api.getSceneElements(),
-        appState: { viewBackgroundColor: color, gridModeEnabled: showGrid },
-        files: api.getFiles(),
-      } satisfies ScenePayload);
-      flushScene(serialized);
-    }
+    if (api) queueScene(api.getSceneElementsIncludingDeleted(), color, api.getFiles());
   };
 
   const toggleGrid = () => {
+    interacted.current = true;
     const next = !showGrid;
     showGridRef.current = next;
     setShowGrid(next);
     setBgOpen(false);
     setConfirmReset(false);
-    if (api) {
-      const serialized = JSON.stringify({
-        elements: api.getSceneElements(),
-        appState: { viewBackgroundColor: canvasBg, gridModeEnabled: next },
-        files: api.getFiles(),
-      } satisfies ScenePayload);
-      flushScene(serialized);
-    }
+    if (api) queueScene(api.getSceneElementsIncludingDeleted(), canvasBg, api.getFiles());
   };
 
   const resetCanvas = () => {
+    interacted.current = true;
     api?.resetScene();
     const bg = canvasBg || readInkSurface();
     api?.updateScene({ appState: { viewBackgroundColor: bg } });
-    flushScene(JSON.stringify({ elements: [], appState: { viewBackgroundColor: bg, gridModeEnabled: showGrid }, files: {} }));
+    queueScene([], bg, {});
     setConfirmReset(false);
     requestAnimationFrame(() => resetButtonRef.current?.focus());
   };
@@ -317,63 +307,40 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
     appState: AppState,
     files: BinaryFiles,
   ) => {
-    if (readOnly || !onChangeRef.current) return;
-    if (appState.viewBackgroundColor && appState.viewBackgroundColor !== canvasBg) {
-      setCanvasBg(appState.viewBackgroundColor);
+    const background = appState.viewBackgroundColor || canvasBg;
+    if (background !== canvasBg) setCanvasBg(background);
+    const x = appState.scrollX ?? 0;
+    const y = appState.scrollY ?? 0;
+    const zoom = appState.zoom?.value ?? 1;
+    const last = viewport.current;
+    if (last.x !== x || last.y !== y || last.zoom !== zoom) {
+      viewport.current = { x, y, zoom };
+      paintGrid();
     }
-    const nextX = appState.scrollX ?? 0;
-    const nextY = appState.scrollY ?? 0;
-    const nextZoom = appState.zoom?.value ?? 1;
-    setViewport((prev) =>
-      prev.x === nextX && prev.y === nextY && prev.zoom === nextZoom
-        ? prev
-        : { x: nextX, y: nextY, zoom: nextZoom },
-    );
     const toolType = appState.activeTool?.type;
     if (toolType && SHEET_TOOLS.some((entry) => entry.id === toolType) && toolType !== activeTool) {
       setActiveTool(toolType as SheetTool);
     }
-    const serialized = serializeScene(elements, appState, files, showGridRef.current);
-    if (!interacted.current) { lastSavedRef.current = serialized; return; }
-    if (serialized === lastSavedRef.current) return;
-    lastSavedRef.current = serialized;
-    pendingRef.current = serialized;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      if (pendingRef.current !== null && onChangeRef.current) {
-        saveScene(pendingRef.current);
-        pendingRef.current = null;
-      }
-    }, 400);
+    queueScene(elements, background, files);
   };
 
-  const effectiveGrid = readOnly ? Boolean(initialData.appState?.gridModeEnabled) : showGrid;
-  const effectiveBg = readOnly ? initialData.appState?.viewBackgroundColor ?? readInkSurface() : canvasBg;
-  const dotStep = Math.max(12, Math.min(80, GRID_STEP * viewport.zoom));
-  const dotRadius = Math.max(1.1, Math.min(2.2, 1.35 * Math.sqrt(viewport.zoom)));
-  // Excalidraw's dark theme inverts canvas colours via CSS filter, so flip dot contrast to match what is rendered.
-  const visuallyDark = theme === "dark" ? !isDarkColor(effectiveBg) : isDarkColor(effectiveBg);
+  // The dark-theme canvas filter inverts the surface beneath the dots.
+  const visuallyDark = theme === "dark" ? !isDarkColor(canvasBg) : isDarkColor(canvasBg);
   const dotColor = visuallyDark ? "rgba(237, 237, 236, 0.28)" : "rgba(23, 24, 26, 0.24)";
 
   return (
     <div
-      ref={containerRef}
       onPointerDownCapture={() => { interacted.current = true; }}
       onKeyDownCapture={() => { interacted.current = true; }}
       onPasteCapture={() => { interacted.current = true; }}
-      className={readOnly ? "ink-rough-sheet ink-rough-sheet-preview pointer-events-none relative w-full" : "ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"}
-      style={readOnly ? { height: previewHeight } : undefined}
+      className="ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"
     >
       <Excalidraw
-        key={readOnly ? scene ?? "empty" : "editor"}
         excalidrawAPI={setApi}
         initialData={initialData}
         theme={theme}
         gridModeEnabled={false}
-        viewModeEnabled={readOnly}
-        zenModeEnabled={readOnly}
-        onChange={readOnly ? undefined : handleChange}
+        onChange={handleChange}
         UIOptions={{
           canvasActions: {
             changeViewBackgroundColor: false,
@@ -386,127 +353,126 @@ function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeigh
           },
         }}
       />
-      {effectiveGrid && (
+      {showGrid && (
         <div
           aria-hidden="true"
+          ref={grid}
           data-rough-dot-grid
           className="pointer-events-none absolute inset-0 z-10"
           style={{
-            backgroundImage: `radial-gradient(circle, ${dotColor} ${dotRadius}px, transparent ${dotRadius}px)`,
-            backgroundSize: `${dotStep}px ${dotStep}px`,
-            backgroundPosition: `${(viewport.x * viewport.zoom) % dotStep}px ${(viewport.y * viewport.zoom) % dotStep}px`,
+            backgroundImage: `radial-gradient(circle, ${dotColor} var(--rough-grid-radius, 1.35px), transparent var(--rough-grid-radius, 1.35px))`,
+            backgroundSize: "var(--rough-grid-size, 28px) var(--rough-grid-size, 28px)",
+            backgroundPosition: "var(--rough-grid-position, 0 0)",
           }}
         />
       )}
-      {!readOnly && (
-        <div
-          className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] left-[max(12px,env(safe-area-inset-left))] z-40 flex flex-col items-center gap-2 overflow-y-auto"
-          style={{
-            bottom: `calc(${keyboard}px + max(12px, env(safe-area-inset-bottom)))`,
-            maxHeight: `calc(100% - ${keyboard}px - max(12px, env(safe-area-inset-bottom)) - 44px - max(20px, env(safe-area-inset-top)))`,
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            if (bgOpen) {
-              event.preventDefault();
-              event.stopPropagation();
-              setBgOpen(false);
-              bgButtonRef.current?.focus();
-            } else if (confirmReset) {
-              event.preventDefault();
-              event.stopPropagation();
-              setConfirmReset(false);
-              resetButtonRef.current?.focus();
-            }
-          }}
-        >
-          {bgOpen && (
-            <div
-              id={bgPanelId}
-              role="group"
-              aria-label="Canvas background"
-              className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
-            >
-              {CANVAS_BACKGROUNDS.map(([label, color]) => (
-                <Button
-                  key={color}
-                  aria-label={label}
-                  title={label}
-                  aria-pressed={canvasBg.toLowerCase() === color.toLowerCase()}
-                  className={`${markupSwatchButton} aria-pressed:bg-row-hover aria-pressed:ring-2 aria-pressed:ring-accent`}
-                  onClick={() => changeBackground(color)}
-                >
-                  <MarkupSwatch color={color} />
-                </Button>
-              ))}
-            </div>
-          )}
-          {confirmReset && (
-            <div
-              role="group"
-              aria-label="Confirm reset canvas"
-              className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2 rounded-[28px] border border-line bg-surface py-1 pr-1.5 pl-4 font-sans text-[13px] text-ink shadow-[var(--shadow-menu)]"
-            >
-              <span>Reset canvas?</span>
-              <Button look="main" className="min-h-11 min-w-11 rounded-full! px-3! text-[13px]" onClick={resetCanvas}>
-                Reset
-              </Button>
-              <Button className="min-h-11 min-w-11 rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={() => { setConfirmReset(false); resetButtonRef.current?.focus(); }}>
-                Cancel
-              </Button>
-            </div>
-          )}
+      <div
+        className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] left-[max(12px,env(safe-area-inset-left))] z-40 flex flex-col items-center gap-2 overflow-y-auto"
+        style={{
+          bottom: `calc(${keyboard}px + max(12px, env(safe-area-inset-bottom)))`,
+          maxHeight: `calc(100% - ${keyboard}px - max(12px, env(safe-area-inset-bottom)) - 44px - max(20px, env(safe-area-inset-top)))`,
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          if (bgOpen) {
+            event.preventDefault();
+            event.stopPropagation();
+            setBgOpen(false);
+            bgButtonRef.current?.focus();
+          } else if (confirmReset) {
+            event.preventDefault();
+            event.stopPropagation();
+            setConfirmReset(false);
+            resetButtonRef.current?.focus();
+          }
+        }}
+      >
+        {bgOpen && (
           <div
+            id={bgPanelId}
             role="group"
-            aria-label="Sheet tools"
-            className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
+            aria-label="Canvas background"
+            className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
           >
-            {SHEET_TOOLS.map(({ id, label, icon }) => (
+            {CANVAS_BACKGROUNDS.map(([label, color]) => (
               <Button
-                key={id}
+                key={color}
                 aria-label={label}
                 title={label}
-                aria-pressed={activeTool === id}
-                className={toolButton}
-                onClick={() => selectTool(id)}
+                aria-pressed={canvasBg.toLowerCase() === color.toLowerCase()}
+                className={`${markupSwatchButton} aria-pressed:bg-row-hover aria-pressed:ring-2 aria-pressed:ring-accent`}
+                onClick={() => changeBackground(color)}
               >
-                {icon()}
+                <MarkupSwatch color={color} />
               </Button>
             ))}
-            <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-            <Button
-              aria-label="Show grid"
-              title="Show grid"
-              aria-pressed={showGrid}
-              className={toolButton}
-              onClick={toggleGrid}
-            >
-              <GridIcon />
+          </div>
+        )}
+        {confirmReset && (
+          <div
+            role="group"
+            aria-label="Confirm reset canvas"
+            className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2 rounded-[28px] border border-line bg-surface py-1 pr-1.5 pl-4 font-sans text-[13px] text-ink shadow-[var(--shadow-menu)]"
+          >
+            <span>Reset canvas?</span>
+            <Button look="main" className="min-h-11 min-w-11 rounded-full! px-3! text-[13px]" onClick={resetCanvas}>
+              Reset
             </Button>
-            <Button
-              ref={bgButtonRef}
-              aria-label="Canvas background"
-              title="Canvas background"
-              aria-expanded={bgOpen}
-              aria-controls={bgPanelId}
-              className={markupSwatchButton}
-              onClick={() => { setConfirmReset(false); setBgOpen((open) => !open); }}
-            >
-              <MarkupSwatch color={canvasBg} />
-            </Button>
-            <Button
-              ref={resetButtonRef}
-              aria-label="Reset canvas"
-              title="Reset canvas"
-              aria-expanded={confirmReset}
-              className={`${studyPillIconClass} text-ink-muted hover:text-danger`}
-              onClick={() => { setBgOpen(false); setConfirmReset((open) => !open); }}
-            >
-              <TrashIcon size={18} />
+            <Button className="min-h-11 min-w-11 rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={() => { setConfirmReset(false); resetButtonRef.current?.focus(); }}>
+              Cancel
             </Button>
           </div>
+        )}
+        <div
+          role="group"
+          aria-label="Sheet tools"
+          className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
+        >
+          {SHEET_TOOLS.map(({ id, label, icon }) => (
+            <Button
+              key={id}
+              aria-label={label}
+              title={label}
+              aria-pressed={activeTool === id}
+              className={toolButton}
+              onClick={() => selectTool(id)}
+            >
+              {icon()}
+            </Button>
+          ))}
+          <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
+          <Button
+            aria-label="Show grid"
+            title="Show grid"
+            aria-pressed={showGrid}
+            className={toolButton}
+            onClick={toggleGrid}
+          >
+            <GridIcon />
+          </Button>
+          <Button
+            ref={bgButtonRef}
+            aria-label="Canvas background"
+            title="Canvas background"
+            aria-expanded={bgOpen}
+            aria-controls={bgPanelId}
+            className={markupSwatchButton}
+            onClick={() => { setConfirmReset(false); setBgOpen((open) => !open); }}
+          >
+            <MarkupSwatch color={canvasBg} />
+          </Button>
+          <Button
+            ref={resetButtonRef}
+            aria-label="Reset canvas"
+            title="Reset canvas"
+            aria-expanded={confirmReset}
+            className={`${studyPillIconClass} text-ink-muted hover:text-danger`}
+            onClick={() => { setBgOpen(false); setConfirmReset((open) => !open); }}
+          >
+            <TrashIcon size={18} />
+          </Button>
         </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { lazy, memo, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import type { DocumentItem } from "@ink/schemas";
@@ -9,6 +9,7 @@ import { CloseIcon, PenNibIcon } from "./icons";
 import { PdfSource } from "./StudyPdfSource";
 import { StoredStudyPdf } from "./StoredStudyPdf";
 import { StudyCard } from "./StudySurface";
+import { RoughSheetThumbnail } from "./RoughSheetThumbnail";
 
 const RoughSheetCanvas = lazy(() => import("./RoughSheetCanvas"));
 import { studyWidgetKey } from "../editor/studyWidgets";
@@ -51,6 +52,32 @@ function path(points: Point[]) {
   }
   const last = points[points.length - 1]!;
   return `${result} L ${last.x} ${last.y}`;
+}
+
+const strokePaths = new WeakMap<Point[], string>();
+
+const CommittedPdfMarks = memo(function CommittedPdfMarks({ strokes, page }: { strokes: Stroke[]; page?: number }) {
+  return strokes.filter((stroke) => page === undefined || (stroke.page ?? 1) === page).map((stroke, index) => {
+    let geometry = strokePaths.get(stroke.points);
+    if (geometry === undefined) {
+      geometry = path(stroke.points);
+      strokePaths.set(stroke.points, geometry);
+    }
+    return <path key={stroke.markId ?? index} d={geometry} fill="none" stroke={stroke.color} strokeWidth={stroke.width}
+      strokeLinecap={stroke.group ? "butt" : "round"} strokeLinejoin="round" opacity={strokeOpacity(stroke)} />;
+  });
+});
+
+type PendingStroke = Stroke & { id: number };
+type ShowPending = (strokes: PendingStroke[]) => void;
+
+function PendingPdfMarks({ ref }: { ref: Ref<ShowPending> }) {
+  const [strokes, setStrokes] = useState<PendingStroke[]>([]);
+  useImperativeHandle(ref, () => setStrokes, []);
+  return strokes.map((stroke) => (
+    <path key={stroke.id} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width}
+      strokeLinecap="round" strokeLinejoin="round" opacity={strokeOpacity(stroke)} />
+  ));
 }
 
 export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize, onSheetScene, recovery }: Props) {
@@ -139,7 +166,9 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   }, [editor]);
   const clearPending = () => { contacts.current.reset(); setPending([]); };
   const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
-  const [pending, setPending] = useState<Array<Stroke & { id: number }>>([]);
+  const pendingLayer = useRef<ShowPending>(null);
+  const pendingFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(pendingFrame.current), []);
 
   const removePdf = (id: string) => {
     onPdfDetach(id);
@@ -159,10 +188,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     const target = resourcesRef.current.find((resource) => resource.id === active);
     if (!target) return false;
     const next = change(target);
-    const strokes = target.kind === "pdf" && target.documentId && onPdfMarks
+    const saved = target.kind === "pdf" && target.documentId && onPdfMarks
       ? onPdfMarks(target.id, target.strokes, next)
       : next;
-    if (!strokes) return false;
+    if (!saved) return false;
+    const previous = new Map(target.strokes.filter((stroke) => stroke.markId).map((stroke) => [stroke.markId, stroke]));
+    const strokes = saved.map((stroke) => previous.get(stroke.markId) ?? stroke);
     resourcesRef.current = resourcesRef.current.map((resource) => resource.id === target.id ? { ...resource, strokes } : resource);
     setResources((all) => all.map((resource) => resource.id === target.id ? { ...resource, strokes } : resource));
     return true;
@@ -172,7 +203,16 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     return { x: (event.clientX - rect.left) / rect.width * 1000, y: (event.clientY - rect.top) / rect.height * 1400 };
   };
   const sample = (event: PointerEvent<SVGSVGElement>): ContactSample => ({ id: event.pointerId, type: event.pointerType, width: event.width, height: event.height, clientX: event.clientX, clientY: event.clientY, point: point(event), time: event.timeStamp });
-  const showPending = (values: ReturnType<PalmRejection<Omit<Stroke, "points">>["previews"]>) => setPending(values.map((value) => ({ ...value.value, id: value.id, points: drawingContacts.current.get(value.id)?.straight ? straightLinePoints(value.points) : value.points })));
+  const showPending = () => {
+    if (pendingFrame.current) return;
+    pendingFrame.current = requestAnimationFrame(() => {
+      pendingFrame.current = 0;
+      pendingLayer.current?.(contacts.current.previews().map((value) => ({
+        ...value.value, id: value.id,
+        points: drawingContacts.current.get(value.id)?.straight ? straightLinePoints(value.points) : value.points,
+      })));
+    });
+  };
   const start = (event: PointerEvent<SVGSVGElement>) => {
     if (mode !== "write" || event.button !== 0) return;
     event.preventDefault();
@@ -185,7 +225,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       width: strokeWidthForTool(markupTool, sizes[markupTool]),
       ...(item?.kind === "pdf" ? { page: item.page ?? 1 } : {}),
     };
-    showPending(contacts.current.down(sample(event), stroke));
+    contacts.current.down(sample(event), stroke);
+    showPending();
   };
   const move = (event: PointerEvent<SVGSVGElement>) => {
     const contact = drawingContacts.current.get(event.pointerId);
@@ -195,8 +236,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     const rect = event.currentTarget.getBoundingClientRect();
     if (coalesced.length) {
       for (const point of coalesced) contacts.current.move({ id: point.pointerId, type: point.pointerType, width: point.width, height: point.height, clientX: point.clientX, clientY: point.clientY, point: { x: (point.clientX - rect.left) / rect.width * 1000, y: (point.clientY - rect.top) / rect.height * 1400 }, time: point.timeStamp });
-      showPending(contacts.current.previews());
-    } else showPending(contacts.current.move(sample(event)));
+    } else contacts.current.move(sample(event));
+    showPending();
   };
   const end = (event: PointerEvent<SVGSVGElement>) => {
     const straight = drawingContacts.current.has(event.pointerId) && event.shiftKey;
@@ -206,12 +247,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       const points = straight ? straightLinePoints(completed.points) : completed.points;
       updateStrokes((resource) => [...resource.strokes, { ...completed.value, points }]);
     }
-    showPending(contacts.current.previews());
+    showPending();
   };
   const cancel = (event: PointerEvent<SVGSVGElement>) => {
     drawingContacts.current.delete(event.pointerId);
     contacts.current.up(event.pointerId, true, event.timeStamp);
-    showPending(contacts.current.previews());
+    showPending();
   };
   const undo = () => {
     clearPending();
@@ -221,18 +262,11 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     <svg viewBox="0 0 1000 1400" preserveAspectRatio="none" aria-label={interactive ? "Drawing surface" : undefined} aria-hidden={!interactive} role={interactive ? "img" : undefined}
       className={`absolute inset-0 z-10 h-full w-full ${interactive && mode === "write" ? "pointer-events-auto touch-none select-none" : "pointer-events-none"}`}
       onPointerDown={interactive ? start : undefined} onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? end : undefined} onPointerCancel={interactive ? cancel : undefined} onLostPointerCapture={interactive ? cancel : undefined}>
-      {resource.strokes.filter((stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)).map((stroke, index) => <path key={index} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap={stroke.group ? "butt" : "round"} strokeLinejoin="round" opacity={strokeOpacity(stroke)} />)}
-      {interactive && pending.map((stroke) => <path key={`pending-${stroke.id}`} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={strokeOpacity(stroke)} />)}
+      <CommittedPdfMarks strokes={resource.strokes} page={resource.kind === "pdf" ? resource.page ?? 1 : undefined} />
+      {interactive && <PendingPdfMarks ref={pendingLayer} />}
     </svg>
   );
   const sceneRevision = item?.scenes?.at(-1);
-  const sheet = (resource: Resource, height: number) => (
-    <div className="relative w-full overflow-hidden bg-surface" style={{ height }}>
-      <Suspense fallback={<ScreenLoader label="Loading rough sheet" className="min-h-36 bg-ground" />}>
-        <RoughSheetCanvas scene={resource.scenes?.at(-1)?.scene} readOnly previewHeight={height} />
-      </Suspense>
-    </div>
-  );
   // Portal hosts are ProseMirror decorations: they are never written into the Yjs document.
   void revision;
   const resourceHosts = new Map<string, HTMLElement>();
@@ -290,7 +324,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           onOpen={() => { setMode("write"); setActive(resource.id); }}
           onRemove={() => removePdf(resource.id)}
         >
-          {sheet(resource, height)}
+          <RoughSheetThumbnail id={`${userId}:${resource.id}`} height={height}
+            scene={resource.scenes?.at(-1)?.scene} revision={resource.scenes?.at(-1)?.id} />
         </StudyCard>,
         host,
         resource.id,

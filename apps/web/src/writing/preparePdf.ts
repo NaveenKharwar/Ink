@@ -1,3 +1,4 @@
+import { loadPdfRuntime } from "./pdfRuntime";
 import { PDF_FILE_BYTES } from "@ink/schemas";
 import { zlibSync } from "fflate";
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from "pdf-lib";
@@ -105,7 +106,7 @@ export async function splitPdf(bytes: Uint8Array, first: number, last: number): 
 
 /** Render pages to JPEGs in a new PDF. This removes selectable text, forms and links. */
 export async function compressPdf(bytes: Uint8Array): Promise<Uint8Array> {
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument } = await loadPdfRuntime();
   const task = getDocument({ data: bytes.slice(), enableXfa: false });
   try {
     const source = await task.promise;
