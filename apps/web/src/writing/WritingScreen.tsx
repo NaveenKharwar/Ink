@@ -18,6 +18,7 @@ import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
 import { PicturesPage } from "./PicturesPage";
+import { usePdfThumbnailCache } from "./pdfThumbnails";
 import { NotHere } from "./NotHere";
 import { PieceView } from "./PieceView";
 import { Profile } from "./Profile";
@@ -112,6 +113,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // Desktop or phone, from the app's one breakpoint (lib/layout.ts).
   const wide = useWide();
   const [view, setView] = useState<View>(viewFromAddress);
+  const pdfThumbnails = usePdfThumbnailCache(userId);
   const progress = useMemo(() => tourFor(userId), [userId]);
   const [invited, setInvited] = useState(() => invite && progress.invited());
   // The first desktop landing reveals the menu without saving an open preference.
@@ -243,7 +245,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     return onSaved(openPieceId, () => setSavedPieceId(openPieceId));
   }, [openPieceId]);
   useDocumentTitle(
-    pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Pictures", profile: "Profile", unknown: "Not here" }[view.kind]
+    pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Files", profile: "Profile", unknown: "Not here" }[view.kind]
   );
   // How the desktop screen is shared (menu, page, reading paper, panel) and which older pieces are
   // being read: all of it in one place, see useDesktopLayout.
@@ -553,6 +555,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     ) : view.kind === "pictures" ? (
       <PicturesPage
         userId={userId}
+        pdfThumbnails={pdfThumbnails}
         wide={wide}
         showMenuButton={!wide || !menuVisible}
         onMenu={onMenu}

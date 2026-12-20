@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
+import { optimizePdf } from "../src/writing/preparePdf";
 import { expect, signIn, test } from "./watch";
 
 test("a writer inspects split and compressed copies before saving", async ({ page }) => {
@@ -29,6 +30,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   const attachment = randomBytes(100_000);
   await pdf.attach(attachment, "sample.bin");
   const original = Buffer.from(await pdf.save());
+  const uploaded = Buffer.from(await optimizePdf(original));
   const addBlock = async () => {
     await editor.focus();
     await page.keyboard.press("ControlOrMeta+End");
@@ -47,6 +49,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(page.getByRole("combobox", { name: "Filter files" })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole("group", { name: "Filter files" })).toBeVisible();
+  await page.getByRole("button", { name: "List", exact: true }).click();
   await page.route(/\/api\/files\/pdfs\/[0-9a-f-]+$/, async (route) => {
     await route.fulfill({ status: 503, json: { error: "unavailable" } });
   }, { times: 1 });
@@ -57,7 +60,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(retryViewer.getByRole("img", { name: "Page 1", exact: true })).toBeVisible();
   const retriedDownload = page.waitForEvent("download");
   await retryViewer.getByRole("link", { name: "Download" }).click();
-  expect(Buffer.from(await readFile((await (await retriedDownload).path())!))).toEqual(original);
+  expect(Buffer.from(await readFile((await (await retriedDownload).path())!))).toEqual(uploaded);
   await retryViewer.getByRole("button", { name: "Close", exact: true }).click();
   await expect(retryViewer).toHaveCount(0);
 
@@ -65,15 +68,14 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
     await savedFile.click();
     const viewer = page.getByRole("dialog", { name: "Study source.pdf" });
     await expect(viewer.getByRole("img", { name: "Page 1", exact: true })).toBeVisible();
-    await viewer.getByRole("link", { name: "Download" }).focus();
-    const more = viewer.getByText("More", { exact: true });
+    await viewer.getByRole("region", { name: "PDF page" }).focus();
     await page.keyboard.press("Tab");
     await expect(viewer.getByRole("button", { name: "Next page" })).toBeFocused();
+    const prepareCopy = viewer.getByRole("button", { name: "Split or compress PDF" });
     await page.keyboard.press("Tab");
-    await expect(more).toBeFocused();
+    await expect(prepareCopy).toBeFocused();
     await page.keyboard.press("Enter");
-    await viewer.getByRole("button", { name: "Prepare a copy" }).click();
-    return page.getByRole("dialog", { name: "Prepare a PDF copy" });
+    return page.getByRole("dialog", { name: "Split or compress PDF" });
   };
 
   const split = await prepare();
@@ -117,7 +119,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   const download = await downloadEvent;
   const files = unzipSync(await readFile((await download.path())!));
   const fromZip = (name: string) => Object.entries(files).find(([path]) => path.endsWith("/documents/" + name))?.[1];
-  expect(Buffer.from(fromZip("Study source.pdf")!)).toEqual(original);
+  expect(Buffer.from(fromZip("Study source.pdf")!)).toEqual(uploaded);
   expect((await PDFDocument.load(fromZip("Study source pages 2-2.pdf")!)).getPageCount()).toBe(1);
   const compressed = fromZip("Study source compressed.pdf")!;
   expect(compressed.byteLength).toBeLessThan(original.byteLength);
@@ -136,7 +138,6 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(page).toHaveURL(noteUrl);
   await page.goBack();
   await expect(viewer).toBeVisible();
-  await viewer.getByText("More", { exact: true }).click();
   await viewer.getByRole("button", { name: "Delete PDF", exact: true }).click();
   await viewer.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(savedFile).toHaveCount(0);

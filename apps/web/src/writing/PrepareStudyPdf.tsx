@@ -91,7 +91,7 @@ function PreparePdfDialog({ original, writer, wide, onClose, onSave }: Props & {
     }
   };
 
-  return <Dialog title="Prepare a PDF copy" native wide={wide} focusTitle onClose={() => { if (!busy) onClose(); }}>
+  return <Dialog title="Split or compress PDF" native wide={wide} focusTitle onClose={() => { if (!busy) onClose(); }}>
     <div className="min-h-0 flex-1 overflow-auto p-4 font-sans text-sm wide:p-6">
       <p className="break-words font-medium">{shown.item.name}</p>
       {!result && original.file.size > PDF_FILE_BYTES && <p>This PDF is over 25 MiB. Split or compress a copy to add it.</p>}

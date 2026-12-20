@@ -1,11 +1,43 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { Loader } from "../ui/Loader";
 
 GlobalWorkerOptions.workerSrc = worker;
 
 type PdfState = { status: "loading" } | { status: "error" } | { status: "ready"; document: PDFDocumentProxy };
+
+function openPdf(input: { url: string } | { data: ArrayBuffer }) {
+  return getDocument({ ...input, enableXfa: false });
+}
+
+function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, viewport: ReturnType<PDFPageProxy["getViewport"]>, scale = 1) {
+  canvas.width = Math.ceil(viewport.width * scale);
+  canvas.height = Math.ceil(viewport.height * scale);
+  return page.render({ canvas, viewport, transform: [scale, 0, 0, scale, 0, 0] });
+}
+
+export async function createPdfThumbnail(file: Blob, signal: AbortSignal) {
+  const data = await file.arrayBuffer();
+  signal.throwIfAborted();
+  const loading = openPdf({ data });
+  const destroy = () => loading.destroy().catch(() => undefined);
+  const abort = () => void destroy();
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const pdf = await loading.promise;
+    const page = await pdf.getPage(1);
+    signal.throwIfAborted();
+    const viewport = page.getViewport({ scale: 1 });
+    const canvas = document.createElement("canvas");
+    await drawPage(page, canvas, page.getViewport({ scale: 320 / Math.max(viewport.width, viewport.height) })).promise;
+    signal.throwIfAborted();
+    return canvas.toDataURL("image/webp", 0.85);
+  } finally {
+    signal.removeEventListener("abort", abort);
+    if (!signal.aborted) await destroy();
+  }
+}
 
 export function usePdf(source: string | Blob): PdfState {
   const [result, setResult] = useState<{ source: string | Blob; state: PdfState }>();
@@ -16,7 +48,7 @@ export function usePdf(source: string | Blob): PdfState {
     void (async () => {
       const input = typeof source === "string" ? { url: source } : { data: await source.arrayBuffer() };
       if (!active) return;
-      task = getDocument({ ...input, enableXfa: false });
+      task = openPdf(input);
       const document = await task.promise;
       if (active) setResult({ source, state: { status: "ready", document } });
     })().catch(() => {
@@ -70,9 +102,7 @@ export function PdfPage({ document: pdf, number, overlay }: { document: PDFDocum
         const scale = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(viewport.width, viewport.height), Math.sqrt(8_000_000 / (viewport.width * viewport.height)));
         // Keep the current page visible until its resized render is ready.
         const buffer = document.createElement("canvas");
-        buffer.width = Math.ceil(viewport.width * scale);
-        buffer.height = Math.ceil(viewport.height * scale);
-        const task = page.render({ canvas: buffer, viewport, transform: [scale, 0, 0, scale, 0, 0] });
+        const task = drawPage(page, buffer, viewport, scale);
         cancelRender = () => task.cancel();
         await task.promise;
         if (!active) return;

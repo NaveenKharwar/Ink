@@ -66,7 +66,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     const preference = sessionStorage.getItem("ink-study-preview");
     if (preference !== null) return preference === "1";
     const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
-    return import.meta.env.DEV && localHost;
+    return localHost && (import.meta.env.DEV || import.meta.env.VITE_STUDY_PREVIEW === "1");
   });
   const [studyResources, setStudyResources] = useState<StudyResource[]>([]);
   const [studyActive, setStudyActive] = useState<string | null>(null);

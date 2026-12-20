@@ -3,7 +3,7 @@ import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ScreenLoader } from "../ui/Loader";
 import { TrashIcon } from "../ui/TrashIcon";
-import { ChevronSideIcon, DocumentIcon } from "./icons";
+import { ChevronSideIcon, DocumentIcon, FocusIcon } from "./icons";
 import { PdfPage, usePdf } from "./PdfPreview";
 
 const quiet = "border-0! bg-transparent hover:bg-row-hover aria-disabled:cursor-default aria-disabled:text-ink-muted aria-disabled:opacity-50";
@@ -125,9 +125,13 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     <article ref={card} data-study-resource data-study-name={name} aria-label={name} style={{ width: `${width}%`, marginInlineStart: `${startOffset}%` }}
       className={`group/pdf-frame relative min-w-0 rounded-lg border border-line-strong bg-surface font-sans text-ink hover:z-20 hover:border-ink-muted/60 focus-within:z-20 has-[:focus-visible]:border-ink-muted ${touchControls || resizing ? "z-20" : ""}`}>
       <div>
-          <Button aria-label={"Open " + name} className="flex h-9! w-full min-w-0 items-center gap-2 rounded-none! border-0! border-b! border-line! bg-transparent! px-3! text-left text-sm hover:bg-row-hover! [&>span]:min-w-0"
+          <Button aria-label={"Open " + name} title="Open PDF" className="flex h-9! w-full min-w-0 items-center rounded-none! border-0! border-b! border-line! bg-transparent! px-3! text-left text-sm hover:bg-row-hover! [&>span]:w-full [&>span]:min-w-0"
             onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}>
-            <span className="flex min-w-0 items-center gap-2"><DocumentIcon size={14} /><span className="truncate">{name}</span></span>
+            <span className="flex items-center gap-2">
+              <span className="shrink-0"><DocumentIcon size={14} /></span>
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              <span className="shrink-0 text-ink-muted"><FocusIcon size={16} /></span>
+            </span>
           </Button>
           <div ref={inlineScroll} role="region" aria-label={`Preview of ${name}`} tabIndex={0}
             className="overflow-y-auto rounded-[7px] bg-ground [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent" style={{ maxHeight: size.height }}

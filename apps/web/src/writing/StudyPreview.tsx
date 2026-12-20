@@ -170,7 +170,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       if (!host) return null;
       const height = resource.previewHeight ?? heights[resource.kind];
       if (resource.kind === "pdf" && !resource.documentId) {
-        return createPortal(<PdfSource name={resource.name} wide={wide} writer={userId}
+        return createPortal(<PdfSource name={resource.name} writer={userId}
           onChoose={(file) => onPdfAttach(resource.id, file)} onRemove={() => removePdf(resource.id)} />, host, resource.id);
       }
       if (resource.kind === "pdf" && resource.documentId) {

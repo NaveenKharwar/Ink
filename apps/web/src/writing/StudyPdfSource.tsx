@@ -1,44 +1,44 @@
-import { PDF_FILE_BYTES, pdfName, type DocumentItem } from "@ink/schemas";
+import type { DocumentItem } from "@ink/schemas";
 import { useRef, useState } from "react";
 import { ApiError, documents } from "../lib/api";
+import { preparePdfUpload, PdfUploadError } from "../lib/pdfUpload";
 import { Button } from "../ui/Button";
 import { MenuRow } from "../ui/MenuRow";
 import { ScreenLoader } from "../ui/Loader";
 import { CloseIcon, DocumentIcon } from "./icons";
-import { PrepareStudyPdf } from "./PrepareStudyPdf";
 
 type Props = {
   writer: string;
-  wide: boolean;
   name: string;
   onChoose: (item: DocumentItem) => void;
   onRemove: () => void;
 };
 
-type Upload = { file: File; item: DocumentItem };
+type Upload = { file: Blob; item: DocumentItem };
 
-export function PdfSource({ name, wide, writer, onChoose, onRemove }: Props) {
+export function PdfSource({ name, writer, onChoose, onRemove }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [retry, setRetry] = useState<Upload>();
-  const [file, setFile] = useState<File>();
   const [choosing, setChoosing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<DocumentItem[]>([]);
   const [error, setError] = useState("");
 
-  const upload = async (selection: Upload) => {
+  const upload = async (selection: Upload | File) => {
     setUploading(true);
     setError("");
     setRetry(undefined);
+    let prepared: Upload | undefined;
     try {
-      await documents.put(writer, selection.item, selection.file);
-      onChoose(selection.item);
+      prepared = selection instanceof File ? await preparePdfUpload(selection) : selection;
+      await documents.put(writer, prepared.item, prepared.file);
+      onChoose(prepared.item);
     } catch (problem) {
-      if (!(problem instanceof ApiError) || problem.status >= 500 || problem.status === 429 || problem.code === "document_space_full") {
-        setRetry(selection);
+      if (prepared && (!(problem instanceof ApiError) || problem.status >= 500 || problem.status === 429 || problem.code === "document_space_full")) {
+        setRetry(prepared);
       }
-      setError(problem instanceof ApiError ? problem.message : "Couldn’t upload this PDF. Try again.");
+      setError(problem instanceof ApiError || problem instanceof PdfUploadError ? problem.message : "Couldn’t upload this PDF. Try again.");
     } finally {
       setUploading(false);
     }
@@ -83,17 +83,7 @@ export function PdfSource({ name, wide, writer, onChoose, onRemove }: Props) {
       if (!selected) return;
       setRetry(undefined);
       setChoosing(false);
-      const name = pdfName.safeParse(selected.name);
-      if (!name.success || !selected.size) {
-        setError("Choose a nonempty .pdf file with a valid filename.");
-      } else if (selected.size > 4 * PDF_FILE_BYTES) {
-        setError("This PDF is over 100 MiB. Split it on your device first.");
-      } else if (selected.size > PDF_FILE_BYTES) {
-        setError("");
-        setFile(selected);
-      } else {
-        void upload({ file: selected, item: { id: crypto.randomUUID(), name: name.data, bytes: selected.size } });
-      }
+      void upload(selected);
     }} />
     {error && <p role="alert" className="px-3 text-sm text-danger">{error}</p>}
     {retry && <Button disabled={uploading} onClick={() => void upload(retry)}>Retry upload</Button>}
@@ -103,6 +93,5 @@ export function PdfSource({ name, wide, writer, onChoose, onRemove }: Props) {
           <MenuRow icon={<DocumentIcon size={16} />} onClick={() => onChoose(pdf)}><span className="block truncate">{pdf.name}</span></MenuRow>
         </div>)}</div> : !error && <p className="m-0 px-3 py-2 text-sm text-ink-muted">No saved PDFs. Upload one here or from Files.</p>}
     </div>}
-    {file && <PrepareStudyPdf file={file} writer={writer} wide={wide} onClose={() => setFile(undefined)} onSave={onChoose} />}
   </div>;
 }

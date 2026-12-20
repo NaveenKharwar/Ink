@@ -1,57 +1,63 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { usePicture } from "../lib/pictures";
 import { useNearScreen } from "../lib/useNearScreen";
 import { ActionPill } from "../ui/ActionPill";
 import { Loader } from "../ui/Loader";
 import { Skeleton } from "../ui/Skeleton";
-import { DocumentIcon } from "./icons";
 import { TrashIcon } from "../ui/TrashIcon";
+import { DocumentIcon, PictureIcon } from "./icons";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-/**
- * Lazy-loaded square thumbnail (blurred 16px preview underneath, 480px small copy faded in
- * when near the screen). Shared by Grid tiles and List rows.
- */
-export function PictureThumb({
-  id,
-  preview,
-  hoverScale = false
-}: {
+type FileKind = "picture" | "PDF";
+
+export function FileThumbnail({ host, source, preview, fallback, hoverScale, kind, compact }: {
+  host: Ref<HTMLSpanElement>;
+  source?: string | null;
+  preview?: string | null;
+  fallback: ReactNode;
+  hoverScale?: boolean;
+  kind?: FileKind;
+  compact?: boolean;
+}) {
+  const [loadedSource, setLoadedSource] = useState<string>();
+  return (
+    <span ref={host} aria-hidden="true" className="relative block size-full overflow-hidden bg-ground">
+      {preview && <img src={preview} alt="" className="absolute inset-0 block size-full scale-110 object-cover blur-md" />}
+      {source && (
+        <img
+          src={source}
+          alt=""
+          draggable={false}
+          decoding="async"
+          onLoad={() => setLoadedSource(source)}
+          className={`relative block size-full object-cover transition-[opacity,scale] duration-300 motion-reduce:transition-none ${kind === "PDF" ? "object-top" : ""} ${hoverScale ? "group-hover:scale-[1.03]" : ""} ${loadedSource === source ? "opacity-100" : "opacity-0"}`}
+        />
+      )}
+      {!preview && (!source || loadedSource !== source) && (
+        <span className="absolute inset-0 flex items-center justify-center text-xs text-ink-muted">{fallback}</span>
+      )}
+      {kind && <span title={kind === "PDF" ? "PDF" : "Picture"}
+        className={`pointer-events-none absolute grid place-items-center rounded border border-line-strong bg-surface/95 text-ink ${compact ? "top-0.5 left-0.5 size-[18px]" : "top-1.5 left-1.5 size-7"}`}>
+        {kind === "PDF" ? <DocumentIcon size={compact ? 11 : 15} /> : <PictureIcon size={compact ? 11 : 15} />}
+      </span>}
+    </span>
+  );
+}
+
+export function PictureThumb({ id, preview, hoverScale, tagged, compact }: {
   id: string;
   preview: string | null;
   hoverScale?: boolean;
+  tagged?: boolean;
+  compact?: boolean;
 }) {
   const host = useRef<HTMLSpanElement>(null);
   const near = useNearScreen(host);
   const url = usePicture(near ? id : null, "small");
-  const [loaded, setLoaded] = useState(false);
-  const ready = url && url !== "failed";
-
-  return (
-    <span ref={host} className="relative block h-full w-full overflow-hidden bg-ground">
-      {preview && (
-        <img src={preview} alt="" aria-hidden="true" className="absolute inset-0 block h-full w-full scale-110 object-cover blur-md" />
-      )}
-      {ready && (
-        <img
-          src={url}
-          alt=""
-          draggable={false}
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          className={`relative block h-full w-full object-cover transition-[opacity,scale] duration-300 motion-reduce:transition-none ${
-            hoverScale ? "group-hover:scale-[1.03]" : ""
-          } ${loaded ? "opacity-100" : "opacity-0"}`}
-        />
-      )}
-      {!preview && !ready && (
-        <span className="absolute inset-0 flex items-center justify-center text-[12px] text-ink-muted">
-          {url === "failed" ? "Couldn’t load" : <Skeleton className="h-full w-full rounded-none" />}
-        </span>
-      )}
-    </span>
-  );
+  return <FileThumbnail host={host} source={url === "failed" ? undefined : url} preview={preview}
+    fallback={url === "failed" ? "Couldn’t load" : <Skeleton className="h-full w-full rounded-none" />}
+    hoverScale={hoverScale} kind={tagged ? "picture" : undefined} compact={compact} />;
 }
 
 type Props = {
@@ -59,7 +65,8 @@ type Props = {
   /** The tiny preview (a data: URL), shown blurred until the small copy arrives. */
   preview: string | null;
   label: string;
-  documentName?: string;
+  thumbnail?: ReactNode;
+  kind?: FileKind;
   onClick: () => void;
   /** When provided (Pictures page), renders a sibling quick-delete button and inline confirmation. */
   wide?: boolean;
@@ -77,7 +84,8 @@ export function PictureTile({
   id,
   preview,
   label,
-  documentName,
+  thumbnail,
+  kind = "picture",
   onClick,
   wide = true,
   usedIn = 0,
@@ -88,17 +96,13 @@ export function PictureTile({
   onCancelDelete
 }: Props) {
   const keepBtn = useRef<HTMLButtonElement>(null);
+  const deleteLabel = `Delete ${kind}`;
 
   useEffect(() => {
     if (confirming) keepBtn.current?.focus();
   }, [confirming]);
 
-  const thumb = documentName ? (
-    <span className="flex h-full min-w-0 flex-col items-center justify-center gap-2 px-3 text-ink">
-      <DocumentIcon size={28} />
-      <span className="block w-full truncate text-sm">{documentName}</span>
-    </span>
-  ) : <PictureThumb id={id} preview={preview} hoverScale={!confirming} />;
+  const thumb = thumbnail ?? <PictureThumb id={id} preview={preview} hoverScale={!confirming} tagged={Boolean(onRequestDelete)} />;
 
   if (!onRequestDelete) {
     return (
@@ -135,12 +139,12 @@ export function PictureTile({
           actions={[
             {
               key: "delete",
-              label: "Delete picture",
+              label: deleteLabel,
               icon: <TrashIcon size={14} />,
               iconOnly: true,
               tone: "danger",
-              ariaLabel: `Delete picture${usedIn > 0 ? ` (used in ${usedIn} ${usedIn === 1 ? "piece" : "pieces"})` : ""}`,
-              title: "Delete picture",
+              ariaLabel: `${deleteLabel}${usedIn > 0 ? ` (used in ${usedIn} ${usedIn === 1 ? "piece" : "pieces"})` : ""}`,
+              title: deleteLabel,
               onClick: onRequestDelete
             }
           ]}
@@ -150,7 +154,7 @@ export function PictureTile({
       {confirming && (
         <div
           role="alertdialog"
-          aria-label="Confirm delete picture"
+          aria-label={`Confirm delete ${kind}`}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.stopPropagation();

@@ -5,7 +5,7 @@ import { groupByYear } from "../lib/seasons";
 import { FadeScroll } from "../ui/FadeScroll";
 import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
 import { MenuCount, MenuDivider, MenuFoot, MenuLabel, MenuRow } from "../ui/MenuRow";
-import { ChevronIcon, CloseIcon, DocumentIcon, PencilIcon, PictureIcon, SearchIcon, SeasonIcon } from "./icons";
+import { ChevronIcon, CloseIcon, DocumentIcon, FolderIcon, PencilIcon, SearchIcon, SeasonIcon } from "./icons";
 
 // Which screen is open. "write" is a new page (the only time Write is marked); "piece" is a saved
 // piece, marked by its season instead.
@@ -179,7 +179,7 @@ export function Sidebar(props: Props) {
           <li>
             <MenuRow
               href={FILES}
-              icon={<PictureIcon size={17} />}
+              icon={<FolderIcon size={17} />}
               onClick={onPictures}
               selected={screen === "pictures"}
             >

@@ -1,6 +1,7 @@
-import { PDF_FILE_BYTES, pdfName, type DocumentItem, type FileLibraryResponse, type PictureSummary, type PictureUsesResponse } from "@ink/schemas";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type DocumentItem, type FileLibraryResponse, type PictureSummary, type PictureUsesResponse } from "@ink/schemas";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, documents, files as filesApi, pictures as picturesApi } from "../lib/api";
+import { preparePdfUpload, PdfUploadError } from "../lib/pdfUpload";
 import {
   addPicture,
   cachedPictureDimensions,
@@ -15,20 +16,21 @@ import {
 import { parsePdfQuery, parsePictureQuery, pdfAddress, pictureAddress, FILES } from "../lib/route";
 import { ActionPill } from "../ui/ActionPill";
 import { Button } from "../ui/Button";
-import { Dialog } from "../ui/Dialog";
 import { FadeScroll } from "../ui/FadeScroll";
 import { Loader, ScreenLoader } from "../ui/Loader";
 import { PictureGridSkeleton, PictureListSkeleton, Skeleton } from "../ui/Skeleton";
 import { TrashIcon } from "../ui/TrashIcon";
 import { AdSlot } from "./AdSlot";
-import { ChevronSideIcon, DocumentIcon, DownloadIcon, GridIcon, ListIcon, MenuIcon, NoteIcon } from "./icons";
+import { GridIcon, ListIcon, MenuIcon, NoteIcon } from "./icons";
 import { PictureDropHint, PictureGrid, pictureDropHighlight, usePictureDrop } from "./PictureLibrary";
 import { PictureThumb, PictureTile } from "./PictureTile";
-import { MenuRow } from "../ui/MenuRow";
 import { useStoredPdf } from "../lib/useStoredPdf";
 import { PdfPage, usePdf } from "./PdfPreview";
+import { PdfTileThumbnail } from "./PdfTileThumbnail";
+import { usePdfThumbnailCache, type PdfThumbnailCache } from "./pdfThumbnails";
 import { PrepareStudyPdf } from "./PrepareStudyPdf";
 import { SideColumn } from "./SideColumn";
+import { FileViewer, FileViewerActions, FileViewerNavigation, fileUseName } from "./FileViewer";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const VIEW_STORAGE_KEY = "ink:pictures-view";
@@ -36,6 +38,7 @@ const VIEW_STORAGE_KEY = "ink:pictures-view";
 type ViewMode = "grid" | "list";
 type FilterMode = "all" | "used" | "unused" | "pdf";
 const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+const usageText = (count: number) => count === 0 ? "Not in any piece" : `Used in ${count} ${count === 1 ? "piece" : "pieces"}`;
 
 function readViewMode(): ViewMode {
   try {
@@ -55,6 +58,7 @@ function writeViewMode(mode: ViewMode) {
 
 type Props = {
   userId: string;
+  pdfThumbnails?: PdfThumbnailCache;
   wide: boolean;
   showMenuButton: boolean;
   onMenu: () => void;
@@ -67,7 +71,8 @@ type Props = {
  * Pictures: every picture the writer added (covers and pictures in Notes), newest first. Supports
  * Grid and List views, All / In writing / Unused filters, inline delete, multi-upload, and viewer navigation.
  */
-export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, onOpenPiece }: Props) {
+export function PicturesPage({ userId, pdfThumbnails, wide, showMenuButton, onMenu, seasonOf, onOpenPiece }: Props) {
+  const thumbnailCache = usePdfThumbnailCache(userId, pdfThumbnails);
   const [library, setLibrary] = useState<FileLibraryResponse>();
   const [loadFailed, setLoadFailed] = useState(false);
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -163,10 +168,6 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
   const upload = async (files: File[]) => {
     if (!files.length || uploadProgress) return;
     setMessage(null);
-    if (files.length > 1 && files.some((file) => isPdf(file) && file.size > PDF_FILE_BYTES)) {
-      setMessage("Upload PDFs over 25 MiB one at a time to prepare a copy.");
-      return;
-    }
     setUploadProgress({ current: 1, total: files.length });
     let uploadedCount = 0;
     try {
@@ -174,17 +175,15 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
         setUploadProgress({ current: i + 1, total: files.length });
         const file = files[i]!;
         if (isPdf(file)) {
-          const name = pdfName.safeParse(file.name);
-          if (!name.success || !file.size) {
-            setMessage("Choose a nonempty .pdf file with a valid filename.");
+          try {
+            const prepared = await preparePdfUpload(file);
+            await documents.put(userId, prepared.item, prepared.file);
+            void thumbnailCache.load(prepared.item.id, prepared.file).catch(() => undefined);
+          } catch (error) {
+            if (!(error instanceof PdfUploadError)) throw error;
+            setMessage(error.message);
             break;
           }
-          if (file.size > PDF_FILE_BYTES) {
-            if (file.size > 4 * PDF_FILE_BYTES) setMessage("This PDF is over 100 MiB. Split it on your device first.");
-            else setPrepareFile(file);
-            break;
-          }
-          await documents.put(userId, { id: crypto.randomUUID(), name: name.data, bytes: file.size }, file);
         } else {
           const added = await addPicture(file);
           await added.uploaded;
@@ -230,6 +229,7 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
       await documents.remove(userId, id).catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 404)) throw error;
       });
+      await thumbnailCache.forget(id);
       if (pdfId === id) closePdf();
       setAnnouncement("PDF deleted.");
       await refresh();
@@ -237,6 +237,15 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
     } catch {
       setMessage("Couldn’t delete that PDF. Try again.");
       return false;
+    }
+  };
+
+  const deletePdfInline = async (id: string) => {
+    setDeletingId(`pdf:${id}`);
+    try {
+      if (await deletePdf(id)) setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -424,8 +433,15 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
           ) : viewMode === "grid" ? (
             <PictureGrid className="mt-5">
               {gridItems.map(({ type, item }) => type === "pdf" ? (
-                <PictureTile key={"pdf:" + item.id} id={item.id} preview={null} documentName={item.name}
-                  label={"Open " + item.name} onClick={() => openPdf(item.id)} />
+                <PictureTile key={"pdf:" + item.id} id={item.id} preview={null} kind="PDF"
+                  thumbnail={<PdfTileThumbnail cache={thumbnailCache} id={item.id} />}
+                  label={"Open " + item.name} wide={wide} usedIn={item.usedIn ?? 0}
+                  confirming={confirmDeleteId === `pdf:${item.id}`} busy={deletingId === `pdf:${item.id}`}
+                  onClick={() => openPdf(item.id)}
+                  onRequestDelete={() => setConfirmDeleteId(`pdf:${item.id}`)}
+                  onConfirmDelete={() => void deletePdfInline(item.id)}
+                  onCancelDelete={() => setConfirmDeleteId(null)}
+                />
               ) : (
                 <PictureTile
                   key={item.id}
@@ -447,21 +463,35 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
             <div className="mt-5 flex flex-col gap-6">
               {shownPdfs.length > 0 && <section aria-label="PDFs">
                 <h2 className="m-0 mb-2 border-b border-line pb-1.5 text-[13px] font-medium text-ink-muted">PDFs</h2>
-                {shownPdfs.map((item) => <MenuRow key={item.id} icon={<DocumentIcon size={20} />}
-                  onClick={() => openPdf(item.id)}>
-                  <span className="block truncate">{item.name}</span>
-                  <span className="block text-xs text-ink-muted">{formatBytes(item.bytes)}</span>
-                </MenuRow>)}
+                <div className="flex flex-col gap-1">
+                  {shownPdfs.map((item) => <FileListRow key={item.id}
+                    title={usageText(item.usedIn ?? 0)}
+                    openLabel={`Open ${item.name}`}
+                    deleteLabel={`Delete ${item.name} (${usageText(item.usedIn ?? 0).toLowerCase()})`}
+                    kind="PDF"
+                    metadata={`Added ${seasonOf(item.createdAt)} · ${formatBytes(item.bytes)}`}
+                    thumbnail={<PdfTileThumbnail cache={thumbnailCache} id={item.id} compact />}
+                    confirming={confirmDeleteId === `pdf:${item.id}`}
+                    busy={deletingId === `pdf:${item.id}`}
+                    onOpen={() => openPdf(item.id)}
+                    onRequestDelete={() => setConfirmDeleteId(`pdf:${item.id}`)}
+                    onConfirmDelete={() => void deletePdfInline(item.id)}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                  />)}
+                </div>
               </section>}
               {seasonGroups.map((group) => (
                 <section key={group.label} aria-label={group.label}>
                   <h2 className="m-0 mb-2 border-b border-line pb-1.5 text-[13px] font-medium text-ink-muted">{group.label}</h2>
                   <div className="flex flex-col gap-1">
                     {group.items.map((item) => (
-                      <PictureListRow
+                      <FileListRow
                         key={item.id}
-                        item={item}
-                        season={group.label}
+                        title={usageText(item.usedIn ?? 0)}
+                        deleteLabel={`Delete picture (${usageText(item.usedIn ?? 0).toLowerCase()})`}
+                        kind="picture"
+                        metadata={`Added ${group.label} · ${formatBytes(item.bytes)}`}
+                        thumbnail={<PictureThumb id={item.id} preview={item.preview} tagged compact />}
                         confirming={confirmDeleteId === item.id}
                         busy={deletingId === item.id}
                         onOpen={() => openPicture(item.id)}
@@ -487,7 +517,7 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
         </SideColumn>
       )}
 
-      {activePdf && <LibraryPdfViewer key={activePdf.id} item={activePdf} userId={userId} wide={wide}
+      {activePdf && <LibraryPdfViewer key={activePdf.id} item={activePdf} userId={userId} wide={wide} added={seasonOf(activePdf.createdAt)}
         onClose={closePdf} onOpenPiece={onOpenPiece} onDelete={() => deletePdf(activePdf.id)}
         onPrepare={(file) => { closePdf(); setPrepareFile(file); }} />}
       {prepareFile && <PrepareStudyPdf file={prepareFile} writer={userId} wide={wide}
@@ -516,9 +546,13 @@ export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, o
   );
 }
 
-function PictureListRow({
-  item,
-  season,
+function FileListRow({
+  title,
+  openLabel,
+  deleteLabel,
+  kind,
+  metadata,
+  thumbnail,
   confirming,
   busy,
   onOpen,
@@ -526,8 +560,12 @@ function PictureListRow({
   onConfirmDelete,
   onCancelDelete
 }: {
-  item: PictureSummary;
-  season: string;
+  title: string;
+  openLabel?: string;
+  deleteLabel: string;
+  kind: "PDF" | "picture";
+  metadata: string;
+  thumbnail: ReactNode;
   confirming: boolean;
   busy: boolean;
   onOpen: () => void;
@@ -535,32 +573,32 @@ function PictureListRow({
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
 }) {
-  const usedIn = item.usedIn ?? 0;
   const keepBtn = useRef<HTMLButtonElement>(null);
+  const openBtn = useRef<HTMLButtonElement>(null);
+  const deleteAction = `Delete ${kind}`;
+  const cancelDelete = () => {
+    onCancelDelete();
+    openBtn.current?.focus();
+  };
 
   useEffect(() => {
     if (confirming) keepBtn.current?.focus();
   }, [confirming]);
 
-  const usageText = usedIn === 0 ? "Not in any piece" : usedIn === 1 ? "Used in 1 piece" : `Used in ${usedIn} pieces`;
-
   return (
     <div className="group -mx-3 flex items-center justify-between gap-3 rounded-md px-3 py-2 transition-colors duration-150 hover:bg-row-hover motion-reduce:transition-none">
-      <button
-        type="button"
+      <Button
+        ref={openBtn}
+        aria-label={openLabel}
         onClick={onOpen}
-        className={`flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md border-0 bg-transparent p-0 text-left ${focusRing}`}
+        className="h-auto! min-w-0 flex-1 border-0! bg-transparent! p-0! text-left [&>span]:flex [&>span]:items-center [&>span]:gap-3"
       >
-        <span className="h-14 w-14 shrink-0 overflow-hidden rounded-md">
-          <PictureThumb id={item.id} preview={item.preview} />
-        </span>
+        <span className="size-14 shrink-0 overflow-hidden rounded-md">{thumbnail}</span>
         <span className="min-w-0">
-          <span className="block truncate text-[14px] font-medium text-ink">{usageText}</span>
-          <span className="mt-0.5 block truncate text-[12.5px] text-ink-muted">
-            Added {season} · {formatBytes(item.bytes)}
-          </span>
+          <span className="block truncate text-sm font-medium text-ink">{title}</span>
+          <span className="mt-0.5 block truncate text-[12.5px] font-normal text-ink-muted">{metadata}</span>
         </span>
-      </button>
+      </Button>
 
       <ActionPill
         look="glass"
@@ -572,12 +610,12 @@ function PictureListRow({
             : [
                 {
                   key: "delete",
-                  label: "Delete picture",
+                  label: deleteAction,
                   icon: <TrashIcon size={15} />,
                   iconOnly: true,
                   tone: "danger",
-                  ariaLabel: `Delete picture (${usageText.toLowerCase()})`,
-                  title: "Delete picture",
+                  ariaLabel: deleteLabel,
+                  title: deleteAction,
                   onClick: onRequestDelete
                 }
               ]
@@ -586,11 +624,11 @@ function PictureListRow({
           confirming ? (
             <div
               role="group"
-              aria-label="Confirm delete picture"
+              aria-label={`Confirm delete ${kind}`}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.stopPropagation();
-                  onCancelDelete();
+                  if (!busy) cancelDelete();
                 }
               }}
               className="flex shrink-0 items-center gap-1"
@@ -607,7 +645,7 @@ function PictureListRow({
                 ref={keepBtn}
                 type="button"
                 disabled={busy}
-                onClick={onCancelDelete}
+                onClick={cancelDelete}
                 className={`touch-44 h-7 cursor-pointer rounded-full border-0 bg-transparent px-2 text-[12px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink ${focusRing}`}
               >
                 Keep
@@ -695,30 +733,32 @@ function PictureViewer({
     }
   };
 
-  const download = () => {
-    if (!url || url === "failed") return;
-    const ext = picture.type === "image/webp" ? "webp" : "jpg";
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `ink-picture-${picture.id.slice(0, 8)}.${ext}`;
-    link.click();
-  };
-
   const activeSize = size?.id === picture.id ? size : cachedPictureDimensions(picture.id);
   const usedIn = uses?.length ?? 0;
-  const pieceName = (use: { title: string | null; firstLine: string }) => use.title ?? (use.firstLine || "Untitled");
+  const confirmation = usedIn === 0
+    ? "Delete this picture? This can't be undone."
+    : usedIn === 1
+      ? `Delete this picture? It will also be taken out of “${fileUseName(uses![0]!)}”. This can't be undone.`
+      : `Delete this picture? It will also be taken out of ${usedIn} pieces. This can't be undone.`;
+  const extension = picture.type === "image/webp" ? "webp" : "jpg";
 
   return (
-    <Dialog title="Picture" wide={wide} onClose={onClose} className="h-[720px] w-[1040px]">
-      <div className={`flex min-h-0 grow ${wide ? "flex-row" : "flex-col overflow-y-auto"}`}>
+    <FileViewer
+      title="Picture"
+      wide={wide}
+      onClose={onClose}
+      uses={uses}
+      onOpenPiece={onOpenPiece}
+      metadata={<>Added {added}<br />{activeSize ? `${activeSize.width} × ${activeSize.height} · ` : ""}{formatBytes(picture.bytes)}</>}
+      preview={
         <div
-          onTouchStart={(e) => {
-            const t = e.touches[0];
-            swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+          onTouchStart={(event) => {
+            const touch = event.touches[0];
+            swipeStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
           }}
-          onTouchEnd={(e) => {
+          onTouchEnd={(event) => {
             const start = swipeStart.current;
-            const end = e.changedTouches[0];
+            const end = event.changedTouches[0];
             swipeStart.current = null;
             if (!start || !end) return;
             const dx = end.clientX - start.x;
@@ -727,14 +767,14 @@ function PictureViewer({
             if (dx > 0 && hasPrev) onPrev();
             else if (dx < 0 && hasNext) onNext();
           }}
-          className={`relative flex min-h-0 items-center justify-center overflow-hidden bg-ground p-6 ${wide ? "min-w-0 grow" : "min-h-[280px]"}`}
+          className="absolute inset-0 flex items-center justify-center overflow-hidden p-6"
         >
           {url && url !== "failed" ? (
             <img
               src={url}
               alt=""
-              onLoad={(e) => {
-                const dims = { width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight };
+              onLoad={(event) => {
+                const dims = { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight };
                 rememberPictureDimensions(picture.id, dims);
                 setSize({ id: picture.id, ...dims });
               }}
@@ -750,121 +790,25 @@ function PictureViewer({
               <Loader delayMs={150} size={20} label="Loading the picture" className="relative" />
             </div>
           )}
-
-          {(hasPrev || hasNext) && (
-            <div className="pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-between">
-              <button
-                type="button"
-                disabled={!hasPrev}
-                onClick={onPrev}
-                aria-label="Previous picture"
-                title="Previous picture (←)"
-                className={`touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-surface/90 p-0 text-ink shadow-[var(--shadow-control)] backdrop-blur-sm transition-opacity duration-150 hover:bg-surface disabled:pointer-events-none disabled:opacity-0 ${focusRing}`}
-              >
-                <ChevronSideIcon size={16} dir="left" />
-              </button>
-              <button
-                type="button"
-                disabled={!hasNext}
-                onClick={onNext}
-                aria-label="Next picture"
-                title="Next picture (→)"
-                className={`touch-44 pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-surface/90 p-0 text-ink shadow-[var(--shadow-control)] backdrop-blur-sm transition-opacity duration-150 hover:bg-surface disabled:pointer-events-none disabled:opacity-0 ${focusRing}`}
-              >
-                <ChevronSideIcon size={16} dir="right" />
-              </button>
-            </div>
-          )}
+          <FileViewerNavigation label="picture" previous={hasPrev ? onPrev : undefined} next={hasNext ? onNext : undefined} keyboard />
         </div>
-
-        <div className={`box-border flex shrink-0 flex-col gap-5 px-[var(--page-gutter)] py-5 wide:px-6 ${wide ? "w-[300px] border-l border-line" : ""}`}>
-          <div className="text-[13px] leading-5 text-ink-muted">
-            Added {added}
-            <br />
-            {activeSize ? `${activeSize.width} × ${activeSize.height} · ` : ""}
-            {formatBytes(picture.bytes)}
-          </div>
-          <div>
-            <div className="mb-1.5 text-[13px] text-ink-muted">Used in</div>
-            {uses === null ? (
-              <div role="status" aria-label="Finding where it's used" className="flex flex-col gap-2 pt-0.5">
-                <Skeleton className="h-4 w-4/5" />
-                <Skeleton className="h-4 w-3/5" />
-              </div>
-            ) : usedIn === 0 ? (
-              <div className="text-[14px]">Not in any piece yet.</div>
-            ) : (
-              <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {uses.map((use) => (
-                  <li key={use.id}>
-                    <a
-                      href={`/p/${use.id}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        onOpenPiece(use.id);
-                      }}
-                      className={`touch-44 block truncate py-1.5 font-serif text-[16px] leading-6 text-accent no-underline hover:underline hover:underline-offset-4 ${focusRing}`}
-                    >
-                      {pieceName(use)}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="mt-auto">
-            {confirming ? (
-              <>
-                <p className="m-0 mb-3 text-[14px] leading-[21px]">
-                  {usedIn === 0
-                    ? "Delete this picture? This can't be undone."
-                    : usedIn === 1
-                      ? `Delete this picture? It will also be taken out of “${pieceName(uses![0]!)}”. This can't be undone.`
-                      : `Delete this picture? It will also be taken out of ${usedIn} pieces. This can't be undone.`}
-                </p>
-                <div className="flex gap-2">
-                  <Button look="main" busy={deleting} onClick={() => void remove()} className="h-10 text-[14px]">
-                    Delete
-                  </Button>
-                  <Button onClick={() => setConfirming(false)} disabled={deleting} className="h-10 text-[14px]">
-                    Keep it
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
-                <button
-                  type="button"
-                  onClick={download}
-                  disabled={!url || url === "failed"}
-                  className={`touch-44 flex h-8 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[13.5px] text-ink/75 transition-colors duration-150 hover:text-ink disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none ${focusRing}`}
-                >
-                  <DownloadIcon size={15} />
-                  Download
-                </button>
-                <button
-                  type="button"
-                  aria-label="Delete picture"
-                  onClick={() => setConfirming(true)}
-                  disabled={uses === null}
-                  className={`touch-44 flex h-8 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[13.5px] text-ink/75 transition-colors duration-150 hover:text-danger focus-visible:text-danger disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none ${focusRing}`}
-                >
-                  <TrashIcon size={14} />
-                  Delete
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </Dialog>
+      }
+    >
+      <FileViewerActions kind="picture"
+        download={url && url !== "failed" ? { url, name: `ink-picture-${picture.id.slice(0, 8)}.${extension}` } : undefined}
+        onRequestDelete={() => setConfirming(true)} deleteDisabled={uses === null}
+        confirmation={confirming ? confirmation : undefined} deleting={deleting}
+        onDelete={() => void remove()} onCancel={() => setConfirming(false)}
+      />
+    </FileViewer>
   );
 }
 
-function LibraryPdfViewer({ item, userId, wide, onClose, onOpenPiece, onDelete, onPrepare }: {
+function LibraryPdfViewer({ item, userId, wide, added, onClose, onOpenPiece, onDelete, onPrepare }: {
   item: DocumentItem;
   userId: string;
   wide: boolean;
+  added: string;
   onClose: () => void;
   onOpenPiece: (id: string) => void;
   onDelete: () => Promise<boolean>;
@@ -893,9 +837,27 @@ function LibraryPdfViewer({ item, userId, wide, onClose, onOpenPiece, onDelete, 
     if (scroll.current) scroll.current.scrollTop = 0;
   };
 
-  return <Dialog title={item.name} titleClassName="truncate" native wide={wide} onClose={onClose} className="h-[720px] w-[1040px]">
-    <div className={`flex min-h-0 grow ${wide ? "flex-row" : "flex-col"}`}>
-      <div ref={scroll} className="min-h-0 min-w-0 grow overflow-auto bg-ground p-4">
+  const pageCount = pdf.status === "ready" ? pdf.document.numPages : 0;
+  const remove = async () => {
+    setDeleting(true);
+    setDeleteFailed(false);
+    const removed = await onDelete();
+    setDeleting(false);
+    setDeleteFailed(!removed);
+  };
+
+  return <FileViewer
+    title={item.name}
+    wide={wide}
+    native
+    onClose={onClose}
+    uses={uses}
+    usesError={usesFailed ? "Couldn’t check where this PDF is used." : undefined}
+    onOpenPiece={onOpenPiece}
+    metadata={<>Added {added}<br />{formatBytes(item.bytes)}</>}
+    preview={<>
+      <div ref={scroll} role="region" aria-label="PDF page" tabIndex={0}
+        className={`absolute inset-0 overflow-auto p-6 ${pageCount > 1 ? "pb-12" : ""} ${focusRing} focus-visible:outline-offset-[-3px]`}>
         {error ? <div className="mx-auto max-w-[640px] text-sm">
           <p role="alert">{error}</p>
           <Button onClick={retry}>Retry</Button>
@@ -904,59 +866,21 @@ function LibraryPdfViewer({ item, userId, wide, onClose, onOpenPiece, onDelete, 
           : pdf.status === "loading" ? <ScreenLoader label="Opening PDF" className="min-h-36" />
           : <div className="mx-auto max-w-[640px]"><PdfPage document={pdf.document} number={page} /></div>}
       </div>
-      <section aria-label="Used in" className={`shrink-0 overflow-auto px-4 py-3 ${wide ? "w-[240px] border-l border-line" : "max-h-32 border-t border-line"}`}>
-        <h3 className="m-0 text-[13px] font-normal text-ink-muted">Used in</h3>
-        {usesFailed ? <p role="status" className="my-1 text-sm">Couldn’t check where this PDF is used.</p>
-          : uses === null ? <Loader label="Finding where this PDF is used" size={18} className="mt-2" />
-          : uses.length === 0 ? <p className="my-1 text-sm">Not in any piece yet.</p>
-          : <ul className="m-0 list-none p-0">
-            {uses.map(({ id, title, firstLine }) => <li key={id}>
-              <a href={`/p/${id}`} onClick={(event) => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                onOpenPiece(id);
-              }} className={`touch-44 block truncate rounded-sm py-1.5 font-serif text-base text-accent hover:underline ${focusRing}`}>
-                {(title ?? firstLine) || "Untitled"}
-              </a>
-            </li>)}
-          </ul>}
-      </section>
-    </div>
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line p-2 font-sans text-sm">
-      {confirm ? <>
-        <span className="mr-auto">Delete this PDF from Files? It will also be unavailable in any Notes that use it.</span>
-        {deleteFailed && <span role="alert">Couldn’t delete the PDF.</span>}
-        <Button look="main" busy={deleting} onClick={() => {
-          setDeleting(true);
-          void onDelete().then((removed) => { setDeleting(false); setDeleteFailed(!removed); });
-        }}>Delete</Button>
-        <Button disabled={deleting} onClick={() => { setConfirm(false); setDeleteFailed(false); }}>Keep it</Button>
-      </> : <>
-        <div className="flex flex-1">
-          {url && <a href={url} download={item.name} className={`flex min-h-11 items-center rounded-md px-2 text-accent underline ${focusRing}`}>Download</a>}
-        </div>
-        {pdf.status === "ready" && pdf.document.numPages > 1 &&
-          <div className="flex shrink-0 items-center gap-1">
-            <Button className="w-11 border-0! bg-transparent! px-0! disabled:opacity-35" disabled={page === 1} aria-label="Previous page" onClick={() => changePage(page - 1)}><ChevronSideIcon dir="left" /></Button>
-            <span role="status" className="tabular-nums">{page} / {pdf.document.numPages}</span>
-            <Button className="w-11 border-0! bg-transparent! px-0! disabled:opacity-35" disabled={page === pdf.document.numPages} aria-label="Next page" onClick={() => changePage(page + 1)}><ChevronSideIcon dir="right" /></Button>
-          </div>}
-        <div className="flex flex-1 justify-end">
-          <details className="relative" onKeyDown={(event) => {
-            if (event.key !== "Escape" || !event.currentTarget.open) return;
-            event.stopPropagation();
-            event.preventDefault();
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }}>
-            <summary tabIndex={0} className={`flex min-h-11 cursor-pointer list-none items-center rounded-md border border-line px-3 ${focusRing}`}>More</summary>
-            <div className="absolute right-0 bottom-full z-10 mb-1 w-40 rounded-md border border-line bg-surface p-1 shadow-[var(--shadow-menu)]">
-              {file && <MenuRow onClick={() => onPrepare(new File([file], item.name, { type: "application/pdf" }))}>Prepare a copy</MenuRow>}
-              <MenuRow tone="danger" onClick={() => setConfirm(true)}>Delete PDF</MenuRow>
-            </div>
-          </details>
-        </div>
-      </>}
-    </div>
-  </Dialog>;
+      <FileViewerNavigation label="page"
+        previous={page > 1 ? () => changePage(page - 1) : undefined}
+        next={page < pageCount ? () => changePage(page + 1) : undefined}
+      />
+      {pageCount > 1 && <div role="status" className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink tabular-nums">
+        {page} of {pageCount}
+      </div>}
+    </>}
+  >
+    <FileViewerActions kind="PDF" prepareAbove={wide} download={url ? { url, name: item.name } : undefined}
+      onPrepare={file ? () => onPrepare(new File([file], item.name, { type: "application/pdf" })) : undefined}
+      onRequestDelete={() => setConfirm(true)}
+      confirmation={confirm ? "Delete this PDF from Files? It will also be unavailable in any Notes that use it." : undefined}
+      deleteError={deleteFailed ? "Couldn’t delete the PDF." : undefined} deleting={deleting}
+      onDelete={() => void remove()} onCancel={() => { setConfirm(false); setDeleteFailed(false); }}
+    />
+  </FileViewer>;
 }

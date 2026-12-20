@@ -123,7 +123,7 @@ export const StudyWidgets = Extension.create({
             host.contentEditable = "false";
             hosts.set(anchor.id, host);
             return host;
-          }, { key: anchor.id, side: index + 1, stopEvent: () => true })));
+          }, { key: anchor.id, side: index + 1, stopEvent: () => true, ignoreSelection: true })));
         }
       }
     })];
