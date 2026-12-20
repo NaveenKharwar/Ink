@@ -16,6 +16,8 @@ import type { RoughSheetEscape } from "./RoughSheetCanvas";
 const RoughSheetCanvas = lazy(() => import("./RoughSheetCanvas"));
 import { studyWidgetKey } from "../editor/studyWidgets";
 import { PalmRejection, type ContactSample } from "./palmRejection";
+import { PalmCountsConsent } from "./PalmCountsConsent";
+import { palmCountsEnabled, readPalmCountsChoice, readPalmCountsDismissed, savePalmCountsChoice, savePalmCountsDismissed, sendPalmCounts, type PalmCounts, type PalmCountsChoice } from "./palmCounts";
 import {
   DEFAULT_MARKUP_COLORS,
   DEFAULT_MARKUP_SIZES,
@@ -175,8 +177,26 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
   const pendingLayer = useRef<ShowPending>(null);
   const pendingFrame = useRef(0);
-  const drawingContacts = useRef(new Map<number, { straight: boolean; surface: SVGSVGElement }>());
   useEffect(() => () => cancelAnimationFrame(pendingFrame.current), []);
+  const [countsChoice, setCountsChoice] = useState<PalmCountsChoice | null>(() => readPalmCountsChoice(userId));
+  const [countsExpanded, setCountsExpanded] = useState(() => readPalmCountsChoice(userId) === null);
+  const [countsDismissed, setCountsDismissed] = useState(() => readPalmCountsDismissed(userId));
+  const [countsFailed, setCountsFailed] = useState(false);
+  const counts = useRef<PalmCounts>({ contacts: 0, completed: 0, cancelled: 0, undo: 0 });
+  const countedPointers = useRef(new Set<number>());
+  const drawingContacts = useRef(new Map<number, { straight: boolean; surface: SVGSVGElement }>());
+  const sharingCounts = palmCountsEnabled && countsChoice === "yes";
+  const resetCounts = () => { counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear(); };
+  const closeActive = () => { if (sharingCounts) sendPalmCounts(userId, counts.current); resetCounts(); setActive(null); };
+  const chooseCounts = (value: PalmCountsChoice) => {
+    if (!savePalmCountsChoice(userId, value)) { setCountsFailed(true); return; }
+    resetCounts(); setCountsChoice(value); setCountsExpanded(false); setCountsFailed(false);
+  };
+  const dismissCounts = () => {
+    savePalmCountsDismissed(userId);
+    setCountsDismissed(true);
+  };
+  const experimentConsent = palmCountsEnabled && !countsDismissed ? <PalmCountsConsent choice={countsChoice} expanded={countsExpanded} failed={countsFailed} onExpand={() => setCountsExpanded((value) => !value)} onChoose={chooseCounts} onDismiss={dismissCounts} /> : null;
   const clearPending = () => {
     contacts.current.reset();
     for (const [id, { surface }] of drawingContacts.current) {
@@ -196,6 +216,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       screen.orientation?.removeEventListener("change", clearPending);
     };
   }, [mode]);
+
+  useEffect(() => {
+    const choice = readPalmCountsChoice(userId);
+    setCountsChoice(choice); setCountsExpanded(choice === null); setCountsDismissed(readPalmCountsDismissed(userId)); setCountsFailed(false);
+    counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear();
+  }, [userId]);
 
   const removePdf = (id: string) => {
     onPdfDetach(id);
@@ -247,6 +273,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     setStylePanelOpen(false);
     drawingContacts.current.set(event.pointerId, { straight: event.shiftKey, surface: event.currentTarget });
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (sharingCounts && counts.current.contacts < 5000) { counts.current.contacts++; countedPointers.current.add(event.pointerId); }
     const stroke: Omit<Stroke, "points"> = {
       kind: markupTool,
       color: colors[markupTool],
@@ -271,6 +298,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     const straight = drawingContacts.current.has(event.pointerId) && event.shiftKey;
     drawingContacts.current.delete(event.pointerId);
     const completed = contacts.current.up(event.pointerId, false, event.timeStamp);
+    if (countedPointers.current.delete(event.pointerId) && completed) counts.current.completed++;
     if (completed) {
       const points = straight ? straightLinePoints(completed.points) : completed.points;
       if (updateStrokes((resource) => [...resource.strokes, { ...completed.value, points }])) {
@@ -282,10 +310,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const cancel = (event: PointerEvent<SVGSVGElement>) => {
     drawingContacts.current.delete(event.pointerId);
     contacts.current.up(event.pointerId, true, event.timeStamp);
+    if (countedPointers.current.delete(event.pointerId)) counts.current.cancelled++;
     showPending();
   };
   const undo = () => {
     clearPending();
+    if (sharingCounts) counts.current.undo = Math.min(5000, counts.current.undo + 1);
     if (updateStrokes((resource) => undoLastStrokeGroup(resource.strokes, (stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)))) {
       announceMark("Last mark undone.");
     }
@@ -316,7 +346,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         const page = resource.page ?? 1;
         return createPortal(<StoredStudyPdf key={resource.documentId} writer={userId} id={resource.documentId} name={resource.name} page={page} wide={wide}
           size={{ height, width: resource.previewWidth ?? defaultPdfWidth, limits: widthLimits }} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)} onResizeEnd={() => flushSize(resource.id)}
-          onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={() => setActive(null)} onRemove={() => removePdf(resource.id)}
+          onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={closeActive} onRemove={() => removePdf(resource.id)} experimentConsent={experimentConsent}
           onPage={(number) => {
             clearPending();
             setMarkAnnouncement(undefined);
@@ -372,7 +402,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         resource.id,
       ); })}
     {item?.kind === "sheet" && (
-      <Dialog title={item.name} wide={false} native focusTitle headless onClose={() => setActive(null)} onEscape={(target) => sheetEscape.current?.(target)}>
+      <Dialog title={item.name} wide={false} native focusTitle headless onClose={closeActive} onEscape={(target) => sheetEscape.current?.(target)}>
         {recovery}
         <StudyRecovery drafts={[]} scenes={item.scenes} />
         <div className="relative min-h-0 flex-1 overflow-hidden bg-ground">
@@ -381,7 +411,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
               aria-label="Close"
               title="Close"
               className="flex size-11 items-center justify-center rounded-full! border-line bg-surface px-0! shadow-[var(--shadow-menu)] hover:bg-row-hover"
-              onClick={() => setActive(null)}
+              onClick={closeActive}
             >
               <CloseIcon size={18} />
             </Button>

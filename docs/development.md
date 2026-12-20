@@ -34,7 +34,11 @@ Use `supabase status -o env` to check the local endpoints. Its output includes l
 
 ## 3. Configure optional services
 
-Local development gets Supabase and Postgres settings directly from the local CLI. It does not need Supabase credentials in `.env`. Use `.env.example` as a reference for optional settings such as the embedder. The web app receives only the Supabase URL and publishable key.
+Local development gets Supabase and Postgres settings directly from the local CLI. It does not need Supabase credentials in `.env`. Use `.env.example` as a reference for optional settings such as the embedder. The web app receives the Supabase URL, publishable key and public experiment setting.
+
+Optional palm-rejection counts are available by default in fully local development and disabled elsewhere. Apply local migrations before testing. Set `PALM_EXPERIMENT_COUNTS_ENABLED=false` to disable the prompt and intake, or explicitly set it to `true` for both web and API to enable them elsewhere. The browser sends counts only after consent and when the reader or sheet closes. Each account keeps its choice in that browser. The API keeps daily totals for 90 days and runs cleanup even when collection is disabled. Keep the privacy notice and the web and API configuration aligned before enabling collection for writers.
+
+An operator can inspect `day`, `device_family`, `browser_family`, `filter_version`, `sessions`, `contacts`, `completed`, `cancelled`, and `undo` in `public.palm_experiment_breakdown_daily`. Earlier totals without categories remain in `public.palm_experiment_daily` until they expire. These tables contain combined daily totals, not individual sessions or writer identities. Undo and cancellation counts do not say whether a contact was a palm or whether a writer was satisfied. Offline and rate-limited submissions are not retried. The unauthenticated intake cannot prove a session is unique or prevent fabricated counts.
 
 ## 4. Set up the local database
 

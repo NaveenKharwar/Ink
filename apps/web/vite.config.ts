@@ -28,16 +28,19 @@ function excalidrawLicense(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
-  // The shared .env at the repo root also holds server secrets, so only the two
-  // public Supabase values are passed to the browser, one by one.
+  // The shared .env also holds server secrets; expose public values one by one.
   const env = loadEnv(mode, rootDir, "");
+  let localSupabase = false;
+  try { localSupabase = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(env.SUPABASE_URL).hostname); } catch {}
+  const palmCountsEnabled = env.PALM_EXPERIMENT_COUNTS_ENABLED === "true" || (env.PALM_EXPERIMENT_COUNTS_ENABLED !== "false" && mode === "development" && localSupabase);
   return {
     plugins: [react(), tailwindcss(), excalidrawLicense()],
     // Lists every bundled library with its license, served as /licenses.md.
     build: { license: { fileName: "licenses.md" } },
     define: {
       __SUPABASE_URL__: JSON.stringify(env.SUPABASE_URL ?? ""),
-      __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? "")
+      __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? ""),
+      __PALM_COUNTS_ENABLED__: JSON.stringify(palmCountsEnabled)
     },
     server: {
       proxy: { "/api": `http://localhost:${env.PORT || 3001}` }

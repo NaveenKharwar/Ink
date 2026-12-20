@@ -29,6 +29,7 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().min(1).optional(),
   // Safe kill switch to disable feedback email delivery without affecting auth or account deletion.
   FEEDBACK_ENABLED: z.enum(["true", "false"]).optional(),
+  PALM_EXPERIMENT_COUNTS_ENABLED: z.enum(["true", "false"]).optional(),
   OPERATOR_ALERT_EMAIL: z.string().email().optional(),
   // Both values opt into deletion-token protection behind a verified immediate proxy.
   DELETION_PROXY_IP: z.string().refine((value) => canonicalClientIp(value) !== null, "must be one plain IP address").optional(),
@@ -51,6 +52,10 @@ export function isPrivateEmbedder(url: string, privateHosts: string[] = []): boo
 }
 
 export type Env = z.infer<typeof envSchema>;
+
+export function palmCountsEnabled(setting: Env["PALM_EXPERIMENT_COUNTS_ENABLED"], localDevAuthEnabled: boolean) {
+  return setting === "true" || (setting !== "false" && localDevAuthEnabled);
+}
 
 /**
  * Resolves the fixed onboarding rollout cutoff. Required in production so deployments

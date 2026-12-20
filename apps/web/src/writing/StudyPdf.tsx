@@ -36,6 +36,7 @@ type Props = {
   onClose: () => void;
   onRemove: () => void;
   reader: Reader | null;
+  experimentConsent?: ReactNode;
   wide: boolean;
   size: StudySize;
   onHeight: (height: number) => void;
@@ -79,7 +80,7 @@ function selectedTextRects(range: Range, layer: Element) {
   return rects;
 }
 
-export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, size, onHeight, onWidth, onResizeEnd }: Props) {
+export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, size, onHeight, onWidth, onResizeEnd }: Props) {
   const pdf = usePdf(file ?? url);
   const [resizing, setResizing] = useState(false);
   const inlineScroll = useRef<HTMLDivElement>(null);
@@ -278,6 +279,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
           undo={reader.undo}
           onClose={onClose}
           recovery={reader.recovery}
+          topSlot={experimentConsent}
           frameRef={readerFrame}
           scrollRef={readerScroll}
           topActions={

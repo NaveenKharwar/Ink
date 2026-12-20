@@ -7,6 +7,7 @@ import { noEmbeddingQueue, type EmbeddingQueue } from "./embeddings/queue.js";
 import type { ExportRepo } from "./export/repo.js";
 import { registerExportRoutes } from "./export/routes.js";
 import { registerFeedbackRoutes, type FeedbackDeps } from "./feedback/routes.js";
+import { registerPalmExperiment, type PalmExperimentRepo } from "./palmCounts/routes.js";
 import { requireUser, type VerifyToken } from "./auth.js";
 import { registerDocumentRoutes } from "./documents/routes.js";
 import type { DocumentsRepo } from "./documents/repo.js";
@@ -49,11 +50,12 @@ export type AppDeps = {
   /** Development-only OTP and password link terminal delivery. Never wired in production. */
   devAuth?: DevAuthDeps;
   documents?: DocumentsRepo;
+  palmExperiment?: PalmExperimentRepo;
   /** Receives registered routes when checking the API contract. */
   onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, documents, onRoute }: AppDeps) {
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, documents, palmExperiment, onRoute }: AppDeps) {
   // Every request gets its own id (not a counter that restarts), so one failure can be found across log lines.
   const app = Fastify({ logger: loggerOptions(logger), genReqId: () => randomUUID() });
   if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
@@ -66,6 +68,7 @@ export async function buildApp({ repo, related, pictures, verify, limits = memor
   // The page the delete link opens works without signing in: the link itself is the proof.
   if (account) registerAccountDeletionRoutes(app, account, deletionProtection);
   if (devAuth) registerDevAuthRoutes(app, devAuth);
+  if (palmExperiment) registerPalmExperiment(app, palmExperiment);
 
   await app.register(async (api) => {
     api.addHook("preHandler", requireUser(verify));
