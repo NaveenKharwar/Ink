@@ -1,6 +1,6 @@
 import type { PieceStyle } from "@ink/schemas";
 
-export type SlashActionId = "h1" | "h2" | "h3" | "bullets" | "numbers" | "quote" | "scene" | "picture";
+export type SlashActionId = "h1" | "h2" | "h3" | "bullets" | "numbers" | "quote" | "scene" | "picture" | "pdf" | "rough-sheet";
 
 export type SlashItem = {
   id: SlashActionId;
@@ -27,9 +27,12 @@ const STORY_ITEMS: SlashItem[] = [
 ];
 
 /** Returns the slash-menu items available for a writing style, filtered by query. */
-export function slashItemsForStyle(style: PieceStyle, query: string): SlashItem[] {
+export function slashItemsForStyle(style: PieceStyle, query: string, studyPreview = false): SlashItem[] {
   if (style === "poem") return [];
-  const items = style === "notes" ? NOTES_ITEMS : STORY_ITEMS;
+  const items = style === "notes" && studyPreview ? [...NOTES_ITEMS,
+    { id: "pdf" as const, label: "PDF", hint: "Attach a PDF", keywords: ["pdf", "document", "file"] },
+    { id: "rough-sheet" as const, label: "Rough sheet", hint: "Draw or write by hand", keywords: ["rough", "canvas", "sketch", "draw"] }
+  ] : style === "notes" ? NOTES_ITEMS : STORY_ITEMS;
   const q = query.trim().toLowerCase();
   if (!q) return items;
   return items.filter(

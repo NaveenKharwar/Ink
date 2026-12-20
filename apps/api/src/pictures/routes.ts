@@ -38,78 +38,80 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
     done(null, body)
   );
 
-  // The picture id is stable on the device; each upload gets a separate storage object.
-  app.put("/api/pictures/:id", async (request, reply) => {
-    const params = idParams.safeParse(request.params);
-    if (!params.success) return notFound(reply);
-    const bytes = request.body;
-    const type = Buffer.isBuffer(bytes) ? sniffPicture(bytes) : null;
-    if (!Buffer.isBuffer(bytes) || !type) {
-      return reply.code(415).send({ error: "unsupported_media_type", message: "Send the picture as JPEG or WebP." });
-    }
-    const query = sizeQuery.safeParse(request.query);
-    if (!query.success) return notFound(reply);
-    if (!(await limits.allow(request.userId, "uploads"))) return tooMany(reply);
-    // The small copy is stored next to the picture, so it comes after the picture: a small copy
-    // with no picture would take space that is never listed and never deleted.
-    if (query.data.size === "small") {
-      if (bytes.length > SMALL_MAX_BYTES) return tooLarge(reply);
-      const result = await repo.save(request.userId, params.data.id, "small", { type, bytes: bytes.length, preview: null },
+  for (const base of ["/api/files/pictures", "/api/pictures"]) {
+    // The picture id is stable on the device; each upload gets a separate storage object.
+    app.put(base + "/:id", async (request, reply) => {
+      const params = idParams.safeParse(request.params);
+      if (!params.success) return notFound(reply);
+      const bytes = request.body;
+      const type = Buffer.isBuffer(bytes) ? sniffPicture(bytes) : null;
+      if (!Buffer.isBuffer(bytes) || !type) {
+        return reply.code(415).send({ error: "unsupported_media_type", message: "Send the picture as JPEG or WebP." });
+      }
+      const query = sizeQuery.safeParse(request.query);
+      if (!query.success) return notFound(reply);
+      if (!(await limits.allow(request.userId, "uploads"))) return tooMany(reply);
+      // The small copy is stored next to the picture, so it comes after the picture: a small copy
+      // with no picture would take space that is never listed and never deleted.
+      if (query.data.size === "small") {
+        if (bytes.length > SMALL_MAX_BYTES) return tooLarge(reply);
+        const result = await repo.save(request.userId, params.data.id, "small", { type, bytes: bytes.length, preview: null },
+          (key) => store.put(request.userId, key, { bytes, type }));
+        if (result === "missing") return notFound(reply);
+        if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
+        return reply.code(204).send();
+      }
+      const header = request.headers[PREVIEW_HEADER];
+      const preview = typeof header === "string" && header.length <= PREVIEW_MAX && PREVIEW.test(header) ? header : null;
+      const result = await repo.save(request.userId, params.data.id, "full", { type, bytes: bytes.length, preview },
         (key) => store.put(request.userId, key, { bytes, type }));
       if (result === "missing") return notFound(reply);
       if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
       return reply.code(204).send();
-    }
-    const header = request.headers[PREVIEW_HEADER];
-    const preview = typeof header === "string" && header.length <= PREVIEW_MAX && PREVIEW.test(header) ? header : null;
-    const result = await repo.save(request.userId, params.data.id, "full", { type, bytes: bytes.length, preview },
-      (key) => store.put(request.userId, key, { bytes, type }));
-    if (result === "missing") return notFound(reply);
-    if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
-    return reply.code(204).send();
-  });
+    });
 
-  // The Pictures page: every picture of the writer's, newest first, and the space they take.
-  app.get("/api/pictures", async (request) => {
-    const items = await repo.list(request.userId);
-    const response: PictureListResponse = { items, totalBytes: items.reduce((sum, item) => sum + item.bytes, 0) };
-    return response;
-  });
+    app.get(base, async (request) => listPictures(repo, request.userId));
 
-  // Where a picture is used: the writer's own pieces only.
-  app.get("/api/pictures/:id/uses", async (request, reply) => {
-    const params = idParams.safeParse(request.params);
-    if (!params.success) return notFound(reply);
-    const uses = await repo.uses(request.userId, params.data.id);
-    const response: PictureUsesResponse = {
-      items: uses.map(({ id, title, text }) => ({ id, title, firstLine: text.split("\n").find((line) => line.trim())?.trim() ?? "" }))
-    };
-    return response;
-  });
+    // Where a picture is used: the writer's own pieces only.
+    app.get(base + "/:id/uses", async (request, reply) => {
+      const params = idParams.safeParse(request.params);
+      if (!params.success) return notFound(reply);
+      const uses = await repo.uses(request.userId, params.data.id);
+      const response: PictureUsesResponse = {
+        items: uses.map(({ id, title, text }) => ({ id, title, firstLine: text.split("\n").find((line) => line.trim())?.trim() ?? "" }))
+      };
+      return response;
+    });
 
-  // Deletion removes the record and its uses atomically; storage cleanup follows from the durable queue.
-  app.delete("/api/pictures/:id", async (request, reply) => {
-    const params = idParams.safeParse(request.params);
-    if (!params.success) return notFound(reply);
-    const found = await repo.remove(request.userId, params.data.id);
-    if (!found) return notFound(reply);
-    return reply.code(204).send();
-  });
+    // Deletion removes the record and its uses atomically; storage cleanup follows from the durable queue.
+    app.delete(base + "/:id", async (request, reply) => {
+      const params = idParams.safeParse(request.params);
+      if (!params.success) return notFound(reply);
+      const found = await repo.remove(request.userId, params.data.id);
+      if (!found) return notFound(reply);
+      return reply.code(204).send();
+    });
 
-  // Only ever from the signed-in writer's own folder: another writer's id finds nothing.
-  app.get("/api/pictures/:id", async (request, reply) => {
-    const params = idParams.safeParse(request.params);
-    if (!params.success) return notFound(reply);
-    const query = sizeQuery.safeParse(request.query);
-    if (!query.success) return notFound(reply);
-    const key = await repo.key(request.userId, params.data.id, query.data.size === "small" ? "small" : "full");
-    if (!key) return notFound(reply);
-    const picture = await store.get(request.userId, key);
-    if (!picture) return notFound(reply);
-    return reply
-      .header("Content-Type", picture.type)
-      .header("Cache-Control", "private, max-age=31536000, immutable")
-      .header("X-Content-Type-Options", "nosniff")
-      .send(picture.bytes);
-  });
+    // Only ever from the signed-in writer's own folder: another writer's id finds nothing.
+    app.get(base + "/:id", async (request, reply) => {
+      const params = idParams.safeParse(request.params);
+      if (!params.success) return notFound(reply);
+      const query = sizeQuery.safeParse(request.query);
+      if (!query.success) return notFound(reply);
+      const key = await repo.key(request.userId, params.data.id, query.data.size === "small" ? "small" : "full");
+      if (!key) return notFound(reply);
+      const picture = await store.get(request.userId, key);
+      if (!picture) return notFound(reply);
+      return reply
+        .header("Content-Type", picture.type)
+        .header("Cache-Control", "private, max-age=31536000, immutable")
+        .header("X-Content-Type-Options", "nosniff")
+        .send(picture.bytes);
+    });
+  }
+}
+
+export async function listPictures(repo: PicturesRepo, userId: string): Promise<PictureListResponse> {
+  const items = await repo.list(userId);
+  return { items, totalBytes: items.reduce((sum, item) => sum + item.bytes, 0) };
 }

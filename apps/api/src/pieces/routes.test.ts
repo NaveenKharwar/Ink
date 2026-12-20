@@ -532,8 +532,9 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
   assert.equal(spec.statusCode, 200);
   const doc = spec.json();
   assert.deepEqual(Object.keys(doc.paths).sort(), [
-    "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/account/onboarding", "/api/export",
-    "/api/feedback", "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
+    "/api/account/delete-link", "/api/account/deletion", "/api/account/deletion/check", "/api/account/onboarding", "/api/documents", "/api/documents/{id}", "/api/export",
+    "/api/feedback", "/api/files", "/api/files/pdfs", "/api/files/pdfs/{id}",
+    "/api/files/pdfs/{id}/uses", "/api/files/pictures", "/api/files/pictures/{id}", "/api/files/pictures/{id}/uses", "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
     "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/related",
     "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"
   ]);
@@ -556,6 +557,14 @@ test("the OpenAPI document covers every registered API operation", async () => {
       pictureRepo: memoryPicturesRepo(),
       mailer: memoryMailer(),
       appUrl: "https://app.example"
+    },
+    documents: {
+      list: async () => ({ items: [], usedBytes: 0 }),
+      get: async () => null,
+      save: async () => "missing",
+      uses: async () => [],
+      remove: async () => false,
+      cleanup: async () => 0
     },
     exports: memoryExportRepo([]),
     feedback: { mailer: memoryMailer(), emailOf: async () => null },

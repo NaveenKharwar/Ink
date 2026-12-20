@@ -1,4 +1,4 @@
-import { docToPlainText, removePictureFromYdoc, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
+import { docToPlainText, removePictureFromYdoc, ydocDocumentIds, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
 import * as Y from "yjs";
 
 /** The bytes the client sent are not valid Yjs data. */
@@ -17,6 +17,7 @@ export type Merged = {
   meta: PieceMeta;
   /** The pictures the piece uses (cover and text). */
   pictureIds: string[];
+  documentIds: string[];
 };
 
 /**
@@ -41,7 +42,8 @@ export function mergeYdoc(stored: Uint8Array | null, incoming: Uint8Array | null
     content,
     text: docToPlainText(content),
     meta: ydocToMeta(doc),
-    pictureIds: ydocPictureIds(doc)
+    pictureIds: ydocPictureIds(doc),
+    documentIds: ydocDocumentIds(doc)
   };
   doc.destroy();
   return merged;

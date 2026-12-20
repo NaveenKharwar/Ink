@@ -1,0 +1,25 @@
+meta {
+  name: Other writer deletes their shared ID PDF
+  type: http
+  seq: 63
+}
+
+delete {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Other writer deletes their shared ID PDF", () => {
+    expect(res.status).to.equal(204);
+  });
+}

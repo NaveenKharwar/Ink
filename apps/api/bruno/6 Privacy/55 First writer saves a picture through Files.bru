@@ -1,0 +1,29 @@
+meta {
+  name: First writer saves a picture through Files
+  type: http
+  seq: 55
+}
+
+put {
+  url: {{baseUrl}}/api/files/pictures/{{privatePictureId}}
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:file {
+  file: @file(4 Pictures/sample.jpg) @contentType(image/jpeg)
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("First writer saves a picture through Files", () => {
+    expect(res.status).to.equal(204);
+  });
+}

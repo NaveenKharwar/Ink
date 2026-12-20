@@ -1,0 +1,25 @@
+meta {
+  name: Another writer gets my PDF
+  type: http
+  seq: 43
+}
+
+get {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 404
+}
+
+tests {
+  test("Another writer gets my PDF", () => {
+    expect(res.status).to.equal(404);
+  });
+}

@@ -9,6 +9,7 @@ type Props = {
   editor: Editor | null;
   style: PieceStyle;
   onPickPicture: () => void;
+  studyPreview?: { onPDF: () => void; onSheet: () => void };
 };
 
 type MenuState = {
@@ -39,6 +40,10 @@ function itemIcon(id: SlashActionId, style: PieceStyle) {
       return <SceneBreakIcon />;
     case "picture":
       return <PictureIcon />;
+    case "pdf":
+      return <span className="font-sans text-[11px] font-semibold">PDF</span>;
+    case "rough-sheet":
+      return <span aria-hidden="true" className="font-sans text-[17px]">✎</span>;
   }
 }
 
@@ -46,7 +51,7 @@ function itemIcon(id: SlashActionId, style: PieceStyle) {
  * Slash command menu (`/`) for Notes and Story. Opens at the caret when `/` is typed
  * at the start of a line or after whitespace, and offers only blocks valid in that style.
  */
-export function SlashMenu({ editor, style, onPickPicture }: Props) {
+export function SlashMenu({ editor, style, onPickPicture, studyPreview }: Props) {
   const listId = useId();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [active, setActive] = useState(0);
@@ -61,6 +66,12 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
     if (item.id === "picture") {
       editor.chain().focus().deleteRange(range).run();
       onPickPicture();
+      return;
+    }
+    if (item.id === "pdf" || item.id === "rough-sheet") {
+      editor.chain().focus().deleteRange(range).run();
+      if (item.id === "pdf") studyPreview?.onPDF();
+      else studyPreview?.onSheet();
       return;
     }
     const chain = editor.chain().focus().deleteRange(range);
@@ -123,7 +134,7 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
         setMenu(null);
         return;
       }
-      const items = slashItemsForStyle(style, match.query);
+      const items = slashItemsForStyle(style, match.query, Boolean(studyPreview));
       if (items.length === 0) {
         setMenu(null);
         return;
@@ -170,7 +181,7 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
       vv?.removeEventListener("resize", compute);
       vv?.removeEventListener("scroll", compute);
     };
-  }, [editor, style]);
+  }, [editor, style, studyPreview]);
 
   // Expose listbox relationship and active option to assistive technology on the editor element.
   useEffect(() => {

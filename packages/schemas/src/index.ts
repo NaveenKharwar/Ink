@@ -7,3 +7,6 @@ export * from "./related.js";
 export * from "./noticed.js";
 export * from "./feedback.js";
 export * from "./account.js";
+
+export * from "./documents.js";
+export * from "./files.js";

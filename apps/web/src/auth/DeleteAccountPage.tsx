@@ -133,7 +133,7 @@ export function DeleteAccountPage() {
             <p className="mt-2.5 mb-0 font-medium [overflow-wrap:anywhere]">{pending.email}</p>
             <p className="mt-2 mb-0 text-auth-muted">
               {count(pending.pieces, "piece", "pieces")}
-              {pending.pictures > 0 ? ` and ${count(pending.pictures, "picture", "pictures")}` : ""}, and everything Ink remembers about them, go at once, on
+              {pending.pictures > 0 ? ` and ${count(pending.pictures, "picture", "pictures")}` : ""}, plus any saved PDFs and everything Ink remembers about your writing, go on
               every device. This can’t be undone.
             </p>
             {sameWriter && (

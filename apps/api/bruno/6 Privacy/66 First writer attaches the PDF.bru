@@ -1,0 +1,29 @@
+meta {
+  name: First writer attaches the PDF
+  type: http
+  seq: 66
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/0724e498-2468-4c33-bc6a-91a4dae0d5fc/sync
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {"update":"AQKyrcDGDwAoAQ5zdHVkeURvY3VtZW50cwphdHRhY2htZW50AXYDAmlkdyRlMGY0MjBjOS1kMDljLTQ5NzEtOTJhOS03MDFmNjZmODFjNDYEbmFtZXcLVXNlZCBpbi5wZGYFYnl0ZXN9uwEoAQRtZXRhBXRpdGxlAXcXTG9jYWwgUERGIHVzYWdlIGZpeHR1cmUA","stateVector":"AA=="}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("First writer attaches the PDF", () => {
+    expect(res.status).to.equal(200);
+  });
+}

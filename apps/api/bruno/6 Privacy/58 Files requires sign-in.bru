@@ -1,0 +1,21 @@
+meta {
+  name: Files requires sign-in
+  type: http
+  seq: 58
+}
+
+get {
+  url: {{baseUrl}}/api/files
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("Files requires sign-in", () => {
+    expect(res.status).to.equal(401);
+  });
+}

@@ -1,0 +1,29 @@
+meta {
+  name: Second writer has a note referencing the same ID
+  type: http
+  seq: 67
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/26ac93a3-0f43-478a-90f3-62c2c43741d9/sync
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+body:json {
+  {"update":"AQKyrcDGDwAoAQ5zdHVkeURvY3VtZW50cwphdHRhY2htZW50AXYDAmlkdyRlMGY0MjBjOS1kMDljLTQ5NzEtOTJhOS03MDFmNjZmODFjNDYEbmFtZXcLVXNlZCBpbi5wZGYFYnl0ZXN9uwEoAQRtZXRhBXRpdGxlAXcXTG9jYWwgUERGIHVzYWdlIGZpeHR1cmUA","stateVector":"AA=="}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Second writer has a note referencing the same ID", () => {
+    expect(res.status).to.equal(200);
+  });
+}

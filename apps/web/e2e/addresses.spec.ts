@@ -80,10 +80,10 @@ test("All writing keeps its narrowing in the address through refresh and Back", 
 test("the open picture is in the address (/pictures?id=<id>): Back closes it, a refresh opens it, an unknown one shows the grid", async ({ page }) => {
   await signIn(page);
   await page.goto("/pictures");
-  await expect(page.getByText(/^\d+ pictures?\b/)).toBeVisible();
+  await expect(page.getByText(/^\d+ files?\b/)).toBeVisible();
   const pictures = page.getByRole("button", { name: "Open picture" });
   const previous = await pictures.count();
-  const uploaded = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/pictures\/[0-9a-f-]{36}\?size=small$/.test(r.url()));
+  const uploaded = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/files\/pictures\/[0-9a-f-]{36}\?size=small$/.test(r.url()));
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await (await chooser).setFiles(SAMPLE);
@@ -92,25 +92,25 @@ test("the open picture is in the address (/pictures?id=<id>): Back closes it, a 
   // The upload response can precede React inserting the new first tile.
   await expect(pictures).toHaveCount(previous + 1);
   await pictures.first().click();
-  await expect(page).toHaveURL(new RegExp(`/pictures\\?id=${id}$`));
+  await expect(page).toHaveURL(new RegExp(`/files\\?id=${id}$`));
   await expect(page.getByRole("dialog", { name: "Picture" })).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/pictures$/);
+  await expect(page).toHaveURL(/\/files$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.goto(`/pictures?id=${id}`);
   await expect(page.getByRole("dialog", { name: "Picture" })).toBeVisible();
   // Opened from the address, closing has no step to take back: the address just drops the picture.
   await page.getByRole("dialog", { name: "Picture" }).getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page).toHaveURL(/\/pictures$/);
+  await expect(page).toHaveURL(/\/files$/);
 
   await page.goto("/pictures?id=00000000-0000-4000-8000-000000000000");
-  await expect(page.getByText(/^\d+ pictures?\b/)).toBeVisible();
-  await expect(page).toHaveURL(/\/pictures$/);
+  await expect(page.getByText(/^\d+ files?\b/)).toBeVisible();
+  await expect(page).toHaveURL(/\/files$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  const res = await page.request.delete(`/api/pictures/${id}`, { headers: { Authorization: `Bearer ${await token(page)}` } });
+  const res = await page.request.delete(`/api/files/pictures/${id}`, { headers: { Authorization: `Bearer ${await token(page)}` } });
   expect(res.status()).toBe(204);
 });
 

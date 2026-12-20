@@ -4,6 +4,7 @@ import { useNearScreen } from "../lib/useNearScreen";
 import { ActionPill } from "../ui/ActionPill";
 import { Loader } from "../ui/Loader";
 import { Skeleton } from "../ui/Skeleton";
+import { DocumentIcon } from "./icons";
 import { TrashIcon } from "../ui/TrashIcon";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -58,6 +59,7 @@ type Props = {
   /** The tiny preview (a data: URL), shown blurred until the small copy arrives. */
   preview: string | null;
   label: string;
+  documentName?: string;
   onClick: () => void;
   /** When provided (Pictures page), renders a sibling quick-delete button and inline confirmation. */
   wide?: boolean;
@@ -75,6 +77,7 @@ export function PictureTile({
   id,
   preview,
   label,
+  documentName,
   onClick,
   wide = true,
   usedIn = 0,
@@ -90,6 +93,13 @@ export function PictureTile({
     if (confirming) keepBtn.current?.focus();
   }, [confirming]);
 
+  const thumb = documentName ? (
+    <span className="flex h-full min-w-0 flex-col items-center justify-center gap-2 px-3 text-ink">
+      <DocumentIcon size={28} />
+      <span className="block w-full truncate text-sm">{documentName}</span>
+    </span>
+  ) : <PictureThumb id={id} preview={preview} hoverScale={!confirming} />;
+
   if (!onRequestDelete) {
     return (
       <button
@@ -99,7 +109,7 @@ export function PictureTile({
         disabled={busy}
         className={`group relative aspect-square cursor-pointer overflow-hidden rounded-md border-0 bg-ground p-0 ${focusRing}`}
       >
-        <PictureThumb id={id} preview={preview} hoverScale />
+        {thumb}
       </button>
     );
   }
@@ -113,7 +123,7 @@ export function PictureTile({
         disabled={confirming || busy}
         className={`relative block h-full w-full cursor-pointer border-0 bg-transparent p-0 ${focusRing}`}
       >
-        <PictureThumb id={id} preview={preview} hoverScale={!confirming} />
+        {thumb}
       </button>
 
       {!confirming && (

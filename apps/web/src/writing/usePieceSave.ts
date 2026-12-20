@@ -1,5 +1,5 @@
 import { announceSaved } from "../lib/savedEvents";
-import { ydocToEditorDoc, type EditorNode } from "@ink/schemas";
+import { STUDY_DOCUMENTS_FIELD, ydocToEditorDoc, type EditorNode } from "@ink/schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { bufferKey } from "../lib/buffer";
@@ -113,7 +113,7 @@ export function usePieceSave(pieceId: string, userId: string, ydoc: Y.Doc, { ini
 
   const schedule = useCallback(() => {
     // An empty new piece is not saved anywhere.
-    if (!started.current && !hasContent(ydocToEditorDoc(ydoc).content)) return;
+    if (!started.current && !hasContent(ydocToEditorDoc(ydoc).content) && ydoc.getMap(STUDY_DOCUMENTS_FIELD).size === 0) return;
     if (!started.current) {
       started.current = true;
       onStart?.();

@@ -324,7 +324,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         role="toolbar"
         aria-label="Formatting"
         onKeyDown={onToolbarKeyDown}
-        className="relative flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1"
+        className="relative z-10 flex h-12 shrink-0 items-center border-b border-line bg-surface pr-2 pl-1"
       >
         <div className={`flex min-w-0 flex-1 items-center gap-1 ${scrollRow}`}>
           {blockPicker}
@@ -382,7 +382,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         aria-label="Formatting"
         onKeyDown={onToolbarKeyDown}
         inert={tucked}
-        className={`absolute bottom-3.5 left-1/2 box-border flex -translate-x-1/2 flex-wrap items-center border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-glass)] backdrop-blur-md backdrop-saturate-110 ${SLIDE} ${
+        className={`absolute z-10 bottom-3.5 left-1/2 box-border flex -translate-x-1/2 flex-wrap items-center border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-glass)] backdrop-blur-md backdrop-saturate-110 ${SLIDE} ${
           twoRows
             ? "w-[calc(100%-2*(var(--scrollbar-w)+16px))] min-h-14 rounded-bar px-3 py-1"
             : "w-max max-w-[calc(100%-2*(var(--scrollbar-w)+16px))] min-h-12 gap-3 rounded-full px-2.5 py-1"

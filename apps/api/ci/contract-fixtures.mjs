@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import pg from "pg";
 import * as Y from "yjs";
 
@@ -29,7 +29,8 @@ const { access_token: token } = await signedIn.json();
 if (typeof token !== "string" || !token) throw new Error("Contract writer has no token");
 console.log(`::add-mask::${token}`);
 const auth = { authorization: `Bearer ${token}` };
-const api = "http://127.0.0.1:3001";
+const api = new URL(process.env.CONTRACT_API_URL ?? "http://127.0.0.1:3001");
+if (api.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(api.hostname)) throw new Error("Contract fixtures require a local API");
 const id = randomUUID();
 const otherId = randomUUID();
 const deleteId = randomUUID();
@@ -39,7 +40,7 @@ const update = Buffer.from(Y.encodeStateAsUpdate(document)).toString("base64");
 document.destroy();
 
 async function request(path, expected, init = {}) {
-  const response = await fetch(`${api}${path}`, { ...init, headers: { ...auth, ...init.headers } });
+  const response = await fetch(new URL(path, api), { ...init, headers: { ...auth, ...init.headers } });
   if (response.status !== expected) throw new Error(`${init.method ?? "GET"} ${path} returned ${response.status}, expected ${expected}`);
   return response;
 }
@@ -60,6 +61,13 @@ for (const picture of [id, deleteId]) {
 }
 await request(`/api/pictures/${id}`, 200);
 await request(`/api/pictures/${id}/uses`, 200);
+const pdf = readFileSync(new URL("../bruno/6 Privacy/sample.pdf", import.meta.url));
+for (const document of [id, deleteId]) {
+  await request(`/api/documents/${document}?name=Contract.pdf`, 204, {
+    method: "PUT", headers: { "content-type": "application/pdf" }, body: pdf
+  });
+}
+await request(`/api/documents/${id}`, 200);
 const page = await (await request("/api/export", 200)).json();
 if (!Array.isArray(page.items) || page.items.length < 3) throw new Error("The contract writer has too few pieces to test export");
 

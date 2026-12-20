@@ -38,7 +38,8 @@ test("/profile is the writer's Profile", () => {
   assert.deepEqual(parseRoute("/profiles"), { kind: "unknown" });
 });
 
-test("/pictures is the writer's Pictures", () => {
+test("/files is the Files library and /pictures remains a link to it", () => {
+  assert.deepEqual(parseRoute("/files"), { kind: "pictures" });
   assert.deepEqual(parseRoute("/pictures"), { kind: "pictures" });
   assert.deepEqual(parseRoute("/pictures/"), { kind: "pictures" });
   assert.deepEqual(parseRoute("/pictures/x"), { kind: "unknown" });
@@ -69,7 +70,7 @@ test("All writing's address holds only what it is narrowed to", () => {
 });
 
 test("one open picture is in the Pictures address as ?id=", () => {
-  assert.equal(pictureAddress(ID), `/pictures?id=${ID}`);
+  assert.equal(pictureAddress(ID), `/files?id=${ID}`);
   assert.equal(parsePictureQuery(`?id=${ID}`), ID);
   assert.equal(parsePictureQuery(`?id=${ID.toUpperCase()}`), ID);
   assert.equal(parsePictureQuery("?id=not-an-id"), null);

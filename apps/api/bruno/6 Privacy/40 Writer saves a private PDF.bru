@@ -1,0 +1,29 @@
+meta {
+  name: Writer saves a private PDF
+  type: http
+  seq: 40
+}
+
+put {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}?name=Primary.pdf
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:file {
+  file: @file(6 Privacy/sample.pdf) @contentType(application/pdf)
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Writer saves a private PDF", () => {
+    expect(res.status).to.equal(204);
+  });
+}

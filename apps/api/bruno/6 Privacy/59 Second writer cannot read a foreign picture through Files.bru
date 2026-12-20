@@ -1,0 +1,25 @@
+meta {
+  name: Second writer cannot read a foreign picture through Files
+  type: http
+  seq: 59
+}
+
+get {
+  url: {{baseUrl}}/api/files/pictures/{{privatePictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 404
+}
+
+tests {
+  test("Second writer cannot read a foreign picture through Files", () => {
+    expect(res.status).to.equal(404);
+  });
+}

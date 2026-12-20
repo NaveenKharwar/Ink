@@ -1,0 +1,29 @@
+meta {
+  name: Another writer saves their own PDF
+  type: http
+  seq: 41
+}
+
+put {
+  url: {{baseUrl}}/api/files/pdfs/{{pictureId}}?name=Secondary.pdf
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+body:file {
+  file: @file(6 Privacy/sample.pdf) @contentType(application/pdf)
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Another writer saves their own PDF", () => {
+    expect(res.status).to.equal(204);
+  });
+}

@@ -7,7 +7,7 @@ import { pieces } from "../lib/api";
 import { bufferKey } from "../lib/buffer";
 import { buffer, sync } from "../lib/localSave";
 import { onSaved } from "../lib/savedEvents";
-import { allAddress, PICTURES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
+import { allAddress, FILES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
 import { deviceTimeZone, groupBySeason, resolveSeasonSet, seasonText } from "../lib/seasons";
 import { supabase } from "../lib/supabase";
 import { NARROW_PAPER, READER_GAP, desktopLayout, sheetRoom } from "../lib/beside";
@@ -27,7 +27,6 @@ import { Sidebar } from "./Sidebar";
 import { ProductTour } from "../onboarding/ProductTour";
 import { tourFor, type Stop } from "../onboarding/tourState";
 import { useDesktopLayout } from "./useDesktopLayout";
-import { clearPictureCountCache, usePictureCount } from "../lib/pictures";
 import { clearLibraryCache, useLibrary } from "./useLibrary";
 import { clearNoticedCache } from "./useNoticed";
 import { usePieceDates } from "./usePieceDates";
@@ -272,7 +271,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
   const library = useLibrary(userId);
-  const pictureCount = usePictureCount(userId);
   const pieceDates = usePieceDates(openPieceId, library.items);
   // Moving to another screen adds a step to the history; narrowing All writing again replaces the
   // step, so Back leaves the list instead of undoing each choice.
@@ -296,7 +294,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   };
   const narrowAll = (next: { season: string | null; filter: PieceStatus | null; style: PieceStyle | null }) =>
     go(allAddress(next), { kind: "all", ...next }, view.kind === "all");
-  const openPictures = () => go(PICTURES, { kind: "pictures" });
+  const openPictures = () => go(FILES, { kind: "pictures" });
   // Back to writing returns to where Profile was opened from (a blank page if opened directly).
   const beforeProfile = useRef<{ address: string; view: View } | null>(null);
   const openProfile = () => {
@@ -364,7 +362,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // The desktop menu can stay open, so moving to another piece or screen fetches it too.
   const menuShown = wide ? menuVisible : pos === "menu";
   const { refresh } = library;
-  const { refresh: refreshPictures } = pictureCount;
   const didMountRefresh = useRef(false);
   useEffect(() => {
     if (!didMountRefresh.current) {
@@ -372,8 +369,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       return;
     }
     if (menuShown || view.kind === "all" || view.kind === "profile" || searchOpen) refresh();
-    if (menuShown) refreshPictures();
-  }, [menuShown, view, searchOpen, refresh, refreshPictures]);
+  }, [menuShown, view, searchOpen, refresh]);
 
   // Send what is still on the device before the token goes away (never wait more than 2s).
   const signOut = async () => {
@@ -388,7 +384,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     // The next writer must not land on this one's piece or onboarding draft.
     clearLibraryCache(userId);
     clearNoticedCache(userId);
-    clearPictureCountCache(userId);
     clearAllOnboardingDrafts();
     clearOAuthReturnPath();
     window.history.replaceState(null, "", "/");
@@ -526,7 +521,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     activeSeason: menuSeason,
     activeFilter,
     counts,
-    pictureCount: pictureCount.count,
     loaded: library.items !== null,
     failed: library.failed,
     onRetry: library.refresh,
@@ -558,6 +552,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       />
     ) : view.kind === "pictures" ? (
       <PicturesPage
+        userId={userId}
         wide={wide}
         showMenuButton={!wide || !menuVisible}
         onMenu={onMenu}

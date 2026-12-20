@@ -33,6 +33,7 @@ function progressText(state: DownloadState): string | null {
   if (state.kind === "working") {
     const p = state.progress;
     if (!p) return "Getting your writing ready…";
+    if (p.pdfs) return `Adding your PDFs, ${p.pdfsDone} of ${p.pdfs}…`;
     if (p.pictures > 0) return `Adding your pictures, ${p.picturesDone} of ${p.pictures}…`;
     return `Getting your writing ready… ${p.pieces} ${p.pieces === 1 ? "piece" : "pieces"}`;
   }
@@ -43,7 +44,7 @@ function progressText(state: DownloadState): string | null {
 
 function DownloadStatus({ state }: { state: DownloadState }) {
   const text = progressText(state);
-  const complete = state.kind === "done" && !state.result.missingPictures && !state.result.pictureListUnavailable;
+  const complete = state.kind === "done" && !state.result.missingPictures && !state.result.pictureListUnavailable && !state.result.missingPdfs && !state.result.pdfListUnavailable;
   return (
     <div role="status" className={text ? "mt-2 flex items-start gap-2 text-[13px] leading-[18px] text-ink-muted" : undefined}>
       {complete && (
@@ -72,7 +73,7 @@ export function AccountFoot({ email, items, wide, timeZone, set }: Props) {
       <div className="-mx-3 mt-2">
         <MenuRow tall className="py-2.5 hover:bg-surface-hover" icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" /></svg>} aria-busy={download.state.kind === "working" || undefined} aria-disabled={download.state.kind === "working" || undefined} onClick={() => void download.start()}>
           <span className="block font-medium">Download all my writing</span>
-          <span className="block text-[13px] leading-[18px] text-ink-muted">One ZIP with your synced writing as Markdown and your pictures.</span>
+          <span className="block text-[13px] leading-[18px] text-ink-muted">One ZIP with your synced writing as Markdown, pictures and saved PDFs.</span>
         </MenuRow>
         {!deleting && <div className="px-3">
           <DownloadStatus state={download.state} />

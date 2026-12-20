@@ -4,6 +4,8 @@ import { pgAccountRepo, supabaseAccountAuth } from "./account/repo.js";
 import { buildApp } from "./app.js";
 import { pgExportRepo } from "./export/repo.js";
 import { pgSessionCheck, supabaseTokenVerifier, withLiveSession } from "./auth.js";
+import { pgDocumentsRepo } from "./documents/repo.js";
+import { supabaseDocumentStore } from "./documents/store.js";
 import { createPool } from "./db.js";
 import { httpEmbeddingProvider } from "./embeddings/http.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
@@ -51,9 +53,11 @@ const mailer = localDevAuthEnabled ? mailpitMailer()
   : env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY)
   : development ? terminalMailer() : noMailer;
 
+const documents = pgDocumentsRepo(pool, supabaseDocumentStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY));
 const accountRepo = pgAccountRepo(pool);
 
 const app = await buildApp({
+  documents,
   repo: pgPiecesRepo(pool),
   related: pgRelatedRepo(pool),
   pictures: { store: pictureStore, repo: pictureRepo },
@@ -110,8 +114,21 @@ const pictureSweep = setInterval(() => {
 }, 5 * 60_000);
 pictureSweep.unref();
 
+let documentCleanup: Promise<void> | undefined;
+const sweepDocuments = () => {
+  documentCleanup ??= documents.cleanup()
+    .then((failures) => { if (failures) app.log.warn({ failures }, "PDF cleanup will retry"); })
+    .catch(() => app.log.error("PDF cleanup failed"))
+    .finally(() => { documentCleanup = undefined; });
+};
+const documentSweep = setInterval(sweepDocuments, 60_000);
+documentSweep.unref();
+sweepDocuments();
+
 app.addHook("onClose", async () => {
   clearInterval(pictureSweep);
+  clearInterval(documentSweep);
+  await documentCleanup;
   await embeddings.stop();
   await pool.end();
 });

@@ -1,6 +1,6 @@
-import type { PictureSummary, PictureUsesResponse } from "@ink/schemas";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { pictures as picturesApi } from "../lib/api";
+import { PDF_FILE_BYTES, pdfName, type DocumentItem, type FileLibraryResponse, type PictureSummary, type PictureUsesResponse } from "@ink/schemas";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ApiError, documents, files as filesApi, pictures as picturesApi } from "../lib/api";
 import {
   addPicture,
   cachedPictureDimensions,
@@ -9,30 +9,33 @@ import {
   formatBytes,
   ON_PICTURES_PAGE,
   PictureError,
-  PICTURE_MESSAGES,
   rememberPictureDimensions,
-  usePicture,
-  usePictureList
+  usePicture
 } from "../lib/pictures";
-import { parsePictureQuery, pictureAddress, PICTURES } from "../lib/route";
+import { parsePdfQuery, parsePictureQuery, pdfAddress, pictureAddress, FILES } from "../lib/route";
 import { ActionPill } from "../ui/ActionPill";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { FadeScroll } from "../ui/FadeScroll";
-import { Loader } from "../ui/Loader";
+import { Loader, ScreenLoader } from "../ui/Loader";
 import { PictureGridSkeleton, PictureListSkeleton, Skeleton } from "../ui/Skeleton";
 import { TrashIcon } from "../ui/TrashIcon";
 import { AdSlot } from "./AdSlot";
-import { ChevronSideIcon, DownloadIcon, GridIcon, ListIcon, MenuIcon, NoteIcon } from "./icons";
+import { ChevronSideIcon, DocumentIcon, DownloadIcon, GridIcon, ListIcon, MenuIcon, NoteIcon } from "./icons";
 import { PictureDropHint, PictureGrid, pictureDropHighlight, usePictureDrop } from "./PictureLibrary";
 import { PictureThumb, PictureTile } from "./PictureTile";
+import { MenuRow } from "../ui/MenuRow";
+import { useStoredPdf } from "../lib/useStoredPdf";
+import { PdfPage, usePdf } from "./PdfPreview";
+import { PrepareStudyPdf } from "./PrepareStudyPdf";
 import { SideColumn } from "./SideColumn";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const VIEW_STORAGE_KEY = "ink:pictures-view";
 
 type ViewMode = "grid" | "list";
-type FilterMode = "all" | "used" | "unused";
+type FilterMode = "all" | "used" | "unused" | "pdf";
+const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 
 function readViewMode(): ViewMode {
   try {
@@ -51,6 +54,7 @@ function writeViewMode(mode: ViewMode) {
 }
 
 type Props = {
+  userId: string;
   wide: boolean;
   showMenuButton: boolean;
   onMenu: () => void;
@@ -63,24 +67,68 @@ type Props = {
  * Pictures: every picture the writer added (covers and pictures in Notes), newest first. Supports
  * Grid and List views, All / In writing / Unused filters, inline delete, multi-upload, and viewer navigation.
  */
-export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPiece }: Props) {
-  const list = usePictureList();
+export function PicturesPage({ userId, wide, showMenuButton, onMenu, seasonOf, onOpenPiece }: Props) {
+  const [library, setLibrary] = useState<FileLibraryResponse>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await filesApi.list(userId, signal);
+      if (signal?.aborted) return;
+      setLibrary(result);
+      setLoadFailed(false);
+    } catch {
+      if (!signal?.aborted) setLoadFailed(true);
+    }
+  }, [userId]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    return () => controller.abort();
+  }, [refresh]);
+  const [pdfId, setPdfId] = useState(() => parsePdfQuery(window.location.search));
+  const pdfs = library?.pdfs.items ?? [];
+  const activePdf = pdfs.find(({ id }) => id === pdfId);
+  const [prepareFile, setPrepareFile] = useState<File>();
   const pictureInAddress = () => parsePictureQuery(window.location.search);
   const [openId, setOpenId] = useState<string | null>(pictureInAddress);
   useEffect(() => {
-    const onPop = () => setOpenId(pictureInAddress());
+    const onPop = () => {
+      setOpenId(pictureInAddress());
+      setPdfId(parsePdfQuery(window.location.search));
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const open: PictureSummary | null = (openId && list.items?.find((p) => p.id === openId)) || null;
+  const items = library?.pictures.items;
+  const open: PictureSummary | null = (openId && items?.find((p) => p.id === openId)) || null;
   useEffect(() => {
-    if (!openId && new URLSearchParams(window.location.search).has("id")) window.history.replaceState(null, "", PICTURES);
-    if (openId && list.items && !list.items.some((p) => p.id === openId)) {
-      window.history.replaceState(null, "", PICTURES);
+    if (window.location.pathname !== "/pictures" && window.location.pathname !== "/pictures/") return;
+    window.history.replaceState(window.history.state, "", FILES + window.location.search);
+  }, []);
+  useEffect(() => {
+    if (!library || !new URLSearchParams(window.location.search).has("pdf") || activePdf) return;
+    window.history.replaceState(null, "", FILES);
+    setPdfId(null);
+  }, [library, activePdf]);
+  const openPdf = (id: string) => {
+    window.history.pushState({ inkPdf: true }, "", pdfAddress(id));
+    setPdfId(id);
+  };
+  const closePdf = () => {
+    if (window.history.state?.inkPdf) window.history.back();
+    else {
+      window.history.replaceState(null, "", FILES);
+      setPdfId(null);
+    }
+  };
+  useEffect(() => {
+    if (!openId && new URLSearchParams(window.location.search).has("id")) window.history.replaceState(null, "", FILES);
+    if (openId && items && !items.some((p) => p.id === openId)) {
+      window.history.replaceState(null, "", FILES);
       setOpenId(null);
     }
-  }, [openId, list.items]);
+  }, [openId, items]);
 
   const openPicture = (id: string) => {
     window.history.pushState({ inkPicture: true }, "", pictureAddress(id));
@@ -93,7 +141,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
   const closePicture = () => {
     if ((window.history.state as { inkPicture?: boolean } | null)?.inkPicture) window.history.back();
     else {
-      window.history.replaceState(null, "", PICTURES);
+      window.history.replaceState(null, "", FILES);
       setOpenId(null);
     }
   };
@@ -115,30 +163,49 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
   const upload = async (files: File[]) => {
     if (!files.length || uploadProgress) return;
     setMessage(null);
+    if (files.length > 1 && files.some((file) => isPdf(file) && file.size > PDF_FILE_BYTES)) {
+      setMessage("Upload PDFs over 25 MiB one at a time to prepare a copy.");
+      return;
+    }
     setUploadProgress({ current: 1, total: files.length });
     let uploadedCount = 0;
     try {
       for (let i = 0; i < files.length; i++) {
         setUploadProgress({ current: i + 1, total: files.length });
-        const added = await addPicture(files[i]!);
-        await added.uploaded;
+        const file = files[i]!;
+        if (isPdf(file)) {
+          const name = pdfName.safeParse(file.name);
+          if (!name.success || !file.size) {
+            setMessage("Choose a nonempty .pdf file with a valid filename.");
+            break;
+          }
+          if (file.size > PDF_FILE_BYTES) {
+            if (file.size > 4 * PDF_FILE_BYTES) setMessage("This PDF is over 100 MiB. Split it on your device first.");
+            else setPrepareFile(file);
+            break;
+          }
+          await documents.put(userId, { id: crypto.randomUUID(), name: name.data, bytes: file.size }, file);
+        } else {
+          const added = await addPicture(file);
+          await added.uploaded;
+        }
         uploadedCount++;
       }
-      setAnnouncement(uploadedCount === 1 ? "Picture uploaded." : `${uploadedCount} pictures uploaded.`);
+      if (uploadedCount) setAnnouncement(uploadedCount === 1 ? "File uploaded." : `${uploadedCount} files uploaded.`);
     } catch (err) {
-      setMessage(err instanceof PictureError ? (ON_PICTURES_PAGE[err.problem] ?? err.message) : PICTURE_MESSAGES.failed);
+      setMessage(err instanceof PictureError ? (ON_PICTURES_PAGE[err.problem] ?? err.message) : err instanceof ApiError ? err.message : "Couldn’t upload this file. Try again.");
     } finally {
       setUploadProgress(null);
-      void list.refresh();
+      void refresh();
     }
   };
 
   const chooseAndUpload = async () => {
-    const files = await choosePictures();
+    const files = await choosePictures("image/*,application/pdf,.pdf");
     if (files.length) await upload(files);
   };
 
-  const { dragging, dropHandlers } = usePictureDrop((files) => void upload(files));
+  const { dragging, dropHandlers } = usePictureDrop((files) => void upload(files), (file) => isPdf(file) || !file.type || file.type.startsWith("image/"));
 
   const deleteInline = async (id: string) => {
     setDeletingId(id);
@@ -148,7 +215,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
       forgetPicture(id);
       setConfirmDeleteId(null);
       setAnnouncement("Picture deleted.");
-      void list.refresh();
+      void refresh();
     } catch {
       setMessage("Couldn’t delete that picture. Check your connection and try again.");
     } finally {
@@ -156,16 +223,70 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
     }
   };
 
-  const items = list.items;
-  const count = items?.length ?? 0;
-  const usedCount = useMemo(() => (items ? items.filter((p) => (p.usedIn ?? 0) > 0).length : 0), [items]);
-  const unusedCount = count - usedCount;
+  const pictureCount = items?.length ?? 0;
+  const deletePdf = async (id: string) => {
+    setMessage(null);
+    try {
+      await documents.remove(userId, id).catch((error: unknown) => {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      });
+      if (pdfId === id) closePdf();
+      setAnnouncement("PDF deleted.");
+      await refresh();
+      return true;
+    } catch {
+      setMessage("Couldn’t delete that PDF. Try again.");
+      return false;
+    }
+  };
+
+  const usedCount = (items?.filter((item) => (item.usedIn ?? 0) > 0).length ?? 0)
+    + pdfs.filter((item) => (item.usedIn ?? 0) > 0).length;
+  const filters = [
+    { id: "all", label: "All", compact: "All files", count: pictureCount + pdfs.length },
+    { id: "used", label: "In writing", compact: "In writing", count: usedCount },
+    { id: "unused", label: "Unused", compact: "Unused", count: pictureCount + pdfs.length - usedCount },
+    { id: "pdf", label: "PDFs", compact: "PDFs", count: pdfs.length }
+  ] as const;
+  const controls = useRef<HTMLDivElement>(null);
+  const pills = useRef<HTMLDivElement>(null);
+  const views = useRef<HTMLDivElement>(null);
+  const [compactFilters, setCompactFilters] = useState(false);
+  const hasFiles = pictureCount + pdfs.length > 0;
+  useLayoutEffect(() => {
+    const row = controls.current;
+    const options = pills.current;
+    const switcher = views.current;
+    if (!row || !options || !switcher) return;
+    const measure = () => {
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+      setCompactFilters(options.offsetWidth + switcher.offsetWidth + gap > row.clientWidth);
+    };
+    const observer = new ResizeObserver(measure);
+    for (const element of [row, options, switcher]) observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [hasFiles]);
+
+  const changeFilter = (next: FilterMode) => {
+    setFilter(next);
+    setConfirmDeleteId(null);
+  };
+
+  const count = pictureCount + pdfs.length;
+  const shownPdfs = filter === "used" ? pdfs.filter((item) => (item.usedIn ?? 0) > 0)
+    : filter === "unused" ? pdfs.filter((item) => (item.usedIn ?? 0) === 0) : pdfs;
   const filtered = useMemo(() => {
-    if (!items) return [];
+    if (!items || filter === "pdf") return [];
     if (filter === "used") return items.filter((p) => (p.usedIn ?? 0) > 0);
     if (filter === "unused") return items.filter((p) => (p.usedIn ?? 0) === 0);
     return items;
   }, [items, filter]);
+
+  const gridItems = [
+    ...filtered.map((item) => ({ type: "picture" as const, item })),
+    ...shownPdfs.map((item) => ({ type: "pdf" as const, item }))
+  ].sort((a, b) => b.item.createdAt.localeCompare(a.item.createdAt));
 
   const seasonGroups = useMemo(() => {
     const groups: Array<{ label: string; items: PictureSummary[] }> = [];
@@ -196,12 +317,12 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
             <MenuIcon />
           </button>
         )}
-        <span className={`whitespace-nowrap ${showMenuButton ? "" : "pl-2.5"}`}>Pictures</span>
+        <span className={`whitespace-nowrap ${showMenuButton ? "" : "pl-2.5"}`}>Files</span>
       </div>
 
       <FadeScroll
-        inert={Boolean(open)}
-        aria-hidden={Boolean(open)}
+        inert={Boolean(open || activePdf)}
+        aria-hidden={Boolean(open || activePdf)}
         {...dropHandlers}
         className={`grow px-[var(--page-gutter)] transition-colors duration-150 ${dragging ? pictureDropHighlight : ""} ${
           wide ? "pb-12" : "pb-10"
@@ -210,11 +331,11 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
         <div className={`mx-auto max-w-[680px] ${wide ? "pt-7" : "pt-4"}`}>
           <div className="flex items-end justify-between gap-4">
             <div>
-              <h1 className={`m-0 font-display font-normal ${wide ? "text-[30px] leading-9" : "text-[26px] leading-8"}`}>Your pictures</h1>
+              <h1 className={`m-0 font-display font-normal ${wide ? "text-[30px] leading-9" : "text-[26px] leading-8"}`}>Your files</h1>
               {items ? (
                 <div className="mt-1 text-[13px] text-ink-muted">
-                  {count} {count === 1 ? "picture" : "pictures"}
-                  {count > 0 && ` · ${formatBytes(list.totalBytes)}`}
+                  {count} {count === 1 ? "file" : "files"}
+                  {count > 0 && ` · ${formatBytes(library!.pictures.totalBytes + pdfs.reduce((sum, item) => sum + item.bytes, 0))}`}
                 </div>
               ) : (
                 <Skeleton className="mt-2 h-3.5 w-28" />
@@ -230,7 +351,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
           </div>
 
           {dragging && (
-            <PictureDropHint className="mt-4">Drop pictures to upload</PictureDropHint>
+            <PictureDropHint className="mt-4">Drop files to upload</PictureDropHint>
           )}
 
           {message && (
@@ -241,37 +362,23 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
           )}
 
           {count > 0 && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <div role="group" aria-label="Filter pictures" className="flex flex-wrap gap-x-1.5 gap-y-2 text-[13px] leading-5">
-                {(
-                  [
-                    { id: "all", label: "All", n: count },
-                    { id: "used", label: "In writing", n: usedCount },
-                    { id: "unused", label: "Unused", n: unusedCount }
-                  ] as const
-                ).map((opt) => {
-                  const on = filter === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => {
-                        setFilter(opt.id);
-                        setConfirmDeleteId(null);
-                      }}
-                      className={`touch-44 cursor-pointer rounded-full border-0 px-3 py-1.5 transition-colors duration-150 motion-reduce:transition-none ${
-                        on ? "bg-surface-hover font-medium text-ink" : "bg-transparent text-ink-muted hover:bg-row-hover hover:text-ink"
-                      } ${focusRing}`}
-                    >
-                      {opt.label}
-                      <span className="ml-1.5 font-normal text-ink-muted">{opt.n}</span>
-                    </button>
-                  );
-                })}
+            <div ref={controls} className="relative mt-4 flex flex-wrap items-center justify-between gap-3 overflow-clip py-1">
+              <div ref={pills} role="group" aria-label="Filter files" aria-hidden={compactFilters || undefined}
+                className={`flex w-max shrink-0 gap-1.5 whitespace-nowrap text-[13px] leading-5 ${compactFilters ? "invisible absolute left-0" : ""}`}>
+                {filters.map(({ id, label, count }) => (
+                  <button key={id} type="button" aria-pressed={filter === id} tabIndex={compactFilters ? -1 : undefined}
+                    onClick={() => changeFilter(id)}
+                    className={`touch-44 cursor-pointer rounded-full border-0 px-3 py-1.5 transition-colors duration-150 motion-reduce:transition-none ${filter === id ? "bg-surface-hover font-medium text-ink" : "bg-transparent text-ink-muted hover:bg-row-hover hover:text-ink"} ${focusRing}`}>
+                    {label}<span className="ml-1.5 font-normal text-ink-muted">{count}</span>
+                  </button>
+                ))}
               </div>
+              {compactFilters && <select aria-label="Filter files" value={filter} onChange={(event) => changeFilter(event.target.value as FilterMode)}
+                className={`h-10 min-w-0 rounded-md border border-line bg-surface px-3 text-[13px] text-ink ${focusRing}`}>
+                {filters.map(({ id, compact }) => <option key={id} value={id}>{compact}</option>)}
+              </select>}
 
-              <div role="group" aria-label="View" className="flex items-center gap-1 rounded-md border border-line bg-sheet p-0.5">
+              <div ref={views} role="group" aria-label="View" className="flex shrink-0 items-center gap-1 rounded-md border border-line bg-sheet p-0.5">
                 {(
                   [
                     { id: "grid", label: "Grid", icon: <GridIcon /> },
@@ -298,7 +405,9 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
             </div>
           )}
 
-          {!items ? (
+          {loadFailed && !items ? (
+            <div className="mt-5 text-sm"><p role="alert">Couldn’t load your files.</p><Button onClick={() => void refresh()}>Try again</Button></div>
+          ) : !items ? (
             viewMode === "list" ? (
               <PictureListSkeleton />
             ) : (
@@ -306,15 +415,18 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
             )
           ) : count === 0 ? (
             <p className="m-0 mt-10 max-w-[420px] text-[14px] leading-[22px] text-ink-muted">
-              No pictures yet. Covers and pictures you add to your writing show up here, and so does anything you upload.
+              No files yet. Pictures and PDFs you add show up here.
             </p>
-          ) : filtered.length === 0 ? (
+          ) : filtered.length === 0 && shownPdfs.length === 0 ? (
             <p className="m-0 mt-10 max-w-[420px] text-[14px] leading-[22px] text-ink-muted">
-              {filter === "unused" ? "Every picture is currently used in your writing." : "No pictures are used in your writing yet."}
+              {filter === "pdf" ? "No PDFs yet." : filter === "unused" ? "Every file is currently used in your writing." : "No files are used in your writing yet."}
             </p>
           ) : viewMode === "grid" ? (
             <PictureGrid className="mt-5">
-              {filtered.map((item) => (
+              {gridItems.map(({ type, item }) => type === "pdf" ? (
+                <PictureTile key={"pdf:" + item.id} id={item.id} preview={null} documentName={item.name}
+                  label={"Open " + item.name} onClick={() => openPdf(item.id)} />
+              ) : (
                 <PictureTile
                   key={item.id}
                   id={item.id}
@@ -333,6 +445,14 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
             </PictureGrid>
           ) : (
             <div className="mt-5 flex flex-col gap-6">
+              {shownPdfs.length > 0 && <section aria-label="PDFs">
+                <h2 className="m-0 mb-2 border-b border-line pb-1.5 text-[13px] font-medium text-ink-muted">PDFs</h2>
+                {shownPdfs.map((item) => <MenuRow key={item.id} icon={<DocumentIcon size={20} />}
+                  onClick={() => openPdf(item.id)}>
+                  <span className="block truncate">{item.name}</span>
+                  <span className="block text-xs text-ink-muted">{formatBytes(item.bytes)}</span>
+                </MenuRow>)}
+              </section>}
               {seasonGroups.map((group) => (
                 <section key={group.label} aria-label={group.label}>
                   <h2 className="m-0 mb-2 border-b border-line pb-1.5 text-[13px] font-medium text-ink-muted">{group.label}</h2>
@@ -367,6 +487,12 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
         </SideColumn>
       )}
 
+      {activePdf && <LibraryPdfViewer key={activePdf.id} item={activePdf} userId={userId} wide={wide}
+        onClose={closePdf} onOpenPiece={onOpenPiece} onDelete={() => deletePdf(activePdf.id)}
+        onPrepare={(file) => { closePdf(); setPrepareFile(file); }} />}
+      {prepareFile && <PrepareStudyPdf file={prepareFile} writer={userId} wide={wide}
+        onClose={() => setPrepareFile(undefined)} onSave={() => { setPrepareFile(undefined); void refresh(); }} />}
+
       {open && (
         <PictureViewer
           picture={open}
@@ -382,7 +508,7 @@ export function PicturesPage({ wide, showMenuButton, onMenu, seasonOf, onOpenPie
           onDeleted={() => {
             setAnnouncement("Picture deleted.");
             closePicture();
-            void list.refresh();
+            void refresh();
           }}
         />
       )}
@@ -733,4 +859,104 @@ function PictureViewer({
       </div>
     </Dialog>
   );
+}
+
+function LibraryPdfViewer({ item, userId, wide, onClose, onOpenPiece, onDelete, onPrepare }: {
+  item: DocumentItem;
+  userId: string;
+  wide: boolean;
+  onClose: () => void;
+  onOpenPiece: (id: string) => void;
+  onDelete: () => Promise<boolean>;
+  onPrepare: (file: File) => void;
+}) {
+  const [uses, setUses] = useState<PictureUsesResponse["items"] | null>(null);
+  const [usesFailed, setUsesFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void documents.uses(userId, item.id, controller.signal).then(
+      (result) => { if (!controller.signal.aborted) setUses(result.items); },
+      () => { if (!controller.signal.aborted) setUsesFailed(true); }
+    );
+    return () => controller.abort();
+  }, [userId, item.id]);
+  const { file, url, error, retry } = useStoredPdf(userId, item.id);
+  const [confirm, setConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const [page, setPage] = useState(1);
+  const scroll = useRef<HTMLDivElement>(null);
+  const pdf = usePdf(file ?? "");
+
+  const changePage = (next: number) => {
+    setPage(next);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  };
+
+  return <Dialog title={item.name} titleClassName="truncate" native wide={wide} onClose={onClose} className="h-[720px] w-[1040px]">
+    <div className={`flex min-h-0 grow ${wide ? "flex-row" : "flex-col"}`}>
+      <div ref={scroll} className="min-h-0 min-w-0 grow overflow-auto bg-ground p-4">
+        {error ? <div className="mx-auto max-w-[640px] text-sm">
+          <p role="alert">{error}</p>
+          <Button onClick={retry}>Retry</Button>
+        </div>
+          : pdf.status === "error" ? <p role="alert">This PDF couldn’t be displayed.</p>
+          : pdf.status === "loading" ? <ScreenLoader label="Opening PDF" className="min-h-36" />
+          : <div className="mx-auto max-w-[640px]"><PdfPage document={pdf.document} number={page} /></div>}
+      </div>
+      <section aria-label="Used in" className={`shrink-0 overflow-auto px-4 py-3 ${wide ? "w-[240px] border-l border-line" : "max-h-32 border-t border-line"}`}>
+        <h3 className="m-0 text-[13px] font-normal text-ink-muted">Used in</h3>
+        {usesFailed ? <p role="status" className="my-1 text-sm">Couldn’t check where this PDF is used.</p>
+          : uses === null ? <Loader label="Finding where this PDF is used" size={18} className="mt-2" />
+          : uses.length === 0 ? <p className="my-1 text-sm">Not in any piece yet.</p>
+          : <ul className="m-0 list-none p-0">
+            {uses.map(({ id, title, firstLine }) => <li key={id}>
+              <a href={`/p/${id}`} onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpenPiece(id);
+              }} className={`touch-44 block truncate rounded-sm py-1.5 font-serif text-base text-accent hover:underline ${focusRing}`}>
+                {(title ?? firstLine) || "Untitled"}
+              </a>
+            </li>)}
+          </ul>}
+      </section>
+    </div>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line p-2 font-sans text-sm">
+      {confirm ? <>
+        <span className="mr-auto">Delete this PDF from Files? It will also be unavailable in any Notes that use it.</span>
+        {deleteFailed && <span role="alert">Couldn’t delete the PDF.</span>}
+        <Button look="main" busy={deleting} onClick={() => {
+          setDeleting(true);
+          void onDelete().then((removed) => { setDeleting(false); setDeleteFailed(!removed); });
+        }}>Delete</Button>
+        <Button disabled={deleting} onClick={() => { setConfirm(false); setDeleteFailed(false); }}>Keep it</Button>
+      </> : <>
+        <div className="flex flex-1">
+          {url && <a href={url} download={item.name} className={`flex min-h-11 items-center rounded-md px-2 text-accent underline ${focusRing}`}>Download</a>}
+        </div>
+        {pdf.status === "ready" && pdf.document.numPages > 1 &&
+          <div className="flex shrink-0 items-center gap-1">
+            <Button className="w-11 border-0! bg-transparent! px-0! disabled:opacity-35" disabled={page === 1} aria-label="Previous page" onClick={() => changePage(page - 1)}><ChevronSideIcon dir="left" /></Button>
+            <span role="status" className="tabular-nums">{page} / {pdf.document.numPages}</span>
+            <Button className="w-11 border-0! bg-transparent! px-0! disabled:opacity-35" disabled={page === pdf.document.numPages} aria-label="Next page" onClick={() => changePage(page + 1)}><ChevronSideIcon dir="right" /></Button>
+          </div>}
+        <div className="flex flex-1 justify-end">
+          <details className="relative" onKeyDown={(event) => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.stopPropagation();
+            event.preventDefault();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary tabIndex={0} className={`flex min-h-11 cursor-pointer list-none items-center rounded-md border border-line px-3 ${focusRing}`}>More</summary>
+            <div className="absolute right-0 bottom-full z-10 mb-1 w-40 rounded-md border border-line bg-surface p-1 shadow-[var(--shadow-menu)]">
+              {file && <MenuRow onClick={() => onPrepare(new File([file], item.name, { type: "application/pdf" }))}>Prepare a copy</MenuRow>}
+              <MenuRow tone="danger" onClick={() => setConfirm(true)}>Delete PDF</MenuRow>
+            </div>
+          </details>
+        </div>
+      </>}
+    </div>
+  </Dialog>;
 }

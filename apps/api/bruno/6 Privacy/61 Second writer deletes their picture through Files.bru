@@ -1,0 +1,25 @@
+meta {
+  name: Second writer deletes their picture through Files
+  type: http
+  seq: 61
+}
+
+delete {
+  url: {{baseUrl}}/api/files/pictures/{{pictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Second writer deletes their picture through Files", () => {
+    expect(res.status).to.equal(204);
+  });
+}

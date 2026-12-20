@@ -6,7 +6,7 @@ const SAMPLE = fileURLToPath(new URL("../../api/bruno/4 Pictures/sample.jpg", im
 
 // The server's answer when a writer's pictures have used all their space, for every picture upload.
 async function spaceIsFull(page: Page) {
-  await page.route("**/api/pictures/*", (route) =>
+  await page.route("**/api/files/pictures/*", (route) =>
     route.request().method() === "PUT"
       ? route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: "picture_space_full", message: "Your pictures have used all their space." }) })
       : route.fallback()
@@ -24,40 +24,40 @@ test("when picture space is full, a piece's picture picker says where to make ro
   await spaceIsFull(page);
   await page.getByRole("button", { name: "Add a cover" }).click();
   await upload(page, "Upload a picture");
-  await expect(page.getByText("Your pictures have used all their space. Delete some on the Pictures page to add more.")).toBeVisible();
+  await expect(page.getByText("Your pictures have used all their space. Delete some on the Files page to add more.")).toBeVisible();
 });
 
 test("when picture space is full, the Pictures page says to delete some here", async ({ page }) => {
   await signIn(page);
   await page.goto("/pictures");
-  await expect(page.getByText(/^\d+ pictures?\b/)).toBeVisible();
-  const before = await page.getByText(/^\d+ pictures?\b/).textContent();
+  await expect(page.getByText(/^\d+ files?\b/)).toBeVisible();
+  const before = await page.getByText(/^\d+ files?\b/).textContent();
   await spaceIsFull(page);
   await upload(page, "Upload");
   await expect(page.getByText("Your pictures have used all their space. Delete some here to add more.")).toBeVisible();
-  await expect(page.getByText(/^\d+ pictures?\b/)).toHaveText(before!);
+  await expect(page.getByText(/^\d+ files?\b/)).toHaveText(before!);
 });
 
 test("a full picture appears in the grid when the small-copy space is full", async ({ page }) => {
   await signIn(page);
   await page.goto("/pictures");
-  const summary = page.getByText(/^\d+ pictures?\b/);
+  const summary = page.getByText(/^\d+ files?\b/);
   await expect(summary).toBeVisible();
   const before = Number((await summary.textContent())?.match(/^\d+/)?.[0] ?? -1);
-  await page.route("**/api/pictures/*", (route) => {
+  await page.route("**/api/files/pictures/*", (route) => {
     const request = route.request();
     return request.method() === "PUT" && new URL(request.url()).searchParams.get("size") === "small"
       ? route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ error: "picture_space_full", message: "Your pictures have used all their space." }) })
       : route.fallback();
   });
   await upload(page, "Upload");
-  await expect(summary).toHaveText(new RegExp(`^${before + 1} pictures?\\b`));
+  await expect(summary).toHaveText(new RegExp(`^${before + 1} files?\\b`));
   const smallMissing = page.waitForResponse((response) =>
-    response.request().method() === "GET" && response.url().includes("/api/pictures/") &&
+    response.request().method() === "GET" && response.url().includes("/api/files/pictures/") &&
     response.url().includes("size=small") && response.status() === 404
   );
   const fullLoaded = page.waitForResponse((response) =>
-    response.request().method() === "GET" && /\/api\/pictures\/[0-9a-f-]{36}$/.test(response.url()) && response.status() === 200
+    response.request().method() === "GET" && /\/api\/files\/pictures\/[0-9a-f-]{36}$/.test(response.url()) && response.status() === 200
   );
   await page.reload();
   await smallMissing;
@@ -65,5 +65,5 @@ test("a full picture appears in the grid when the small-copy space is full", asy
   await page.getByRole("button", { name: "Open picture" }).first().click();
   await page.getByRole("button", { name: "Delete picture" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(summary).toHaveText(new RegExp(`^${before} pictures?\\b`));
+  await expect(summary).toHaveText(new RegExp(`^${before} files?\\b`));
 });

@@ -1,6 +1,6 @@
 import type { PieceStatus } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
-import { ALL_WRITING, PICTURES, PROFILE, allAddress } from "../lib/route";
+import { ALL_WRITING, FILES, PROFILE, allAddress } from "../lib/route";
 import { groupByYear } from "../lib/seasons";
 import { FadeScroll } from "../ui/FadeScroll";
 import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
@@ -26,8 +26,6 @@ type Props = {
   activeFilter: PieceStatus | null;
   /** How many pieces are drafts and how many are finished. */
   counts: Record<PieceStatus, number>;
-  /** How many pictures the writer has saved. */
-  pictureCount?: number | null;
   /** The library has answered. Until then the counts and the seasons are not known, and say nothing. */
   loaded: boolean;
   showLibrary?: boolean;
@@ -63,7 +61,7 @@ function readOpenYears(): string[] {
 // The menu: search, Write, All writing, Pictures and the seasons, with the account at the foot.
 // Desktop: a side sheet from the left edge. Phone: the left side of the sliding track.
 export function Sidebar(props: Props) {
-  const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, pictureCount = null, loaded, failed = false, onRetry, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
+  const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, loaded, failed = false, onRetry, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
   const [openYears, setOpenYears] = useState(readOpenYears);
   const [justOpenedYear, setJustOpenedYear] = useState<string | null>(null);
   const [showEarlyRelease, setShowEarlyRelease] = useState(() => {
@@ -180,13 +178,12 @@ export function Sidebar(props: Props) {
           </li>
           <li>
             <MenuRow
-              href={PICTURES}
+              href={FILES}
               icon={<PictureIcon size={17} />}
               onClick={onPictures}
               selected={screen === "pictures"}
-              trailing={pictureCount !== null && pictureCount > 0 && <MenuCount>{pictureCount}</MenuCount>}
             >
-              Pictures
+              Files
             </MenuRow>
           </li>
         </ul>

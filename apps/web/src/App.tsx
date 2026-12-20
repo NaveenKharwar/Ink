@@ -27,6 +27,9 @@ type BootState = {
 
 // Signing in lands in onboarding for first-time writers, or the writing space for returning writers.
 export function App() {
+  const studyPreview = new URLSearchParams(window.location.search).get("studyPreview");
+  if (studyPreview === "1") sessionStorage.setItem("ink-study-preview", "1");
+  if (studyPreview === "0") sessionStorage.setItem("ink-study-preview", "0");
   // The privacy page is on the website; an old /privacy link goes there.
   if (window.location.pathname === "/privacy") {
     window.location.replace(PRIVACY_URL);

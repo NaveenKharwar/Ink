@@ -1,3 +1,4 @@
+import { documentList, fileLibraryResponse, type DocumentItem } from "@ink/schemas";
 import type {
   ExportResponse,
   FeedbackInput,
@@ -64,6 +65,13 @@ async function send(path: string, { quiet = false, writer, ...init }: Init = {})
   return res;
 }
 
+export async function signedInWriter() {
+  const { data } = await supabase.auth.getSession();
+  const writer = data.session?.user.id;
+  if (!writer) throw new ApiError(401, "unauthorized", "Not signed in");
+  return writer;
+}
+
 async function request<T>(path: string, init: Init = {}): Promise<T> {
   const res = await send(path, init);
   return (res.status === 204 ? null : await res.json().catch(() => null)) as T;
@@ -118,16 +126,38 @@ export const pictures = {
     const headers: Record<string, string> = { "Content-Type": picture.type };
     if (options.preview) headers["Ink-Picture-Preview"] = options.preview;
     const query = options.size ? `?size=${options.size}` : "";
-    await send(`/api/pictures/${encodeURIComponent(id)}${query}`, { method: "PUT", body: picture, headers });
+    await send(`/api/files/pictures/${encodeURIComponent(id)}${query}`, { method: "PUT", body: picture, headers });
   },
-  get: async (id: string, size: "full" | "small" = "full") =>
-    (await send(`/api/pictures/${encodeURIComponent(id)}${size === "small" ? "?size=small" : ""}`, { quiet: true })).blob(),
-  list: () => request<PictureListResponse>("/api/pictures"),
-  uses: (id: string) => request<PictureUsesResponse>(`/api/pictures/${encodeURIComponent(id)}/uses`),
+  get: async (id: string, size: "full" | "small" = "full", writer?: string) =>
+    (await send(`/api/files/pictures/${encodeURIComponent(id)}${size === "small" ? "?size=small" : ""}`, { quiet: true, writer })).blob(),
+  list: (writer?: string) => request<PictureListResponse>("/api/files/pictures", { writer }),
+  uses: (id: string) => request<PictureUsesResponse>(`/api/files/pictures/${encodeURIComponent(id)}/uses`),
   // Also takes it out of every piece that uses it.
   remove: async (id: string) => {
-    await send(`/api/pictures/${encodeURIComponent(id)}`, { method: "DELETE" });
+    await send(`/api/files/pictures/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
+};
+
+export const files = {
+  list: async (writer: string, signal?: AbortSignal) =>
+    fileLibraryResponse.parse(await request<unknown>("/api/files", { writer, signal, quiet: true }))
+};
+
+const documentPath = (id: string) => "/api/files/pdfs/" + encodeURIComponent(id);
+
+export const documents = {
+  list: async (writer: string, signal?: AbortSignal) =>
+    documentList.parse(await request<unknown>("/api/files/pdfs", { writer, signal, quiet: true })),
+  get: async (writer: string, id: string, signal?: AbortSignal) =>
+    (await send(documentPath(id), { writer, signal, quiet: true })).blob(),
+  put: async (writer: string, item: DocumentItem, body: Blob) =>
+    send(documentPath(item.id) + "?" + new URLSearchParams({ name: item.name }), {
+      method: "PUT", headers: { "Content-Type": "application/pdf" }, body, writer, quiet: true
+    }),
+  uses: (writer: string, id: string, signal?: AbortSignal) =>
+    request<PictureUsesResponse>(documentPath(id) + "/uses", { writer, signal, quiet: true }),
+  remove: async (writer: string, id: string) =>
+    send(documentPath(id), { method: "DELETE", writer, quiet: true })
 };
 
 // Account onboarding, "Download all my writing", and deleting the account.
@@ -141,7 +171,7 @@ export const account = {
       quiet: true
     }),
   // The writer's pieces with what a download needs, a page at a time (newest first).
-  exportPage: (cursor?: string) => request<ExportResponse>(`/api/export${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`),
+  exportPage: (cursor?: string, writer?: string) => request<ExportResponse>(`/api/export${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`, { writer }),
   // Emails the writer a link that opens the page where the account is deleted. Nothing is deleted yet.
   sendDeleteLink: async () => {
     await send("/api/account/delete-link", { method: "POST", quiet: true });

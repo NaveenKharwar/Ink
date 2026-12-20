@@ -11,6 +11,14 @@ test("matchSlashQuery triggers at start of line or after space", () => {
   assert.equal(matchSlashQuery("word/slash"), null);
 });
 
+test("study preview adds PDF and rough sheet only to Notes", () => {
+  assert.deepEqual(slashItemsForStyle("notes", "pdf", true).map((item) => item.id), ["pdf"]);
+  assert.deepEqual(slashItemsForStyle("notes", "rough", true).map((item) => item.id), ["rough-sheet"]);
+  assert.equal(slashItemsForStyle("notes", "pdf").length, 0);
+  assert.equal(slashItemsForStyle("story", "pdf", true).length, 0);
+  assert.equal(slashItemsForStyle("poem", "rough", true).length, 0);
+});
+
 test("slashItemsForStyle scopes items to notes and story, and stays off for poem", () => {
   assert.equal(slashItemsForStyle("poem", "").length, 0);
   assert.deepEqual(

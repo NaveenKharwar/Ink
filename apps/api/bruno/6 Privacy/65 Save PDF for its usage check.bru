@@ -1,0 +1,29 @@
+meta {
+  name: Save PDF for its usage check
+  type: http
+  seq: 65
+}
+
+put {
+  url: {{baseUrl}}/api/files/pdfs/e0f420c9-d09c-4971-92a9-701f66f81c46?name=Used%20in.pdf
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:file {
+  file: @file(6 Privacy/sample.pdf) @contentType(application/pdf)
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Save PDF for its usage check", () => {
+    expect(res.status).to.equal(204);
+  });
+}

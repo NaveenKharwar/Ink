@@ -184,7 +184,7 @@ test.describe("local writer journeys", () => {
     await button(page, /Take a quick tour/).click();
     await expect(folio(page, 1)).toBeFocused();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("link", { name: "Pictures" })).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Files" })).toBeInViewport();
     await page.reload();
     await expect(folio(page, 2)).toBeFocused();
     await page.keyboard.press("ArrowLeft");
@@ -274,8 +274,8 @@ test.describe("local writer journeys", () => {
     expect(await page.evaluate(() => localStorage.getItem("ink-scheme"))).toBe("paper");
     await button(page, /Take a quick tour/).click();
     await button(page, "Next").click();
-    await page.getByRole("link", { name: "Pictures" }).click();
-    await expect(page).toHaveURL(/pictures/);
+    await page.getByRole("link", { name: "Files" }).click();
+    await expect(page).toHaveURL(/files/);
     await button(page, "Next").click();
     await button(page, "Next").click();
     await expect(folio(page, 4)).toBeVisible();

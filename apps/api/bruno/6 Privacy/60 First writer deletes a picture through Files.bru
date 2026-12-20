@@ -1,0 +1,25 @@
+meta {
+  name: First writer deletes a picture through Files
+  type: http
+  seq: 60
+}
+
+delete {
+  url: {{baseUrl}}/api/files/pictures/{{privatePictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("First writer deletes a picture through Files", () => {
+    expect(res.status).to.equal(204);
+  });
+}

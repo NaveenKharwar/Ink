@@ -397,6 +397,9 @@ jobs:  # Fast deterministic checks and Git change classification.
       - name: Check the API contract
         id: contract
         if: steps.gate.outputs.run_full == 'true'
+        env:
+          PYTHONPATH: apps/api/ci
+          SCHEMATHESIS_HOOKS: contract_media
         run: |
           schemathesis --config-file apps/api/ci/schemathesis.toml run http://127.0.0.1:3001/docs/json \
             --max-examples 3 --rate-limit 4/s --generation-deterministic \

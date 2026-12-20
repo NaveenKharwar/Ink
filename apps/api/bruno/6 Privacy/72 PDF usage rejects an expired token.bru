@@ -1,0 +1,25 @@
+meta {
+  name: PDF usage rejects an expired token
+  type: http
+  seq: 72
+}
+
+get {
+  url: {{baseUrl}}/api/files/pdfs/e0f420c9-d09c-4971-92a9-701f66f81c46/uses
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{process.env.EXPIRED_TOKEN}}
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("PDF usage rejects an expired token", () => {
+    expect(res.status).to.equal(401);
+  });
+}

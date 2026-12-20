@@ -11,6 +11,7 @@ type Props = {
   native?: boolean;
   /** Desktop size of the panel; phones always get the whole screen. */
   className?: string;
+  titleClassName?: string;
   children: ReactNode;
 };
 
@@ -21,7 +22,7 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), texta
  * closes it, Tab stays inside, and focus goes back to where the writer was. Drawn on the page's
  * body, so a moving parent (the phone track) never shifts it.
  */
-export function Dialog({ title, wide, onClose, focusTitle = false, native = false, className = "w-[720px] h-[620px]", children }: Props) {
+export function Dialog({ title, wide, onClose, focusTitle = false, native = false, className = "w-[720px] h-[620px]", titleClassName = "", children }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const nativePanel = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -91,12 +92,12 @@ export function Dialog({ title, wide, onClose, focusTitle = false, native = fals
       }`}
     >
       <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-line pr-3 pl-[var(--page-gutter)] wide:pl-6">
-        <h2 ref={heading} tabIndex={focusTitle ? -1 : undefined} className="m-0 font-display text-[20px] leading-7 font-normal">{title}</h2>
+        <h2 ref={heading} tabIndex={focusTitle ? -1 : undefined} className={`m-0 font-display text-[20px] leading-7 font-normal ${titleClassName}`}>{title}</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="touch-44 flex h-10 w-10 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink/75 transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          className="touch-44 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink/75 transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
         >
           <CloseIcon />
         </button>

@@ -101,3 +101,25 @@ Never point them at a database with real writing in it.
 The production API requires one fixed `ONBOARDING_ROLLOUT_AT` value across releases. Local development can leave it unset. Only development with a loopback database or the paired local Docker host gateway can use plaintext Postgres. Remote connections and production require a trusted CA and certificate verification. Leave host and TLS overrides out of the URL. Use the returned local URL directly for the database tests.
 
 The full browser journey uses a local Supabase, a throwaway returning writer, and the local service key in the test process. The test runner creates temporary accounts. Keep the service key out of client configuration. Local development code delivery also requires loopback app, database and authentication URLs and a direct loopback socket. Production builds use the configured provider.
+
+## Study Space PDFs
+
+In the Study Space experiment, use the slash menu in a Note to add or choose a PDF. A saved attachment syncs with its position in the Note. Older references without a saved position open at the end until they move. Sizing, current page, reader marks and rough sheets are session state. Removing a PDF from a Note leaves the file in your PDF library. Saved PDFs attaches an existing PDF to the Note. Library → Files opens, uploads, and deletes PDFs alongside pictures. A deleted file is unavailable from any Note that references it.
+
+Upload attaches a PDF within the file limit. More → Prepare a copy in the Files reader opens the browser tools for splitting and compression. Selecting a file over the limit opens the same tools. Split uses an inclusive page range. Compression renders pages as images and can reduce quality or remove interactive content. The writer previews the output before saving it as a separate file. Ink accepts prepared copies up to 25 MiB and reads source files up to 100 MiB in the preparation dialog.
+
+The bearer-authenticated endpoints appear in local `/docs`:
+
+| Request | Behavior |
+| --- | --- |
+| `GET /api/files/pdfs` | Lists the writer's saved PDFs and their total reserved bytes. |
+| `PUT /api/files/pdfs/:id?name=filename.pdf` | Stores raw `application/pdf` bytes under a writer-scoped UUID. The same filename and bytes are safe to retry. |
+| `GET /api/files/pdfs/:id/uses` | Lists the writer’s synced pieces that reference the PDF. |
+| `GET /api/files/pdfs/:id` | Downloads an owned PDF with private, non-cacheable response headers. |
+| `DELETE /api/files/pdfs/:id` | Removes an owned PDF from the library and schedules object removal. |
+
+`GET /api/files` lists both libraries for the signed-in writer and keeps their byte totals separate. Picture operations use `/api/files/pictures`, including the existing `/:id/uses` subroute. The earlier `/api/pictures` and `/api/documents` paths remain aliases.
+
+The private `documents` bucket and its 200 MiB per-account quota are separate from pictures. A reservation counts toward the quota until the file is stored or cleaned up. The cleanup worker retries object removal and retains recovery records for ambiguous uploads for one day. Account deletion uses the same writer lock as upload, cascades the document metadata, and leaves the object ledger for the cleanup worker. The next sweep removes published account files. Ambiguous uploads retain their recovery window. API requests for someone else's PDF return 404. The same UUID may identify separate files for different writers.
+
+“Download all my writing” puts saved PDFs in the ZIP's `documents/` folder, including files that are absent from Notes. It reports any unavailable PDF files. The ZIP contains the files and Markdown, without Study Space layout or marks. An operator backup includes both Postgres metadata and the private `documents` bucket objects. Restore the database and bucket from the same recovery point.

@@ -16,7 +16,7 @@ export function PictureDropHint({ children, className = "" }: { children: ReactN
 
 const isFileDrag = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
 
-export function usePictureDrop(onDropPictures: (files: File[]) => void) {
+export function usePictureDrop(onDropPictures: (files: File[]) => void, accepts = (file: File) => !file.type || file.type.startsWith("image/")) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
 
@@ -43,7 +43,7 @@ export function usePictureDrop(onDropPictures: (files: File[]) => void) {
         event.stopPropagation();
         depth.current = 0;
         setDragging(false);
-        onDropPictures(Array.from(event.dataTransfer.files).filter((file) => !file.type || file.type.startsWith("image/")));
+        onDropPictures(Array.from(event.dataTransfer.files).filter(accepts));
       }
     }
   };
