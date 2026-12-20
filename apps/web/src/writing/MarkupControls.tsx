@@ -131,6 +131,16 @@ export function MarkupStylePanel({
 
 export type SelectionPosition = ChipBounds;
 
+export function HighlightColors({ activeColor, onHighlight }: { activeColor?: string; onHighlight: (color: string) => void }) {
+  return MARKUP_PALETTES.highlight.map(([name, value]) => (
+    <Button key={value} aria-label={`Highlight ${name.toLowerCase()}`} title={`Highlight ${name.toLowerCase()}`}
+      className={`${markupSwatchButton} ${activeColor?.toLowerCase() === value.toLowerCase() ? "ring-2 ring-inset ring-ink/35" : ""}`}
+      onClick={() => onHighlight(value)}>
+      <MarkupSwatch color={value} />
+    </Button>
+  ));
+}
+
 export function SelectionHighlightChip({
   position,
   coarse,
@@ -172,20 +182,7 @@ export function SelectionHighlightChip({
         <HighlighterIcon size={16} />
       </span>
       <span aria-hidden="true" className="mr-0.5 h-6 w-px shrink-0 bg-line" />
-      {MARKUP_PALETTES.highlight.map(([name, value]) => {
-        const current = activeColor?.toLowerCase() === value.toLowerCase();
-        return (
-          <Button
-            key={value}
-            aria-label={`Highlight ${name.toLowerCase()}`}
-            title={`Highlight ${name.toLowerCase()}`}
-            className={`${markupSwatchButton} ${current ? "ring-2 ring-inset ring-ink/35" : ""}`}
-            onClick={() => onHighlight(value)}
-          >
-            <MarkupSwatch color={value} />
-          </Button>
-        );
-      })}
+      <HighlightColors activeColor={activeColor} onHighlight={onHighlight} />
       {onDismiss && (
         <>
           <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-line" />

@@ -2,12 +2,15 @@ import type { PieceLanguage, PieceStyle } from "@ink/schemas";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Dropdown } from "./Dropdown";
 import {
   BulletListIcon,
   CheckCircleIcon,
   ChevronIcon,
+  EraserIcon,
   IndentIcon,
+  HighlighterIcon,
   KeyboardDownIcon,
   LinkIcon,
   NoteIcon,
@@ -17,6 +20,9 @@ import {
   SceneBreakIcon
 } from "./icons";
 import { LinkField } from "./LinkField";
+import { HighlightColors, markupSwatchButton } from "./MarkupControls";
+import { placeSelectionChip } from "./markupTools";
+import { Button } from "../ui/Button";
 import { Loader } from "../ui/Loader";
 import type { PictureAdder } from "./usePictureAdder";
 import type { SaveState } from "./usePieceSave";
@@ -99,6 +105,47 @@ function Tool({
 
 const SAVE_SHORT = { idle: "", saving: "Saving", saved: "Saved", device: "On this device", refused: "Not synced", unsafe: "Not saved" } as const;
 
+function RemoveHighlight({ editor, from, to }: { editor: Editor; from: number; to: number }) {
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const update = () => {
+      const start = editor.view.coordsAtPos(from);
+      const end = editor.view.coordsAtPos(to);
+      const width = button.current?.offsetWidth ?? 44;
+      const height = button.current?.offsetHeight ?? 44;
+      const viewport = window.visualViewport;
+      const minX = (viewport?.offsetLeft ?? 0) + 8;
+      const minY = (viewport?.offsetTop ?? 0) + 8;
+      const maxX = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - 8;
+      const maxY = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8;
+      const paper = editor.view.dom.closest("main")?.getBoundingClientRect();
+      const top = Math.min(start.top, end.top);
+      const bottom = Math.max(start.bottom, end.bottom);
+      const visibleTop = Math.max(minY, paper?.top ?? minY);
+      const visibleBottom = Math.min(maxY, paper?.bottom ?? maxY);
+      if (bottom < visibleTop || top > visibleBottom) { setPosition(null); return; }
+      setPosition(placeSelectionChip({ x: end.right, top, bottom, minX, maxX, minY: visibleTop, maxY: visibleBottom }, { width, height }, window.matchMedia("(pointer: coarse)").matches));
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("scroll", update);
+    return () => { window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); window.visualViewport?.removeEventListener("resize", update); window.visualViewport?.removeEventListener("scroll", update); };
+  }, [editor, from, to]);
+  return createPortal(
+    <Button ref={button} aria-label="Remove highlight" title="Remove highlight" onPointerDown={(event) => event.preventDefault()}
+      onClick={() => editor.chain().focus().unsetMark("highlight").run()}
+      className="fixed! z-50 flex size-11 items-center justify-center rounded-full! border-0! bg-transparent! p-0! text-ink-muted hover:bg-transparent! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      style={position ? { ...position } : { visibility: "hidden" }}>
+      <span className="flex size-8 items-center justify-center rounded-full border border-line bg-surface shadow-[var(--shadow-menu)] hover:bg-row-hover">
+        <EraserIcon />
+      </span>
+    </Button>, document.body
+  );
+}
+
 // The tool bar: the style's formatting tools, then word count, language (desktop) and save state.
 export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures, focusMode = false }: Props) {
   // The writer can slide the bar down with the tab on its top edge; it stays down until they
@@ -122,6 +169,9 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     selector: ({ editor: e }) => ({
       bold: e.isActive("bold"),
       italic: e.isActive("italic"),
+      highlight: e.isActive("highlight"),
+      selectionFrom: e.state.selection.from,
+      selectionTo: e.state.selection.to,
       h1: e.isActive("heading", { level: 1 }),
       h2: e.isActive("heading", { level: 2 }),
       h3: e.isActive("heading", { level: 3 }),
@@ -133,6 +183,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   });
   const run = () => editor.chain().focus();
   const [linking, setLinking] = useState(false);
+  const [highlighting, setHighlighting] = useState(false);
   const [rovingIndex, setRovingIndex] = useState(0);
 
   // WAI-ARIA toolbar roving arrow-key navigation across toolbar buttons (skipping inputs like LinkField).
@@ -156,6 +207,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   // Each writing style has its own tools (see WritingStyles in the design system).
   const bold = { key: "bold", label: "Bold", active: active.bold, onClick: () => run().toggleBold().run(), icon: <span className="font-serif text-[19px] font-semibold">B</span> };
   const italic = { key: "italic", label: "Italic", active: active.italic, onClick: () => run().toggleItalic().run(), icon: <span className="font-serif text-[19px] italic">I</span> };
+  const highlight = { key: "highlight", label: "Highlight selected text", active: active.highlight || highlighting, onClick: () => setHighlighting((open) => !open), icon: <HighlighterIcon /> };
   const heading = (level: 1 | 2 | 3, label: string, text: string) => ({
     key: `h${level}`,
     label,
@@ -169,10 +221,11 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   type ToolDef = { key: string; label: string; active: boolean; onClick: () => void; icon: ReactNode };
   const toolsFor: Record<PieceStyle, ToolDef[]> = {
     poem: [bold, italic, quote, scene, indent],
-    story: [bold, italic, heading(1, "Chapter heading", "H"), quote, scene],
+    story: [bold, italic, highlight, heading(1, "Chapter heading", "H"), quote, scene],
     notes: [
       bold,
       italic,
+      highlight,
       { key: "bullets", label: "Bullet list", active: active.bullets, onClick: () => run().toggleBulletList().run(), icon: <BulletListIcon /> },
       { key: "numbers", label: "Numbered list", active: active.numbers, onClick: () => run().toggleOrderedList().run(), icon: <NumberedListIcon /> },
       { key: "link", label: "Link", active: active.link || linking, onClick: () => setLinking(!linking), icon: <LinkIcon /> },
@@ -302,6 +355,23 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       {t.icon}
     </Tool>
   ));
+  const removeHighlight = style !== "poem" && active.highlight && active.selectionFrom !== active.selectionTo && (
+    <RemoveHighlight editor={editor} from={active.selectionFrom} to={active.selectionTo} />
+  );
+  const highlightPanel = highlighting && style !== "poem" && (
+    <div role="group" aria-label="Highlight selected text" onPointerDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setHighlighting(false); } }}
+      className={`absolute z-30 flex max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)] ${wide ? "bottom-[calc(100%+8px)] left-2" : "top-[calc(100%+8px)] left-2"}`}>
+      <HighlightColors activeColor={editor.getAttributes("highlight").color} onHighlight={(color) => {
+        if (!editor.state.selection.empty) editor.chain().focus().setMark("highlight", { color }).run();
+        setHighlighting(false);
+      }} />
+      <Button aria-label="Remove highlight" title="Remove highlight" className={`${markupSwatchButton} text-ink-muted`} onClick={() => {
+        if (!editor.state.selection.empty) editor.chain().focus().unsetMark("highlight").run();
+        setHighlighting(false);
+      }}><EraserIcon /></Button>
+    </div>
+  );
 
   // Phone: one row right under the top bar, always in the same place, so the keyboard never
   // covers it. The tools scroll sideways; at the end, word count and save state, or, while the
@@ -346,6 +416,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
           <LinkField editor={editor} className="absolute top-[calc(100%+8px)] right-2 left-2 max-w-[360px]" onDone={() => setLinking(false)} />
         )}
         {pictureNotice}
+        {highlightPanel}
+        {removeHighlight}
       </div>
     );
   }
@@ -398,6 +470,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         </div>
         {linking && style === "notes" && <LinkField editor={editor} onDone={() => setLinking(false)} />}
         {pictureNotice}
+        {highlightPanel}
+        {removeHighlight}
         {!twoRows && <div aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />}
         <div ref={meta} className={`flex items-center ${twoRows ? "mt-1 h-10 w-full justify-between border-t border-line px-1" : "gap-3 text-[13px]"}`}>
           {metaItems.map((item, i) => (

@@ -3,6 +3,13 @@ import type { ReactNode } from "react";
 
 type P = { size?: number };
 
+export const EraserIcon = ({ size = 16 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 20H9l-5-5a2 2 0 0 1 0-2.8l8.2-8.2a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20" />
+    <path d="M7.5 8.5l8 8" />
+  </svg>
+);
+
 export const MenuIcon = ({ size = 20 }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
     <path d="M4 7h16M4 12h16M4 17h16" />

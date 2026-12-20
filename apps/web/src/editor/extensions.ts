@@ -1,5 +1,5 @@
 import type { PieceStyle } from "@ink/schemas";
-import { Extension, InputRule, type Editor } from "@tiptap/core";
+import { Extension, InputRule, Mark, mergeAttributes, type Editor } from "@tiptap/core";
 import Link from "@tiptap/extension-link";
 import { BulletList, ListItem, OrderedList } from "@tiptap/extension-list";
 import Blockquote from "@tiptap/extension-blockquote";
@@ -265,6 +265,19 @@ const QuoteBlock = Blockquote.extend({
 // Every style shares one set of nodes, so a piece can change style (and merge across devices)
 // without losing anything; what each style offers is decided by its keys, tool bar and look.
 // Undo and redo come from the Yjs collaboration extension (it only undoes your own changes).
+const TextHighlight = Mark.create({
+  name: "highlight",
+  inclusive: false,
+  addAttributes() {
+    return { color: { default: "#e8bd43", parseHTML: (element: HTMLElement) => element.getAttribute("data-color") } };
+  },
+  parseHTML() { return [{ tag: "mark[data-color]" }]; },
+  renderHTML({ HTMLAttributes }) {
+    const color = /^#[0-9a-f]{6}$/i.test(HTMLAttributes.color) ? HTMLAttributes.color : "#e8bd43";
+    return ["mark", mergeAttributes({ "data-color": color, style: `background-color: ${color}; color: #171717` }), 0];
+  }
+});
+
 export const writingExtensions = [
   Document,
   Paragraph,
@@ -272,6 +285,7 @@ export const writingExtensions = [
   HardBreak,
   Bold,
   Italic,
+  TextHighlight,
   Heading.configure({ levels: [1, 2, 3] }),
   QuoteBlock,
   HorizontalRule,
