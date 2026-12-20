@@ -171,11 +171,30 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     update();
     return () => { editor.off("transaction", update); };
   }, [editor]);
-  const clearPending = () => { contacts.current.reset(); setPending([]); };
   const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
   const pendingLayer = useRef<ShowPending>(null);
   const pendingFrame = useRef(0);
+  const drawingContacts = useRef(new Map<number, { straight: boolean; surface: SVGSVGElement }>());
   useEffect(() => () => cancelAnimationFrame(pendingFrame.current), []);
+  const clearPending = () => {
+    contacts.current.reset();
+    for (const [id, { surface }] of drawingContacts.current) {
+      if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
+    }
+    drawingContacts.current.clear();
+    cancelAnimationFrame(pendingFrame.current);
+    pendingFrame.current = 0;
+    pendingLayer.current?.([]);
+  };
+  useEffect(() => {
+    if (mode !== "write") return;
+    window.addEventListener("resize", clearPending);
+    screen.orientation?.addEventListener("change", clearPending);
+    return () => {
+      window.removeEventListener("resize", clearPending);
+      screen.orientation?.removeEventListener("change", clearPending);
+    };
+  }, [mode]);
 
   const removePdf = (id: string) => {
     onPdfDetach(id);
