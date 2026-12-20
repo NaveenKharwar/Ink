@@ -3,7 +3,9 @@ import { expect, signIn, test } from "./watch";
 
 async function samplePdf() {
   const pdf = await PDFDocument.create();
-  pdf.addPage([300, 400]).drawRectangle({ x: 20, y: 20, width: 100, height: 100 });
+  const page = pdf.addPage([300, 400]);
+  page.drawRectangle({ x: 20, y: 20, width: 100, height: 100 });
+  page.drawText("Selectable text", { x: 20, y: 350 });
   return Buffer.from(await pdf.save());
 }
 
@@ -34,9 +36,22 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   const readerBox = await reader.boundingBox();
   expect(readerBox).toMatchObject({ x: 0, y: 0, width: 1440, height: 900 });
   const tools = reader.getByRole("toolbar", { name: "PDF tools" });
+  const text = reader.locator(".pdf-text-layer span").filter({ hasText: /^Selectable text$/ });
+  await expect(text).toBeAttached();
+  await text.dblclick({ position: { x: 8, y: 8 } });
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("Selectable");
   await tools.getByRole("button", { name: "Highlight", exact: true }).click();
   await expect(tools.getByRole("button", { name: "Highlight", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(tools.getByRole("status")).toHaveText("Marks are temporary");
+  const drawing = reader.locator('svg[aria-label="Drawing surface"]');
+  const surface = (await drawing.boundingBox())!;
+  await page.mouse.move(surface.x + 60, surface.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(surface.x + 160, surface.y + 130, { steps: 6 });
+  await page.mouse.up();
+  await expect(drawing.locator("path")).toHaveCount(1);
+  await tools.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(drawing.locator("path")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(reader).toHaveCount(0);
   await page.evaluate(() => {

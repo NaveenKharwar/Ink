@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { Loader } from "../ui/Loader";
+import "./pdfTextLayer.css";
 
 GlobalWorkerOptions.workerSrc = worker;
 
@@ -59,13 +60,14 @@ export function usePdf(source: string | Blob): PdfState {
   return result?.source === source ? result.state : { status: "loading" };
 }
 
-export function PdfPage({ document: pdf, number, overlay }: { document: PDFDocumentProxy; number: number; overlay?: ReactNode }) {
+export function PdfPage({ document: pdf, number, overlay, selectable = true }: { document: PDFDocumentProxy; number: number; overlay?: ReactNode; selectable?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const textHost = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [renderedPage, setRenderedPage] = useState<number | null>(null);
   const [failedSize, setFailedSize] = useState<string | null>(null);
-  const [pageText, setPageText] = useState<{ number: number; text: string } | null>(null);
+  const [layout, setLayout] = useState<{ page: PDFPageProxy; viewport: ReturnType<PDFPageProxy["getViewport"]> }>();
   const key = `${number}:${width}`;
 
   useEffect(() => {
@@ -79,14 +81,23 @@ export function PdfPage({ document: pdf, number, overlay }: { document: PDFDocum
   }, []);
 
   useEffect(() => {
+    const host = textHost.current;
+    if (!layout || !host) return;
     let active = true;
-    void pdf.getPage(number).then((page) => page.getTextContent()).then((content) => {
-      if (!active) return;
-      const text = content.items.map((item) => "str" in item ? item.str : "").filter(Boolean).join(" ");
-      setPageText({ number, text });
+    const layer = document.createElement("div");
+    layer.className = "pdf-text-layer";
+    layer.style.setProperty("--total-scale-factor", String(layout.viewport.scale * layout.page.userUnit));
+    const text = new TextLayer({ textContentSource: layout.page.streamTextContent(), container: layer, viewport: layout.viewport });
+    void text.render().then(() => {
+      if (active) host.replaceChildren(layer);
     }).catch(() => undefined);
-    return () => { active = false; };
-  }, [pdf, number]);
+    host.replaceChildren();
+    return () => {
+      active = false;
+      text.cancel();
+      host.replaceChildren();
+    };
+  }, [layout]);
 
   useEffect(() => {
     if (!width) return;
@@ -113,6 +124,7 @@ export function PdfPage({ document: pdf, number, overlay }: { document: PDFDocum
         context.drawImage(buffer, 0, 0);
         setRenderedPage(number);
         setFailedSize(null);
+        setLayout({ page, viewport });
       } catch {
         if (active) setFailedSize(key);
       }
@@ -125,10 +137,11 @@ export function PdfPage({ document: pdf, number, overlay }: { document: PDFDocum
   return <div ref={frame} className="relative w-full">
     {!ready && !failed && <Loader label={`Loading page ${number}`} delayMs={200} className="absolute inset-0 z-10 items-center justify-center" />}
     {failed && <p role="alert" className="p-4 text-sm text-ink">This page couldn’t be displayed.</p>}
-    <div className={`relative ${ready ? "" : "invisible"}`}>
+    <div className={`relative overflow-hidden ${ready ? "" : "invisible"}`}>
       <canvas ref={canvas} role="img" aria-label={`Page ${number}`} className="block h-auto w-full bg-white" />
+      <div ref={textHost} className={`absolute inset-0 ${selectable ? "select-text" : "pointer-events-none select-none"}`}
+        data-pdf-text-selectable={selectable} />
       {ready && overlay}
     </div>
-    {ready && pageText?.number === number && pageText.text && <p className="sr-only">{pageText.text}</p>}
   </div>;
 }

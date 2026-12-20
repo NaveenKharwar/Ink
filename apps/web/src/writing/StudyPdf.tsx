@@ -115,10 +115,10 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     if (readerScroll.current) readerScroll.current.scrollTop = 0;
   }, [page]);
 
-  const displayPage = (overlay: ReactNode) => {
+  const displayPage = (overlay: ReactNode, selectable = true) => {
     if (pdf.status === "error") return <p role="alert" className="bg-ground p-4 font-sans text-sm text-ink">This PDF couldn’t be displayed.</p>;
     if (pdf.status === "loading") return <ScreenLoader label="Loading PDF" className="min-h-36 bg-ground" />;
-    return <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} />;
+    return <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} selectable={selectable} />;
   };
 
   return <>
@@ -168,7 +168,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         <a href={url} download={name} className="text-accent underline">Download PDF</a>
       </div>
       <div ref={readerScroll} role="region" aria-label="PDF page" tabIndex={0} className="min-h-0 flex-1 overflow-auto bg-ground p-3 outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-accent wide:p-8">
-        <div className="mx-auto max-w-[900px]">{displayPage(reader.ink)}</div>
+        <div className="mx-auto max-w-[900px]">{displayPage(reader.ink, reader.tool === "read")}</div>
       </div>
     </Dialog>}
   </>;

@@ -148,7 +148,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   };
   const drawing = (resource: Resource, interactive = false) => (
     <svg viewBox="0 0 1000 1400" preserveAspectRatio="none" aria-label={interactive ? "Drawing surface" : undefined} aria-hidden={!interactive} role={interactive ? "img" : undefined}
-      className={`absolute inset-0 h-full w-full ${interactive && mode === "write" ? "touch-none" : "pointer-events-none"}`}
+      className={`absolute inset-0 z-10 h-full w-full ${interactive && mode === "write" ? "pointer-events-auto touch-none select-none" : "pointer-events-none"}`}
       onPointerDown={interactive ? start : undefined} onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? end : undefined} onPointerCancel={interactive ? cancel : undefined} onLostPointerCapture={interactive ? cancel : undefined}>
       {resource.strokes.filter((stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)).map((stroke, index) => <path key={index} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={stroke.color === "#e8bd43" ? 0.48 : 1} />)}
       {interactive && pending.map((stroke) => <path key={`pending-${stroke.id}`} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={stroke.color === "#e8bd43" ? 0.48 : 1} />)}
