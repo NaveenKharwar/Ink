@@ -13,7 +13,7 @@ import { PenNibIcon } from "./icons";
 import { MarkupSwatch, markupSwatchButton, pressedSwatch } from "./MarkupControls";
 import { studyPillIconClass } from "./StudySurface";
 import { roughSheetText } from "./studyPersistence";
-import { paintRoughGrid, roughGridColor } from "./roughSheetGrid";
+import { paintRoughGrid, roughGridImage } from "./roughSheetGrid";
 
 type SheetTool = "selection" | "hand" | "freedraw" | "rectangle" | "ellipse" | "arrow" | "line" | "text" | "eraser";
 
@@ -386,7 +386,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
     queueScene(elements, background, files);
   };
 
-  const dotColor = roughGridColor(canvasBg, theme === "dark");
+  const gridImage = roughGridImage(canvasBg, theme === "dark");
 
   return (
     <div
@@ -439,9 +439,9 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
           data-rough-dot-grid
           className="pointer-events-none absolute inset-0 z-10"
           style={{
-            backgroundImage: `radial-gradient(circle, ${dotColor} var(--rough-grid-radius, 1.35px), transparent var(--rough-grid-radius, 1.35px))`,
-            backgroundSize: "28px 28px",
-            backgroundPosition: "-14px -14px",
+            backgroundImage: gridImage,
+            backgroundSize: "112px 112px, 28px 28px",
+            backgroundPosition: "-56px -56px, -14px -14px",
           }}
         />
       )}

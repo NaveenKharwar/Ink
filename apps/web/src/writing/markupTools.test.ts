@@ -192,8 +192,14 @@ it("keeps the dotted lattice registered to scene coordinates through zoom and th
     assert.ok(grid.step >= 12 - 1e-9);
     const multiple = grid.step / (28 * scale);
     assert.ok(Math.abs(multiple - Math.round(multiple)) < 1e-9);
-    for (const [coordinate, phase] of [[origin.x, grid.x], [origin.y, grid.y]]) {
-      const tiles = (coordinate! - phase! - grid.step / 2) / grid.step;
+    assert.equal(grid.majorStep, grid.step * 4);
+    for (const [coordinate, phase, tile] of [
+      [origin.x, grid.x, grid.step],
+      [origin.y, grid.y, grid.step],
+      [origin.x, grid.majorX, grid.majorStep],
+      [origin.y, grid.majorY, grid.majorStep],
+    ]) {
+      const tiles = (coordinate! - phase! - tile! / 2) / tile!;
       assert.ok(Math.abs(tiles - Math.round(tiles)) < 1e-9);
     }
   }

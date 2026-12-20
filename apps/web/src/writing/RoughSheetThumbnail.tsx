@@ -3,7 +3,7 @@ import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { roughSheetText } from "./studyPersistence";
-import { fitPreviewGrid, paintRoughGrid, roughGridColor, type PreviewTransform } from "./roughSheetGrid";
+import { fitPreviewGrid, paintRoughGrid, roughGridImage, type PreviewTransform } from "./roughSheetGrid";
 
 type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[]; transform?: PreviewTransform; renderedBackground?: string; dark?: boolean };
 const thumbnails = new Map<string, Promise<Thumbnail>>();
@@ -167,7 +167,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
         </ul>
       )}
       {preview?.grid && <div ref={overlay} data-rough-dot-grid aria-hidden="true" className="pointer-events-none absolute inset-0"
-        style={{ backgroundImage: `radial-gradient(circle, ${roughGridColor(preview.background ?? "#fcfcfa", !!preview.dark && !!preview.url)} var(--rough-grid-radius, 1.35px), transparent var(--rough-grid-radius, 1.35px))` }} />}
+        style={{ backgroundImage: roughGridImage(preview.background ?? "#fcfcfa", !!preview.dark && !!preview.url) }} />}
       {preview?.error && <p className="m-0 p-4 font-sans text-sm text-ink">Open the rough sheet to view the drawing.</p>}
     </div>
   );
