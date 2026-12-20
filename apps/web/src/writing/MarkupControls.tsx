@@ -1,0 +1,170 @@
+import type { Ref } from "react";
+import { Button } from "../ui/Button";
+import { HighlighterIcon } from "./icons";
+import {
+  MARKUP_PALETTES,
+  MARKUP_SIZE_NAMES,
+  MARKUP_SIZE_PREVIEWS,
+  type MarkupColors,
+  type MarkupSizes,
+  type MarkupTool,
+} from "./markupTools";
+
+const quiet = "border-0! bg-transparent hover:bg-row-hover aria-disabled:cursor-default aria-disabled:text-ink-muted aria-disabled:opacity-50";
+export const markupSwatchButton = `flex size-11 shrink-0 items-center justify-center rounded-full! px-0! ${quiet}`;
+
+export function MarkupSwatch({ color }: { color: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="block shrink-0 rounded-full border border-ink/60"
+      style={{ background: color, width: 24, height: 24 }}
+    />
+  );
+}
+
+export function MarkupStyleButton({
+  ref,
+  tool,
+  color,
+  panelId,
+  expanded,
+  onClick,
+}: {
+  ref?: Ref<HTMLButtonElement>;
+  tool: MarkupTool;
+  color: string;
+  panelId: string;
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  const toolLabel = tool === "pen" ? "Pen" : "Highlight";
+  return (
+    <Button
+      ref={ref}
+      aria-label={`${toolLabel} colour and size`}
+      title="Colour and size"
+      aria-expanded={expanded}
+      aria-controls={panelId}
+      className={markupSwatchButton}
+      onClick={onClick}
+    >
+      <MarkupSwatch color={color} />
+    </Button>
+  );
+}
+
+export function MarkupStylePanel({
+  id,
+  tool,
+  colors,
+  sizes,
+  onColor,
+  onSize,
+}: {
+  id: string;
+  tool: MarkupTool;
+  colors: MarkupColors;
+  sizes: MarkupSizes;
+  onColor: (color: string) => void;
+  onSize: (sizeIndex: number) => void;
+}) {
+  const activeColor = colors[tool];
+  const toolLabel = tool === "pen" ? "Pen" : "Highlight";
+  return (
+    <div
+      id={id}
+      role="group"
+      aria-label={`${toolLabel} style`}
+      className="pointer-events-auto flex flex-col items-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
+    >
+      <div role="group" aria-label="Colour" className="flex items-center gap-0.5">
+        {MARKUP_PALETTES[tool].map(([name, value]) => (
+          <Button
+            key={value}
+            aria-pressed={activeColor === value}
+            aria-label={name}
+            title={name}
+            className={`${markupSwatchButton} aria-pressed:bg-row-hover aria-pressed:ring-2 aria-pressed:ring-accent`}
+            onClick={() => onColor(value)}
+          >
+            <MarkupSwatch color={value} />
+          </Button>
+        ))}
+      </div>
+      <span aria-hidden="true" className="h-px w-[calc(100%-16px)] bg-line" />
+      <div role="group" aria-label="Size" className="flex items-center gap-0.5">
+        {MARKUP_SIZE_NAMES.map((name, index) => (
+          <Button
+            key={name}
+            aria-pressed={sizes[tool] === index}
+            aria-label={name}
+            title={name}
+            className={`${markupSwatchButton} w-16! aria-pressed:bg-row-hover aria-pressed:ring-2 aria-pressed:ring-accent`}
+            onClick={() => onSize(index)}
+          >
+            <span
+              aria-hidden="true"
+              className="block shrink-0 rounded-full"
+              style={{
+                width: 32,
+                height: MARKUP_SIZE_PREVIEWS[tool][index],
+                background: activeColor,
+                opacity: tool === "pen" ? 1 : 0.6,
+                border: "1px solid rgb(0 0 0 / .15)",
+              }}
+            />
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SelectionHighlightChip({
+  position,
+  coarse,
+  containerWidth,
+  onHighlight,
+  onDismiss,
+}: {
+  position: { x: number; top: number; bottom: number };
+  coarse: boolean;
+  containerWidth: number;
+  onHighlight: (color: string) => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Highlight selected text"
+      className="absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
+      style={{
+        left: Math.max(130, Math.min(position.x, containerWidth - 130)),
+        top: Math.max(8, coarse ? position.bottom + 28 : position.top - 58),
+      }}
+      onPointerDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onDismiss();
+      }}
+    >
+      <span aria-hidden="true" className="flex size-9 items-center justify-center text-ink-muted">
+        <HighlighterIcon size={18} />
+      </span>
+      {MARKUP_PALETTES.highlight.map(([name, value]) => (
+        <Button
+          key={value}
+          aria-label={`Highlight ${name.toLowerCase()}`}
+          title={`Highlight ${name.toLowerCase()}`}
+          className={markupSwatchButton}
+          onClick={() => onHighlight(value)}
+        >
+          <MarkupSwatch color={value} />
+        </Button>
+      ))}
+    </div>
+  );
+}

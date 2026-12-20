@@ -18,8 +18,24 @@ export type DocumentItem = z.infer<typeof documentItem>;
 
 export const STUDY_DOCUMENTS_FIELD = "studyDocuments";
 
+export const studyStrokePoint = z.object({
+  x: z.number().finite().min(-100).max(1100),
+  y: z.number().finite().min(-100).max(1500)
+});
+
+export const studyStroke = z.object({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  width: z.number().finite().positive().max(200),
+  points: z.array(studyStrokePoint).min(1).max(2000),
+  page: z.number().int().positive().max(10000).optional(),
+  kind: z.enum(["pen", "highlight"]).optional(),
+  group: z.string().min(1).max(64).optional()
+});
+
 export const studyDocument = documentItem.extend({
   anchor: z.array(z.number().int().min(0).max(255)).min(1).max(128).optional(),
-  order: z.number().int().nonnegative().optional()
+  order: z.number().int().nonnegative().optional(),
+  strokes: z.array(studyStroke).max(2000).optional()
 });
+export type StudyStroke = z.infer<typeof studyStroke>;
 export type StudyDocument = z.infer<typeof studyDocument>;

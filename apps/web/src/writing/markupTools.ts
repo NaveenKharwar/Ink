@@ -1,0 +1,152 @@
+export type MarkupTool = "pen" | "highlight";
+export type MarkupPoint = { x: number; y: number };
+export type MarkupStroke = {
+  color: string;
+  width: number;
+  points: MarkupPoint[];
+  page?: number;
+  kind?: MarkupTool;
+  group?: string;
+};
+
+export const MARKUP_PALETTES = {
+  pen: [
+    ["Ink", "#433f3a"],
+    ["Light", "#f5f2eb"],
+    ["Blue", "#2f5d9e"],
+    ["Red", "#b3402f"],
+    ["Green", "#3f7a4a"],
+    ["Purple", "#7a4a8c"],
+  ],
+  highlight: [
+    ["Yellow", "#e8bd43"],
+    ["Green", "#8ccf7a"],
+    ["Pink", "#f2a0b8"],
+    ["Blue", "#86c4ec"],
+    ["Orange", "#f0a45c"],
+  ],
+} as const;
+
+export const MARKUP_WIDTHS = {
+  pen: [2, 4, 8],
+  highlight: [14, 22, 36],
+} as const;
+
+export const MARKUP_SIZE_NAMES = ["Thin", "Medium", "Thick"] as const;
+export const MARKUP_SIZE_PREVIEWS = {
+  pen: [2, 4, 7],
+  highlight: [8, 14, 22],
+} as const;
+
+export type MarkupColors = Record<MarkupTool, string>;
+export type MarkupSizes = Record<MarkupTool, number>;
+
+export const DEFAULT_MARKUP_COLORS: MarkupColors = {
+  pen: MARKUP_PALETTES.pen[0][1],
+  highlight: MARKUP_PALETTES.highlight[0][1],
+};
+
+export const DEFAULT_MARKUP_SIZES: MarkupSizes = {
+  pen: 1,
+  highlight: 1,
+};
+
+export function strokeKind(stroke: Pick<MarkupStroke, "kind" | "color">): MarkupTool {
+  if (stroke.kind) return stroke.kind;
+  return stroke.color === "#e8bd43" ? "highlight" : "pen";
+}
+
+export function strokeOpacity(stroke: Pick<MarkupStroke, "kind" | "color">): number {
+  return strokeKind(stroke) === "highlight" ? 0.48 : 1;
+}
+
+export function strokeWidthForTool(tool: MarkupTool, sizeIndex: number): number {
+  const options = MARKUP_WIDTHS[tool];
+  return options[Math.max(0, Math.min(options.length - 1, sizeIndex))] ?? options[1];
+}
+
+export type RectLike = {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
+
+export function selectionRectsToStrokes(
+  rects: ReadonlyArray<RectLike>,
+  bounds: { left: number; top: number; width: number; height: number },
+  options: { color: string; group: string; page: number; viewWidth?: number; viewHeight?: number },
+): MarkupStroke[] {
+  if (bounds.width <= 0 || bounds.height <= 0) return [];
+  const viewWidth = options.viewWidth ?? 1000;
+  const viewHeight = options.viewHeight ?? 1400;
+  const strokes: MarkupStroke[] = [];
+  for (const rect of rects) {
+    if (rect.width <= 2 || rect.height <= 2) continue;
+    const middle = ((rect.top + rect.height / 2 - bounds.top) / bounds.height) * viewHeight;
+    strokes.push({
+      kind: "highlight",
+      color: options.color,
+      group: options.group,
+      page: options.page,
+      width: (rect.height / bounds.height) * viewHeight,
+      points: [
+        { x: ((rect.left - bounds.left) / bounds.width) * viewWidth, y: middle },
+        { x: ((rect.right - bounds.left) / bounds.width) * viewWidth, y: middle },
+      ],
+    });
+  }
+  return strokes;
+}
+
+export function straightLinePoints(points: ReadonlyArray<MarkupPoint>): MarkupPoint[] {
+  if (points.length < 2) return [...points];
+  return [points[0]!, points[points.length - 1]!];
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function compactStrokes(strokes: ReadonlyArray<MarkupStroke>): MarkupStroke[] {
+  return strokes.slice(-2000).map((stroke) => {
+    const step = stroke.points.length > 2000 ? Math.ceil(stroke.points.length / 2000) : 1;
+    const points: MarkupPoint[] = [];
+    for (let i = 0; i < stroke.points.length; i += step) {
+      const p = stroke.points[i]!;
+      points.push({ x: round1(p.x), y: round1(p.y) });
+    }
+    const last = stroke.points[stroke.points.length - 1];
+    if (last && (points.length === 0 || points[points.length - 1]!.x !== round1(last.x) || points[points.length - 1]!.y !== round1(last.y))) {
+      if (points.length >= 2000) points[points.length - 1] = { x: round1(last.x), y: round1(last.y) };
+      else points.push({ x: round1(last.x), y: round1(last.y) });
+    }
+    return {
+      color: stroke.color,
+      width: round1(stroke.width),
+      points,
+      ...(stroke.page !== undefined ? { page: stroke.page } : {}),
+      ...(stroke.kind !== undefined ? { kind: stroke.kind } : {}),
+      ...(stroke.group !== undefined ? { group: stroke.group } : {}),
+    };
+  });
+}
+
+export function undoLastStrokeGroup<T extends { group?: string }>(
+  strokes: ReadonlyArray<T>,
+  matchesScope: (stroke: T) => boolean,
+): T[] {
+  let lastIndex = -1;
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    if (matchesScope(strokes[i]!)) {
+      lastIndex = i;
+      break;
+    }
+  }
+  if (lastIndex === -1) return [...strokes];
+  const group = strokes[lastIndex]!.group;
+  if (!group) return strokes.filter((_, index) => index !== lastIndex);
+  return strokes.filter((stroke) => !(matchesScope(stroke) && stroke.group === group));
+}

@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  compactStrokes,
+  DEFAULT_MARKUP_COLORS,
+  DEFAULT_MARKUP_SIZES,
+  MARKUP_PALETTES,
+  selectionRectsToStrokes,
+  straightLinePoints,
+  strokeKind,
+  strokeOpacity,
+  strokeWidthForTool,
+  undoLastStrokeGroup,
+  type MarkupStroke,
+} from "./markupTools.js";
+
+describe("markupTools", () => {
+  it("infers kind and opacity for legacy strokes without kind", () => {
+    assert.equal(strokeKind({ color: "#e8bd43" }), "highlight");
+    assert.equal(strokeOpacity({ color: "#e8bd43" }), 0.48);
+    assert.equal(strokeKind({ color: "#433f3a" }), "pen");
+    assert.equal(strokeOpacity({ color: "#433f3a" }), 1);
+    assert.equal(strokeKind({ color: "#f2a0b8", kind: "highlight" }), "highlight");
+    assert.equal(strokeOpacity({ color: "#f2a0b8", kind: "highlight" }), 0.48);
+    assert.equal(strokeKind({ color: "#e8bd43", kind: "pen" }), "pen");
+    assert.equal(strokeOpacity({ color: "#e8bd43", kind: "pen" }), 1);
+  });
+
+  it("uses expected defaults and clamps size indexes", () => {
+    assert.equal(strokeWidthForTool("pen", DEFAULT_MARKUP_SIZES.pen), 4);
+    assert.equal(strokeWidthForTool("highlight", DEFAULT_MARKUP_SIZES.highlight), 22);
+    assert.equal(strokeWidthForTool("pen", -1), 2);
+    assert.equal(strokeWidthForTool("pen", 99), 8);
+    assert.equal(strokeWidthForTool("highlight", 0), 14);
+    assert.equal(strokeWidthForTool("highlight", 2), 36);
+    assert.equal(DEFAULT_MARKUP_COLORS.pen, "#433f3a");
+    assert.equal(DEFAULT_MARKUP_COLORS.highlight, "#e8bd43");
+  });
+
+  it("converts DOM selection rects to SVG overlay strokes and skips tiny rects", () => {
+    const bounds = { left: 100, top: 200, width: 500, height: 700 };
+    const strokes = selectionRectsToStrokes(
+      [
+        { left: 150, top: 270, right: 400, bottom: 291, width: 250, height: 21 },
+        { left: 150, top: 300, right: 151, bottom: 320, width: 1, height: 20 },
+        { left: 150, top: 340, right: 350, bottom: 341, width: 200, height: 1 },
+      ],
+      bounds,
+      { color: "#f2a0b8", group: "text-1", page: 2 },
+    );
+
+    assert.deepEqual(strokes, [
+      {
+        kind: "highlight",
+        color: "#f2a0b8",
+        group: "text-1",
+        page: 2,
+        width: 42,
+        points: [
+          { x: 100, y: 161 },
+          { x: 600, y: 161 },
+        ],
+      },
+    ]);
+  });
+
+  it("returns empty array when bounds have zero dimensions", () => {
+    const rect = { left: 0, top: 0, right: 50, bottom: 16, width: 50, height: 16 };
+    assert.deepEqual(selectionRectsToStrokes([rect], { left: 0, top: 0, width: 0, height: 100 }, { color: "#e8bd43", group: "g", page: 1 }), []);
+    assert.deepEqual(selectionRectsToStrokes([rect], { left: 0, top: 0, width: 100, height: 0 }, { color: "#e8bd43", group: "g", page: 1 }), []);
+  });
+
+  it("undoes an entire grouped text highlight while leaving other pages alone", () => {
+    const strokes: MarkupStroke[] = [
+      { kind: "pen", color: "#433f3a", width: 4, page: 1, points: [{ x: 1, y: 1 }] },
+      { kind: "highlight", color: "#f2a0b8", width: 20, page: 1, group: "text-1", points: [{ x: 1, y: 2 }, { x: 10, y: 2 }] },
+      { kind: "highlight", color: "#f2a0b8", width: 20, page: 1, group: "text-1", points: [{ x: 1, y: 4 }, { x: 8, y: 4 }] },
+      { kind: "highlight", color: "#86c4ec", width: 20, page: 2, group: "text-1", points: [{ x: 1, y: 2 }, { x: 5, y: 2 }] },
+    ];
+
+    const afterUndo = undoLastStrokeGroup(strokes, (stroke) => (stroke.page ?? 1) === 1);
+    assert.deepEqual(afterUndo, [strokes[0], strokes[3]]);
+    assert.deepEqual(undoLastStrokeGroup(afterUndo, (stroke) => (stroke.page ?? 1) === 1), [strokes[3]]);
+  });
+
+  it("includes a light colour option for the pen", () => {
+    const light = MARKUP_PALETTES.pen.find(([name]) => name === "Light");
+    assert.ok(light);
+    assert.match(light[1], /^#[0-9a-fA-F]{6}$/);
+  });
+
+  it("snaps a stroke to a straight line from first to last point", () => {
+    assert.deepEqual(straightLinePoints([{ x: 1, y: 2 }]), [{ x: 1, y: 2 }]);
+    assert.deepEqual(
+      straightLinePoints([{ x: 10, y: 20 }, { x: 40, y: 15 }, { x: 80, y: 55 }]),
+      [{ x: 10, y: 20 }, { x: 80, y: 55 }],
+    );
+  });
+
+  it("compacts strokes by rounding coordinates and preserving metadata", () => {
+    const result = compactStrokes([
+      {
+        color: "#2f5d9e",
+        width: 4.1234,
+        page: 2,
+        kind: "pen",
+        points: [{ x: 10.26, y: 20.74 }, { x: 30.89, y: 40.01 }],
+      },
+    ]);
+    assert.deepEqual(result, [
+      {
+        color: "#2f5d9e",
+        width: 4.1,
+        page: 2,
+        kind: "pen",
+        points: [{ x: 10.3, y: 20.7 }, { x: 30.9, y: 40 }],
+      },
+    ]);
+  });
+});

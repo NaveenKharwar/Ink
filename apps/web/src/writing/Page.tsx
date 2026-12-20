@@ -29,6 +29,7 @@ import { FadeScroll } from "../ui/FadeScroll";
 import { FinishedPrompt } from "./FinishedPrompt";
 import { useFinishedPrompt } from "./useFinishedPrompt";
 import { StudyPreview, type StudyResource } from "./StudyPreview";
+import { compactStrokes } from "./markupTools";
 import { BlockHandle } from "./BlockHandle";
 import { encodeStudyPosition, resolveStudyPosition, StudyWidgets, studyMoveMeta, studyWidgetKey } from "../editor/studyWidgets";
 
@@ -61,6 +62,8 @@ type Props = {
 const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-label": "Your writing", spellcheck: "false" };
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
+const studyMarksMeta = "study-marks";
+
 export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
   const [studyPreview] = useState(() => {
     const preference = sessionStorage.getItem("ink-study-preview");
@@ -193,12 +196,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       setStudyResources((current) => {
         const updated = current.flatMap((resource) => {
           const document = saved.get(resource.id);
-          if (document) return [{ ...resource, documentId: document.id, name: document.name }];
+          if (document) return [{ ...resource, documentId: document.id, name: document.name, strokes: document.strokes ?? resource.strokes }];
           return resource.documentId ? [] : [resource];
         });
         const present = new Set(updated.map(({ id }) => id));
         for (const [id, document] of saved) {
-          if (!present.has(id)) updated.push({ id, documentId: document.id, name: document.name, kind: "pdf", strokes: [] });
+          if (!present.has(id)) updated.push({ id, documentId: document.id, name: document.name, kind: "pdf", strokes: document.strokes ?? [] });
         }
         return updated;
       });
@@ -208,7 +211,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     let mounted = true;
     const onChange = () => queueMicrotask(() => { if (mounted && !editor.isDestroyed) restore(); });
     const onAttachments = (_event: Y.YMapEvent<unknown>, transaction: Y.Transaction) => {
-      if (transaction.origin !== studyMoveMeta) onChange();
+      if (transaction.origin !== studyMoveMeta && transaction.origin !== studyMarksMeta) onChange();
     };
     const onRemote = (_update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
       if (!transaction.local) onChange();
@@ -240,6 +243,14 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       editor.off("transaction", persistMove);
     };
   }, [editor, studyDocuments, studyPreview, ydoc]);
+
+  const saveStudyMarks = (id: string, strokes: StudyResource["strokes"]) => {
+    const saved = studyDocument.safeParse(studyDocuments.get(id));
+    if (!saved.success) return;
+    ydoc.transact(() => {
+      studyDocuments.set(id, { ...saved.data, strokes: compactStrokes(strokes) });
+    }, studyMarksMeta);
+  };
 
   const attachStudyPdf = (id: string, file: DocumentItem) => {
     const anchors = studyWidgetKey.getState(editor.state) ?? [];
@@ -424,7 +435,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             <LinkCard editor={editor} />
             <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />
             {studyPreview && style === "notes" && <>
-              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => studyDocuments.delete(id)} />
+              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => studyDocuments.delete(id)} onPdfMarks={saveStudyMarks} />
             </>}
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
             <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />

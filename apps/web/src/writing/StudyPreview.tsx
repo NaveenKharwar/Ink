@@ -7,11 +7,22 @@ import { PdfSource } from "./StudyPdfSource";
 import { StoredStudyPdf } from "./StoredStudyPdf";
 import { studyWidgetKey } from "../editor/studyWidgets";
 import { PalmRejection, type ContactSample } from "./palmRejection";
+import {
+  DEFAULT_MARKUP_COLORS,
+  DEFAULT_MARKUP_SIZES,
+  straightLinePoints,
+  strokeOpacity,
+  strokeWidthForTool,
+  undoLastStrokeGroup,
+  type MarkupColors,
+  type MarkupPoint as Point,
+  type MarkupSizes,
+  type MarkupStroke as Stroke,
+  type MarkupTool,
+} from "./markupTools";
 
-type Point = { x: number; y: number };
-type Stroke = { color: string; width: number; points: Point[]; page?: number };
 type Resource = { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; previewHeight?: number; previewWidth?: number };
-type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void };
+type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, strokes: Stroke[]) => void };
 
 const MIN_HEIGHT = 160;
 const MAX_HEIGHT = 800;
@@ -36,10 +47,15 @@ function path(points: Point[]) {
 const toolClass = "touch-44 inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border-0 px-4 font-sans text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-35";
 const toolTone = (selected: boolean) => selected ? "bg-ink text-surface" : "bg-transparent text-ink-muted hover:bg-row-hover hover:text-ink";
 
-export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach }: Props) {
+export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks }: Props) {
+  const resourcesRef = useRef(resources);
+  resourcesRef.current = resources;
   const item = resources.find((resource) => resource.id === active);
   const [mode, setMode] = useState<"write" | "move">("write");
-  const [color, setColor] = useState("#433f3a");
+  const [markupTool, setMarkupTool] = useState<MarkupTool>("pen");
+  const [colors, setColors] = useState<MarkupColors>(DEFAULT_MARKUP_COLORS);
+  const [sizes, setSizes] = useState<MarkupSizes>(DEFAULT_MARKUP_SIZES);
+  const [stylePanelOpen, setStylePanelOpen] = useState(false);
   const [show, setShow] = useState<string[]>([]);
   const heightKey = (kind: Resource["kind"]) => `ink-study-preview-height:${userId}:${pieceId}:${kind}`;
   const [heights] = useState(() => ({ pdf: readHeight(heightKey("pdf"), 280), sheet: readHeight(heightKey("sheet")) }));
@@ -92,7 +108,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const imagePicker = useRef<HTMLInputElement>(null);
   const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
   const [pending, setPending] = useState<Array<Stroke & { id: number }>>([]);
-  const closeActive = () => setActive(null);
+  const shiftLineRef = useRef(false);
   const clearPending = () => { contacts.current.reset(); setPending([]); };
 
   const removePdf = (id: string) => {
@@ -106,23 +122,39 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
 
   useEffect(() => {
     setMode(item?.kind === "pdf" ? "move" : "write");
+    setStylePanelOpen(false);
     clearPending();
   }, [active, item?.kind]);
   const update = (change: (item: Resource) => Resource) => setResources((all) => all.map((resource) => resource.id === active ? change(resource) : resource));
+  const updateStrokes = (change: (resource: Resource) => Stroke[]) => {
+    const target = resourcesRef.current.find((resource) => resource.id === active);
+    if (!target) return;
+    const nextStrokes = change(target);
+    setResources((all) => all.map((resource) => resource.id === target.id ? { ...resource, strokes: nextStrokes } : resource));
+    if (target.kind === "pdf" && target.documentId) onPdfMarks?.(target.id, nextStrokes);
+  };
   const point = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: (event.clientX - rect.left) / rect.width * 1000, y: (event.clientY - rect.top) / rect.height * 1400 };
   };
   const sample = (event: PointerEvent<SVGSVGElement>): ContactSample => ({ id: event.pointerId, type: event.pointerType, width: event.width, height: event.height, clientX: event.clientX, clientY: event.clientY, point: point(event), time: event.timeStamp });
-  const showPending = (values: ReturnType<PalmRejection<Omit<Stroke, "points">>["previews"]>) => setPending(values.map((value) => ({ ...value.value, id: value.id, points: value.points })));
+  const showPending = (values: ReturnType<PalmRejection<Omit<Stroke, "points">>["previews"]>) => setPending(values.map((value) => ({ ...value.value, id: value.id, points: shiftLineRef.current ? straightLinePoints(value.points) : value.points })));
   const start = (event: PointerEvent<SVGSVGElement>) => {
     if (mode !== "write" || event.button !== 0) return;
     event.preventDefault();
+    setStylePanelOpen(false);
+    shiftLineRef.current = event.shiftKey;
     event.currentTarget.setPointerCapture(event.pointerId);
-    const stroke = { color, width: color === "#e8bd43" ? 22 : 4, ...(item?.kind === "pdf" ? { page: item.page ?? 1 } : {}) };
+    const stroke: Omit<Stroke, "points"> = {
+      kind: markupTool,
+      color: colors[markupTool],
+      width: strokeWidthForTool(markupTool, sizes[markupTool]),
+      ...(item?.kind === "pdf" ? { page: item.page ?? 1 } : {}),
+    };
     showPending(contacts.current.down(sample(event), stroke));
   };
   const move = (event: PointerEvent<SVGSVGElement>) => {
+    shiftLineRef.current = event.shiftKey;
     const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? [];
     const rect = event.currentTarget.getBoundingClientRect();
     if (coalesced.length) {
@@ -131,27 +163,30 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     } else showPending(contacts.current.move(sample(event)));
   };
   const end = (event: PointerEvent<SVGSVGElement>) => {
+    const straight = event.shiftKey || shiftLineRef.current;
+    shiftLineRef.current = false;
     const completed = contacts.current.up(event.pointerId, false, event.timeStamp);
-    if (completed) update((resource) => ({ ...resource, strokes: [...resource.strokes, { ...completed.value, points: completed.points }] }));
+    if (completed) {
+      const points = straight ? straightLinePoints(completed.points) : completed.points;
+      updateStrokes((resource) => [...resource.strokes, { ...completed.value, points }]);
+    }
     showPending(contacts.current.previews());
   };
   const cancel = (event: PointerEvent<SVGSVGElement>) => {
+    shiftLineRef.current = false;
     contacts.current.up(event.pointerId, true, event.timeStamp);
     showPending(contacts.current.previews());
   };
   const undo = () => {
     clearPending();
-    update((resource) => {
-      const index = resource.strokes.findLastIndex((stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1));
-      return { ...resource, strokes: resource.strokes.filter((_, i) => i !== index) };
-    });
+    updateStrokes((resource) => undoLastStrokeGroup(resource.strokes, (stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)));
   };
   const drawing = (resource: Resource, interactive = false) => (
     <svg viewBox="0 0 1000 1400" preserveAspectRatio="none" aria-label={interactive ? "Drawing surface" : undefined} aria-hidden={!interactive} role={interactive ? "img" : undefined}
       className={`absolute inset-0 z-10 h-full w-full ${interactive && mode === "write" ? "pointer-events-auto touch-none select-none" : "pointer-events-none"}`}
       onPointerDown={interactive ? start : undefined} onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? end : undefined} onPointerCancel={interactive ? cancel : undefined} onLostPointerCapture={interactive ? cancel : undefined}>
-      {resource.strokes.filter((stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)).map((stroke, index) => <path key={index} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={stroke.color === "#e8bd43" ? 0.48 : 1} />)}
-      {interactive && pending.map((stroke) => <path key={`pending-${stroke.id}`} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={stroke.color === "#e8bd43" ? 0.48 : 1} />)}
+      {resource.strokes.filter((stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)).map((stroke, index) => <path key={index} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap={stroke.group ? "butt" : "round"} strokeLinejoin="round" opacity={strokeOpacity(stroke)} />)}
+      {interactive && pending.map((stroke) => <path key={`pending-${stroke.id}`} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={strokeOpacity(stroke)} />)}
     </svg>
   );
   const sheet = (resource: Resource, interactive = false) => (
@@ -177,20 +212,30 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         const page = resource.page ?? 1;
         return createPortal(<StoredStudyPdf key={resource.documentId} writer={userId} id={resource.documentId} name={resource.name} page={page} wide={wide}
           size={{ height, width: resource.previewWidth ?? defaultPdfWidth, limits: widthLimits }} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)}
-          onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={closeActive} onRemove={() => removePdf(resource.id)}
+          onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={() => setActive(null)} onRemove={() => removePdf(resource.id)}
           onPage={(number) => {
             clearPending();
             setResources((all) => all.map((entry) => entry.id === resource.id ? { ...entry, page: number } : entry));
           }}
           ink={drawing(resource)} reader={active === resource.id ? {
             ink: drawing(resource, true),
-            tool: mode === "move" ? "read" : color === "#e8bd43" ? "highlight" : "pen",
+            tool: mode === "move" ? "read" : markupTool,
             selectTool: (tool) => {
               clearPending();
               setMode(tool === "read" ? "move" : "write");
-              if (tool !== "read") setColor(tool === "highlight" ? "#e8bd43" : "#433f3a");
+              if (tool !== "read") setMarkupTool(tool);
             },
-            undo: resource.strokes.some((stroke) => (stroke.page ?? 1) === page) ? undo : undefined
+            undo: resource.strokes.some((stroke) => (stroke.page ?? 1) === page) ? undo : undefined,
+            colors,
+            sizes,
+            stylePanelOpen,
+            onStylePanelOpen: setStylePanelOpen,
+            onColor: (tool, value) => setColors((all) => ({ ...all, [tool]: value })),
+            onSize: (tool, sizeIndex) => setSizes((all) => ({ ...all, [tool]: sizeIndex })),
+            onHighlightSelection: (strokes) => {
+              clearPending();
+              updateStrokes((entry) => [...entry.strokes, ...strokes]);
+            },
           } : null} />, host, resource.id);
       }
       if (resource.kind !== "sheet") return null;
@@ -217,15 +262,15 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         </>}
         </article>
       </div>, host, resource.id); })}
-    {item?.kind === "sheet" && <Dialog title={item.name} wide={wide} native focusTitle className="h-[min(900px,94vh)] w-[1100px]" onClose={closeActive}>
+    {item?.kind === "sheet" && <Dialog title={item.name} wide={wide} native focusTitle className="h-[min(900px,94vh)] w-[1100px]" onClose={() => setActive(null)}>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2">
         <div className="flex items-center rounded-full bg-ground p-1" aria-label="Interaction mode">
           <button type="button" aria-pressed={mode === "write"} onClick={() => setMode("write")} className={`${toolClass} ${toolTone(mode === "write")}`}><span aria-hidden="true">✎</span> Write</button>
           <button type="button" aria-pressed={mode === "move"} onClick={() => setMode("move")} className={`${toolClass} ${toolTone(mode === "move")}`}><span aria-hidden="true">✥</span> Move</button>
         </div>
         <div className="flex w-full items-center gap-1 overflow-x-auto wide:w-auto">
-          <button type="button" aria-pressed={color === "#433f3a" && mode === "write"} onClick={() => { setColor("#433f3a"); setMode("write"); }} className={`${toolClass} ${toolTone(color === "#433f3a" && mode === "write")}`}><span aria-hidden="true">●</span> Pen</button>
-          <button type="button" aria-pressed={color === "#e8bd43" && mode === "write"} onClick={() => { setColor("#e8bd43"); setMode("write"); }} className={`${toolClass} ${toolTone(color === "#e8bd43" && mode === "write")}`}><span aria-hidden="true" className="text-[#d0a329]">●</span> Highlight</button>
+          <button type="button" aria-pressed={markupTool === "pen" && mode === "write"} onClick={() => { setMarkupTool("pen"); setMode("write"); }} className={`${toolClass} ${toolTone(markupTool === "pen" && mode === "write")}`}><span aria-hidden="true">●</span> Pen</button>
+          <button type="button" aria-pressed={markupTool === "highlight" && mode === "write"} onClick={() => { setMarkupTool("highlight"); setMode("write"); }} className={`${toolClass} ${toolTone(markupTool === "highlight" && mode === "write")}`}><span aria-hidden="true" className="text-[#d0a329]">●</span> Highlight</button>
           <button type="button" disabled={!item.strokes.length} onClick={undo} className={`${toolClass} ${toolTone(false)}`}><span aria-hidden="true">↶</span> Undo</button>
           <button type="button" onClick={() => imagePicker.current?.click()} className={`${toolClass} ${toolTone(false)}`}><span aria-hidden="true">＋</span> Image</button><input ref={imagePicker} className="hidden" type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { if (typeof reader.result === "string") update((resource) => ({ ...resource, image: reader.result as string })); }; reader.readAsDataURL(file); event.target.value = ""; }} />
         </div>

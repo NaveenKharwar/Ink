@@ -217,3 +217,27 @@ export const DownloadIcon = ({ size = 15 }: P) => (
     <path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16" />
   </svg>
 );
+
+export const PenNibIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 21l-5-6.5L9 4h6l2 10.5L12 21z" />
+    <path d="M12 21v-8" />
+    <circle cx="12" cy="11.5" r="1.4" />
+    <path d="M9 4h6" />
+  </svg>
+);
+
+export const HighlighterIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14.5 4.5l5 5-7.5 7.5H8.5l-1-1v-3.5l7-8z" />
+    <path d="M7.5 16l-3 3.5h5" />
+    <path d="M12.5 7l5 5" />
+  </svg>
+);
+
+export const UndoIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 14L4 9l5-5" />
+    <path d="M4 9h9.5a6 6 0 0 1 0 12H11" />
+  </svg>
+);
