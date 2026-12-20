@@ -25,6 +25,7 @@ import {
   strokeOpacity,
   strokeWidthForTool,
   undoLastStrokeGroup,
+  eraseSelectedTextHighlights,
   type MarkupColors,
   type MarkupPoint as Point,
   type MarkupSizes,
@@ -342,6 +343,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
             onHighlightSelection: (strokes) => {
               clearPending();
               return updateStrokes((entry) => [...entry.strokes, ...strokes]);
+            },
+            onEraseSelection: (selection) => {
+              const next = eraseSelectedTextHighlights(resource.strokes, selection);
+              if (next.length === resource.strokes.length && next.every((stroke, index) => stroke === resource.strokes[index])) return "none";
+              clearPending();
+              return updateStrokes(() => next) ? "removed" : "failed";
             },
           } : null} />, host, resource.id);
       }

@@ -20,7 +20,7 @@ import {
   SceneBreakIcon
 } from "./icons";
 import { LinkField } from "./LinkField";
-import { HighlightColors, markupSwatchButton } from "./MarkupControls";
+import { HighlightColors, HighlightPalette, markupSwatchButton } from "./MarkupControls";
 import { placeSelectionChip } from "./markupTools";
 import { Button } from "../ui/Button";
 import { Loader } from "../ui/Loader";
@@ -359,9 +359,9 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     <RemoveHighlight editor={editor} from={active.selectionFrom} to={active.selectionTo} />
   );
   const highlightPanel = highlighting && style !== "poem" && (
-    <div role="group" aria-label="Highlight selected text" onPointerDown={(event) => event.preventDefault()}
+    <HighlightPalette onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setHighlighting(false); } }}
-      className={`absolute z-30 flex max-w-[calc(100vw-16px)] flex-wrap items-center rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)] ${wide ? "bottom-[calc(100%+8px)] left-2" : "top-[calc(100%+8px)] left-2"}`}>
+      className={`absolute z-30 max-w-[calc(100vw-16px)] ${wide ? "bottom-[calc(100%+8px)] left-2" : "top-[calc(100%+8px)] left-2"}`}>
       <HighlightColors activeColor={editor.getAttributes("highlight").color} onHighlight={(color) => {
         if (!editor.state.selection.empty) editor.chain().focus().setMark("highlight", { color }).run();
         setHighlighting(false);
@@ -370,7 +370,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         if (!editor.state.selection.empty) editor.chain().focus().unsetMark("highlight").run();
         setHighlighting(false);
       }}><EraserIcon /></Button>
-    </div>
+    </HighlightPalette>
   );
 
   // Phone: one row right under the top bar, always in the same place, so the keyboard never

@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, type Ref } from "react";
+import { useLayoutEffect, useRef, type ComponentPropsWithRef, type Ref } from "react";
 import { Button } from "../ui/Button";
-import { CloseIcon, HighlighterIcon } from "./icons";
+import { CloseIcon, EraserIcon, HighlighterIcon } from "./icons";
 import {
   MARKUP_PALETTES,
   MARKUP_SIZE_NAMES,
@@ -131,6 +131,15 @@ export function MarkupStylePanel({
 
 export type SelectionPosition = ChipBounds;
 
+export function HighlightPalette({ className = "", children, ...props }: ComponentPropsWithRef<"div">) {
+  return (
+    <div role="group" aria-label="Highlight selected text" {...props}
+      className={`flex max-w-full flex-wrap items-center rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)] ${className}`}>
+      {children}
+    </div>
+  );
+}
+
 export function HighlightColors({ activeColor, onHighlight }: { activeColor?: string; onHighlight: (color: string) => void }) {
   return MARKUP_PALETTES.highlight.map(([name, value]) => (
     <Button key={value} aria-label={`Highlight ${name.toLowerCase()}`} title={`Highlight ${name.toLowerCase()}`}
@@ -146,12 +155,14 @@ export function SelectionHighlightChip({
   coarse,
   activeColor,
   onHighlight,
+  onErase,
   onDismiss,
 }: {
   position: SelectionPosition;
   coarse: boolean;
   activeColor?: string;
   onHighlight: (color: string) => void;
+  onErase?: () => void;
   onDismiss?: () => void;
 }) {
   const chip = useRef<HTMLDivElement>(null);
@@ -169,12 +180,10 @@ export function SelectionHighlightChip({
   }, [coarse, position]);
 
   return (
-    <div
+    <HighlightPalette
       ref={chip}
       data-study-selection-chip
-      role="group"
-      aria-label="Highlight selected text"
-      className="absolute z-30 flex w-max flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
+      className="absolute z-30 w-max justify-center gap-0.5"
       style={{ maxWidth: position.maxX - position.minX, visibility: "hidden" }}
       onPointerDown={(event) => event.preventDefault()}
     >
@@ -183,6 +192,7 @@ export function SelectionHighlightChip({
       </span>
       <span aria-hidden="true" className="mr-0.5 h-6 w-px shrink-0 bg-line" />
       <HighlightColors activeColor={activeColor} onHighlight={onHighlight} />
+      {onErase && <Button aria-label="Remove highlight" title="Remove highlight" className={`${markupSwatchButton} text-ink-muted`} onClick={onErase}><EraserIcon /></Button>}
       {onDismiss && (
         <>
           <span aria-hidden="true" className="mx-0.5 h-6 w-px shrink-0 bg-line" />
@@ -197,6 +207,6 @@ export function SelectionHighlightChip({
           </Button>
         </>
       )}
-    </div>
+    </HighlightPalette>
   );
 }

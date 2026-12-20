@@ -23,6 +23,7 @@ type Reader = {
   onColor: (tool: MarkupTool, color: string) => void;
   onSize: (tool: MarkupTool, sizeIndex: number) => void;
   onHighlightSelection: (strokes: MarkupStroke[]) => boolean;
+  onEraseSelection: (strokes: MarkupStroke[]) => "removed" | "none" | "failed";
 };
 type Props = {
   name: string;
@@ -210,6 +211,22 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     return true;
   };
 
+  const eraseSelection = () => {
+    if (!reader) return;
+    const range = selectedRange.current;
+    const layer = readerScroll.current?.querySelector(".pdf-text-layer");
+    const canvas = readerScroll.current?.querySelector("canvas");
+    if (!range || range.collapsed || !layer?.contains(range.commonAncestorContainer) || !canvas) return;
+    const lines = selectionRectsToStrokes(selectedTextRects(range, layer), canvas.getBoundingClientRect(), { color: "", group: "", page });
+    const result = reader.onEraseSelection(lines);
+    if (result === "failed") { setAnnouncement("Couldn’t remove highlight."); return; }
+    selectedRange.current = null;
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+    setAnnouncement(result === "removed" ? "Highlight removed." : "No text highlight in selection.");
+    readerScroll.current?.focus({ preventScroll: true });
+  };
+
   const coarse = typeof window !== "undefined" && window.matchMedia("(any-pointer: coarse)").matches;
 
   useLayoutEffect(() => {
@@ -286,6 +303,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
                   coarse={coarse}
                   activeColor={reader.colors.highlight}
                   onHighlight={highlightSelection}
+                  onErase={eraseSelection}
                   onDismiss={dismissSelection}
                 />
               )}

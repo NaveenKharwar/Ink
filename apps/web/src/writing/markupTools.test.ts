@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   compactStrokes,
   describePageMarks,
+  eraseSelectedTextHighlights,
   DEFAULT_MARKUP_COLORS,
   DEFAULT_MARKUP_SIZES,
   MARKUP_PALETTES,
@@ -17,6 +18,20 @@ import {
 } from "./markupTools.js";
 
 describe("markupTools", () => {
+  it("erases only selected portions of text highlights on the same page", () => {
+    const highlight: MarkupStroke = { markId: "old", kind: "highlight", color: "#e8bd43", group: "text-1", page: 1, width: 10, points: [{ x: 10, y: 20 }, { x: 90, y: 20 }] };
+    const pen: MarkupStroke = { ...highlight, kind: "pen", group: undefined };
+    const otherPage: MarkupStroke = { ...highlight, page: 2 };
+    const selection: MarkupStroke = { ...highlight, points: [{ x: 30, y: 20 }, { x: 50, y: 20 }] };
+    const result = eraseSelectedTextHighlights([highlight, pen, otherPage], [selection]);
+    assert.deepEqual(result.slice(0, 2).map((s) => s.points), [[{ x: 10, y: 20 }, { x: 30, y: 20 }], [{ x: 50, y: 20 }, { x: 90, y: 20 }]]);
+    assert.equal(result[0]?.markId, undefined);
+    assert.equal(result[2], pen);
+    assert.equal(result[3], otherPage);
+    assert.deepEqual(eraseSelectedTextHighlights([highlight], [{ ...selection, page: 2 }]), [highlight]);
+    const vertical: MarkupStroke = { ...highlight, points: [{ x: 20, y: 10 }, { x: 20, y: 90 }] };
+    assert.deepEqual(eraseSelectedTextHighlights([vertical], [{ ...vertical, points: [{ x: 20, y: 10 }, { x: 20, y: 90 }] }]), []);
+  });
   it("infers kind and opacity for legacy strokes without kind", () => {
     assert.equal(strokeKind({ color: "#e8bd43" }), "highlight");
     assert.equal(strokeOpacity({ color: "#e8bd43" }), 0.48);

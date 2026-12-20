@@ -129,6 +129,38 @@ export function verticalSelectionRun(angle: number): boolean {
   return Math.abs(Math.sin(angle * Math.PI / 180)) > 0.999;
 }
 
+/** Remove selected portions of text highlights, preserving pen and freehand marks. */
+export function eraseSelectedTextHighlights(strokes: readonly MarkupStroke[], selection: readonly MarkupStroke[]): MarkupStroke[] {
+  return strokes.flatMap((stroke) => {
+    if (!stroke.group?.startsWith("text-") || strokeKind(stroke) !== "highlight" || stroke.points.length !== 2) return [stroke];
+    const [start, end] = stroke.points;
+    if (!start || !end) return [stroke];
+    const vertical = Math.abs(end.y - start.y) > Math.abs(end.x - start.x);
+    const axis = vertical ? "y" : "x";
+    const cross = vertical ? "x" : "y";
+    const lo = Math.min(start[axis], end[axis]);
+    const hi = Math.max(start[axis], end[axis]);
+    let ranges: Array<[number, number]> = [[lo, hi]];
+    for (const cut of selection) {
+      if ((cut.page ?? 1) !== (stroke.page ?? 1) || cut.points.length !== 2) continue;
+      const [a, b] = cut.points;
+      if (!a || !b || (Math.abs(b.y - a.y) > Math.abs(b.x - a.x)) !== vertical) continue;
+      if (Math.abs(a[cross] - start[cross]) > Math.min(stroke.width, cut.width) / 2) continue;
+      const left = Math.min(a[axis], b[axis]);
+      const right = Math.max(a[axis], b[axis]);
+      ranges = ranges.flatMap(([l, r]) => right <= l || left >= r ? [[l, r]] : [
+        ...(left > l ? [[l, Math.min(left, r)] as [number, number]] : []),
+        ...(right < r ? [[Math.max(right, l), r] as [number, number]] : []),
+      ]);
+    }
+    if (ranges.length === 1 && ranges[0]?.[0] === lo && ranges[0]?.[1] === hi) return [stroke];
+    return ranges.map(([l, r]) => {
+      const { markId: _markId, ...rest } = stroke;
+      return { ...rest, points: vertical ? [{ x: start.x, y: l }, { x: start.x, y: r }] : [{ x: l, y: start.y }, { x: r, y: start.y }] };
+    });
+  });
+}
+
 export type ChipBounds = {
   x: number;
   top: number;
