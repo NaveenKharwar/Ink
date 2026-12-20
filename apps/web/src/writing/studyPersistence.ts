@@ -28,3 +28,12 @@ export function studyScenesFor(doc: Y.Doc, id: string, sheet: StudySheet): Scene
   }
   return scenes;
 }
+
+
+export function roughSheetText(elements: ReadonlyArray<{ type: string; isDeleted?: unknown; text?: unknown; originalText?: unknown }>): string[] {
+  return elements.flatMap((element) => {
+    if (element.type !== "text" || element.isDeleted) return [];
+    const text = typeof element.originalText === "string" ? element.originalText : element.text;
+    return typeof text === "string" && text.trim() ? [text] : [];
+  });
+}

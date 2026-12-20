@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   compactStrokes,
+  describePageMarks,
   DEFAULT_MARKUP_COLORS,
   DEFAULT_MARKUP_SIZES,
   MARKUP_PALETTES,
@@ -36,6 +37,14 @@ describe("markupTools", () => {
     assert.equal(strokeWidthForTool("highlight", 2), 36);
     assert.equal(DEFAULT_MARKUP_COLORS.pen, "#433f3a");
     assert.equal(DEFAULT_MARKUP_COLORS.highlight, "#e8bd43");
+  });
+
+  it("describes page-local marks and counts a grouped highlight once", () => {
+    const pen: MarkupStroke = { width: 3, points: [{ x: 10, y: 20 }], color: "#433f3a" };
+    const highlight = { ...pen, color: "#e8bd43", group: "selection" };
+    assert.equal(describePageMarks([pen, highlight, highlight, { ...pen, page: 2 }], 1),
+      "Page 1 has 1 pen mark, 1 highlight. Undo available.");
+    assert.equal(describePageMarks([pen], 2), "Page 2 has no marks. Undo unavailable.");
   });
 
   it("converts DOM selection rects to SVG overlay strokes and skips tiny rects", () => {

@@ -11,12 +11,16 @@ import { StoredStudyPdf } from "./StoredStudyPdf";
 import { StudyCard } from "./StudySurface";
 import { RoughSheetThumbnail } from "./RoughSheetThumbnail";
 
+import type { RoughSheetEscape } from "./RoughSheetCanvas";
+
 const RoughSheetCanvas = lazy(() => import("./RoughSheetCanvas"));
 import { studyWidgetKey } from "../editor/studyWidgets";
 import { PalmRejection, type ContactSample } from "./palmRejection";
 import {
   DEFAULT_MARKUP_COLORS,
   DEFAULT_MARKUP_SIZES,
+  describePageMarks,
+  strokeKind,
   straightLinePoints,
   strokeOpacity,
   strokeWidthForTool,
@@ -81,6 +85,9 @@ function PendingPdfMarks({ ref }: { ref: Ref<ShowPending> }) {
 }
 
 export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize, onSheetScene, recovery }: Props) {
+  const sheetEscape = useRef<RoughSheetEscape>(null);
+  const [markAnnouncement, setMarkAnnouncement] = useState<{ sequence: number; text: string }>();
+  const announceMark = (text: string) => setMarkAnnouncement((current) => ({ sequence: (current?.sequence ?? 0) + 1, text }));
   const resourcesRef = useRef(resources);
   resourcesRef.current = resources;
   const item = resources.find((resource) => resource.id === active);
@@ -180,6 +187,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   };
 
   useEffect(() => {
+    setMarkAnnouncement(undefined);
     setMode(item?.kind === "pdf" ? "move" : "write");
     setStylePanelOpen(false);
     clearPending();
@@ -245,7 +253,9 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     const completed = contacts.current.up(event.pointerId, false, event.timeStamp);
     if (completed) {
       const points = straight ? straightLinePoints(completed.points) : completed.points;
-      updateStrokes((resource) => [...resource.strokes, { ...completed.value, points }]);
+      if (updateStrokes((resource) => [...resource.strokes, { ...completed.value, points }])) {
+        announceMark(strokeKind(completed.value) === "pen" ? "Pen mark added." : "Highlight added.");
+      }
     }
     showPending();
   };
@@ -256,10 +266,12 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   };
   const undo = () => {
     clearPending();
-    updateStrokes((resource) => undoLastStrokeGroup(resource.strokes, (stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)));
+    if (updateStrokes((resource) => undoLastStrokeGroup(resource.strokes, (stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)))) {
+      announceMark("Last mark undone.");
+    }
   };
   const drawing = (resource: Resource, interactive = false) => (
-    <svg viewBox="0 0 1000 1400" preserveAspectRatio="none" aria-label={interactive ? "Drawing surface" : undefined} aria-hidden={!interactive} role={interactive ? "img" : undefined}
+    <svg viewBox="0 0 1000 1400" preserveAspectRatio="none" data-study-drawing={interactive ? "active" : "preview"} aria-hidden="true" focusable="false"
       className={`absolute inset-0 z-10 h-full w-full ${interactive && mode === "write" ? "pointer-events-auto touch-none select-none" : "pointer-events-none"}`}
       onPointerDown={interactive ? start : undefined} onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? end : undefined} onPointerCancel={interactive ? cancel : undefined} onLostPointerCapture={interactive ? cancel : undefined}>
       <CommittedPdfMarks strokes={resource.strokes} page={resource.kind === "pdf" ? resource.page ?? 1 : undefined} />
@@ -287,11 +299,14 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={() => setActive(null)} onRemove={() => removePdf(resource.id)}
           onPage={(number) => {
             clearPending();
+            setMarkAnnouncement(undefined);
             setResources((all) => all.map((entry) => entry.id === resource.id ? { ...entry, page: number } : entry));
           }}
           ink={drawing(resource)} reader={active === resource.id ? {
             ink: drawing(resource, true),
             recovery,
+            markSummary: describePageMarks(resource.strokes, page),
+            markAnnouncement,
             tool: mode === "move" ? "read" : markupTool,
             selectTool: (tool) => {
               clearPending();
@@ -331,7 +346,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         resource.id,
       ); })}
     {item?.kind === "sheet" && (
-      <Dialog title={item.name} wide={false} native focusTitle headless onClose={() => setActive(null)}>
+      <Dialog title={item.name} wide={false} native focusTitle headless onClose={() => setActive(null)} onEscape={(target) => sheetEscape.current?.(target)}>
         {recovery}
         <StudyRecovery drafts={[]} scenes={item.scenes} />
         <div className="relative min-h-0 flex-1 overflow-hidden bg-ground">
@@ -346,7 +361,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
             </Button>
           </div>
           <Suspense fallback={<ScreenLoader label="Loading rough sheet" className="h-full bg-ground" />}>
-            <RoughSheetCanvas key={item.id} scene={sceneRevision?.scene} revision={sceneRevision?.id}
+            <RoughSheetCanvas key={item.id} escapeRef={sheetEscape} scene={sceneRevision?.scene} revision={sceneRevision?.id}
               onSceneChange={(next, base, draftId) => onSheetScene?.(item.id, next, base, draftId)} />
           </Suspense>
         </div>

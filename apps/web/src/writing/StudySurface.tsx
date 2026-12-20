@@ -193,6 +193,8 @@ export function StudyCard({
 export function StudyDialog({
   title,
   regionLabel,
+  regionDescription,
+  onDismissSelection,
   toolsLabel,
   markUpLabel,
   statusText,
@@ -218,6 +220,8 @@ export function StudyDialog({
 }: {
   title: string;
   regionLabel: string;
+  regionDescription: string;
+  onDismissSelection?: () => boolean;
   toolsLabel: string;
   markUpLabel: string;
   statusText: string;
@@ -245,6 +249,7 @@ export function StudyDialog({
   const penTool = useRef<HTMLButtonElement>(null);
   const styleButton = useRef<HTMLButtonElement>(null);
   const stylePanelId = useId();
+  const descriptionId = useId();
   const activeMarkupTool: MarkupTool | null = tool !== "read" ? tool : null;
   const marking = activeMarkupTool !== null;
   const panelVisible = marking && stylePanelOpen;
@@ -255,8 +260,18 @@ export function StudyDialog({
     requestAnimationFrame(() => penButton.current?.focus());
   };
 
+  const closeLayer = () => {
+    if (onDismissSelection?.()) return "handled" as const;
+    if (panelVisible) {
+      onStylePanelOpen(false);
+      styleButton.current?.focus({ preventScroll: true });
+    } else if (marking) stopMarking();
+    else return undefined;
+    return "handled" as const;
+  };
+
   return (
-    <Dialog title={title} wide={false} native focusTitle headless onClose={onClose}>
+    <Dialog title={title} wide={false} native focusTitle headless onClose={onClose} onEscape={closeLayer}>
       {topSlot}
       {recovery}
       <div ref={frameRef} className="relative min-h-0 flex-1">
@@ -264,9 +279,11 @@ export function StudyDialog({
           ref={scrollRef}
           role="region"
           aria-label={regionLabel}
+          aria-describedby={descriptionId}
           tabIndex={0}
           className="h-full overflow-auto bg-ground p-3 pt-16 pb-28 outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-accent wide:p-8 wide:pb-28"
         >
+          <p id={descriptionId} className="sr-only">{regionDescription}</p>
           <div className="mx-auto max-w-[900px]">{children}</div>
         </div>
         {overlaySlot}
@@ -302,17 +319,6 @@ export function StudyDialog({
             aria-label={toolsLabel}
             data-study-reader-tools
             className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || !marking) return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (panelVisible) {
-                onStylePanelOpen(false);
-                styleButton.current?.focus();
-              } else {
-                stopMarking();
-              }
-            }}
           >
             {leadingControls}
             {activeMarkupTool ? (
@@ -332,7 +338,7 @@ export function StudyDialog({
                   onClick={() => onStylePanelOpen(!panelVisible)}
                 />
                 <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-                <Button aria-label="Undo" title="Undo" aria-disabled={!undo} className={studyPillIconClass} onClick={undo}>
+                <Button aria-label="Undo" title="Undo last mark on this page" aria-disabled={!undo} className={studyPillIconClass} onClick={undo}>
                   <UndoIcon />
                 </Button>
                 {extraActions}

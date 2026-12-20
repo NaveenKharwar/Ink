@@ -5,13 +5,14 @@ import "@excalidraw/excalidraw/index.css";
 import "./roughSheetTheme.css";
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Button } from "../ui/Button";
 import { useVisibleArea } from "../lib/visibleArea";
 import { TrashIcon } from "../ui/TrashIcon";
 import { PenNibIcon } from "./icons";
-import { MarkupSwatch, markupSwatchButton } from "./MarkupControls";
+import { MarkupSwatch, markupSwatchButton, pressedSwatch } from "./MarkupControls";
 import { studyPillIconClass } from "./StudySurface";
+import { roughSheetText } from "./studyPersistence";
 
 type SheetTool = "selection" | "hand" | "freedraw" | "rectangle" | "ellipse" | "arrow" | "line" | "text" | "eraser";
 
@@ -132,7 +133,10 @@ function isDarkColor(hex: string): boolean {
 
 const GRID_STEP = 28;
 
+export type RoughSheetEscape = (target: EventTarget | null) => "handled" | "delegate" | undefined;
+
 type CanvasProps = {
+  escapeRef?: Ref<RoughSheetEscape>;
   scene?: string;
   revision?: string;
   onSceneChange?: (next: string, base: string | undefined, draftId: string) => string | undefined;
@@ -151,7 +155,7 @@ export default function RoughSheetCanvas(props: CanvasProps) {
   return <Canvas {...props} scene={raw} initialData={initialData} />;
 }
 
-function Canvas({ scene, revision, onSceneChange, initialData }:
+function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
   CanvasProps & { initialData: ExcalidrawInitialDataState }) {
   const keyboard = useVisibleArea(true)?.keyboard ?? 0;
   const [theme, setTheme] = useState<"light" | "dark">(readInkTheme);
@@ -181,6 +185,14 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
   const bgButtonRef = useRef<HTMLButtonElement>(null);
   const resetButtonRef = useRef<HTMLButtonElement>(null);
   const bgPanelId = useId();
+  const resetPanelId = useId();
+  const helpId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const resetCancel = useRef<HTMLButtonElement>(null);
+  const bgPanel = useRef<HTMLDivElement>(null);
+  const [textElements, setTextElements] = useState(() => roughSheetText(initialData.elements ?? []));
+  const [announcement, setAnnouncement] = useState("");
+
   const baseRef = useRef(revision);
   const draftId = useRef<string | undefined>(undefined);
   const interacted = useRef(false);
@@ -223,6 +235,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
     const pending = pendingRef.current;
     pendingRef.current = null;
     if (!pending) return;
+    if (root.current?.isConnected) setTextElements(roughSheetText(pending.elements));
     const serialized = JSON.stringify(pending);
     if (serialized === lastSavedRef.current) return;
     lastSavedRef.current = serialized;
@@ -268,6 +281,47 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
     timerRef.current = setTimeout(flush, 400);
   };
 
+  const dismissReset = () => {
+    setConfirmReset(false);
+    resetButtonRef.current?.focus({ preventScroll: true });
+  };
+
+  useImperativeHandle(escapeRef, () => (target) => {
+    if (confirmReset) {
+      dismissReset();
+      return "handled";
+    }
+    if (bgOpen) {
+      setBgOpen(false);
+      bgButtonRef.current?.focus({ preventScroll: true });
+      return "handled";
+    }
+    const state = api?.getAppState();
+    if (target instanceof Element && target.closest(".excalidraw") && state && (
+      target.matches("textarea, input, [contenteditable=true]") || state.editingTextElement ||
+      state.editingLinearElement || state.multiElement || state.newElement || state.croppingElementId ||
+      state.openDialog || state.openPopup || Object.values(state.selectedElementIds).some(Boolean)
+    )) return "delegate";
+    return undefined;
+  }, [api, bgOpen, confirmReset]);
+
+  useLayoutEffect(() => {
+    if (bgOpen) (bgPanel.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      ?? bgPanel.current?.querySelector("button"))?.focus({ preventScroll: true });
+  }, [bgOpen]);
+
+  useLayoutEffect(() => {
+    if (confirmReset) resetCancel.current?.focus({ preventScroll: true });
+  }, [confirmReset]);
+
+  useLayoutEffect(() => {
+    const canvas = root.current?.querySelector(".excalidraw-container");
+    if (!canvas) return;
+    canvas.setAttribute("role", "region");
+    canvas.setAttribute("aria-label", "Rough sheet canvas");
+    canvas.setAttribute("aria-describedby", helpId);
+  }, [api, helpId]);
+
   const selectTool = (tool: SheetTool) => {
     setBgOpen(false);
     setConfirmReset(false);
@@ -299,6 +353,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
     api?.updateScene({ appState: { viewBackgroundColor: bg } });
     queueScene([], bg, {});
     setConfirmReset(false);
+    setAnnouncement("Canvas reset.");
     requestAnimationFrame(() => resetButtonRef.current?.focus());
   };
 
@@ -330,11 +385,30 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
 
   return (
     <div
+      ref={root}
       onPointerDownCapture={() => { interacted.current = true; }}
-      onKeyDownCapture={() => { interacted.current = true; }}
+      onKeyDownCapture={(event) => {
+        interacted.current = true;
+        if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey &&
+            event.target instanceof HTMLTextAreaElement && event.target.dataset.type === "wysiwyg") {
+          event.stopPropagation();
+        }
+      }}
+      onFocusCapture={(event) => {
+        if (event.target instanceof HTMLTextAreaElement && event.target.dataset.type === "wysiwyg") {
+          event.target.setAttribute("aria-label", "Edit rough sheet text");
+        }
+      }}
       onPasteCapture={() => { interacted.current = true; }}
       className="ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"
     >
+      <p id={helpId} className="sr-only">Use Tab to reach the sheet tools. In a text box, Escape finishes editing.</p>
+      <span role="status" className="sr-only">{announcement}</span>
+      {textElements.length > 0 && (
+        <ul role="list" aria-label="Rough sheet text" className="sr-only">
+          {textElements.map((text, index) => <li key={index}>{text}</li>)}
+        </ul>
+      )}
       <Excalidraw
         excalidrawAPI={setApi}
         initialData={initialData}
@@ -372,24 +446,11 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
           bottom: `calc(${keyboard}px + max(12px, env(safe-area-inset-bottom)))`,
           maxHeight: `calc(100% - ${keyboard}px - max(12px, env(safe-area-inset-bottom)) - 44px - max(20px, env(safe-area-inset-top)))`,
         }}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          if (bgOpen) {
-            event.preventDefault();
-            event.stopPropagation();
-            setBgOpen(false);
-            bgButtonRef.current?.focus();
-          } else if (confirmReset) {
-            event.preventDefault();
-            event.stopPropagation();
-            setConfirmReset(false);
-            resetButtonRef.current?.focus();
-          }
-        }}
       >
         {bgOpen && (
           <div
             id={bgPanelId}
+            ref={bgPanel}
             role="group"
             aria-label="Canvas background"
             className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 shadow-[var(--shadow-menu)]"
@@ -400,7 +461,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
                 aria-label={label}
                 title={label}
                 aria-pressed={canvasBg.toLowerCase() === color.toLowerCase()}
-                className={`${markupSwatchButton} aria-pressed:bg-row-hover aria-pressed:ring-2 aria-pressed:ring-accent`}
+                className={`${markupSwatchButton} ${pressedSwatch}`}
                 onClick={() => changeBackground(color)}
               >
                 <MarkupSwatch color={color} />
@@ -410,6 +471,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
         )}
         {confirmReset && (
           <div
+            id={resetPanelId}
             role="group"
             aria-label="Confirm reset canvas"
             className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2 rounded-[28px] border border-line bg-surface py-1 pr-1.5 pl-4 font-sans text-[13px] text-ink shadow-[var(--shadow-menu)]"
@@ -418,7 +480,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
             <Button look="main" className="min-h-11 min-w-11 rounded-full! px-3! text-[13px]" onClick={resetCanvas}>
               Reset
             </Button>
-            <Button className="min-h-11 min-w-11 rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={() => { setConfirmReset(false); resetButtonRef.current?.focus(); }}>
+            <Button ref={resetCancel} className="min-h-11 min-w-11 rounded-full! border-0! bg-transparent px-3! text-[13px] hover:bg-row-hover" onClick={dismissReset}>
               Cancel
             </Button>
           </div>
@@ -455,7 +517,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
             aria-label="Canvas background"
             title="Canvas background"
             aria-expanded={bgOpen}
-            aria-controls={bgPanelId}
+            aria-controls={bgOpen ? bgPanelId : undefined}
             className={markupSwatchButton}
             onClick={() => { setConfirmReset(false); setBgOpen((open) => !open); }}
           >
@@ -466,6 +528,7 @@ function Canvas({ scene, revision, onSceneChange, initialData }:
             aria-label="Reset canvas"
             title="Reset canvas"
             aria-expanded={confirmReset}
+            aria-controls={confirmReset ? resetPanelId : undefined}
             className={`${studyPillIconClass} text-ink-muted hover:text-danger`}
             onClick={() => { setBgOpen(false); setConfirmReset((open) => !open); }}
           >

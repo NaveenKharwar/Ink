@@ -43,7 +43,7 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   await tools.getByRole("button", { name: "Highlight", exact: true }).click();
   await expect(tools.getByRole("button", { name: "Highlight", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(tools.getByRole("status")).toHaveText("Marks are temporary");
-  const drawing = reader.locator('svg[aria-label="Drawing surface"]');
+  const drawing = reader.locator('svg[data-study-drawing="active"]');
   const surface = (await drawing.boundingBox())!;
   await page.mouse.move(surface.x + 60, surface.y + 120);
   await page.mouse.down();

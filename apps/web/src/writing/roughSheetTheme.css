@@ -96,3 +96,9 @@
   --color-border-outline-variant: var(--line);
   --shadow-island: var(--shadow-menu);
 }
+
+
+.ink-rough-sheet-editor .excalidraw-container:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}

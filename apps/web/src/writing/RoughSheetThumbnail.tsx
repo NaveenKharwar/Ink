@@ -2,8 +2,9 @@ import { parseStudyScene } from "@ink/schemas";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { useEffect, useRef, useState } from "react";
+import { roughSheetText } from "./studyPersistence";
 
-type Thumbnail = { image?: Blob; background?: string; grid?: boolean };
+type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[] };
 const thumbnails = new Map<string, Promise<Thumbnail>>();
 const limit = 24;
 
@@ -19,7 +20,8 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
     if (!parsed) throw new Error("Invalid rough sheet");
     const background = parsed.appState?.viewBackgroundColor;
     const grid = parsed.appState?.gridModeEnabled;
-    if (!parsed.elements.some((element) => !element.isDeleted)) return { background, grid };
+    const text = roughSheetText(parsed.elements);
+    if (!parsed.elements.some((element) => !element.isDeleted)) return { background, grid, text };
     const { exportToBlob, getNonDeletedElements, restoreElements } = await import("@excalidraw/excalidraw");
     const elements = restoreElements(parsed.elements as unknown as ExcalidrawElement[], null);
     const settings: Partial<AppState> = { viewBackgroundColor: background, exportBackground: true, exportWithDarkMode: dark };
@@ -31,7 +33,7 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
       exportPadding: 16,
       mimeType: "image/png",
     });
-    return { image, background, grid };
+    return { image, background, grid, text };
   })().catch((error: unknown) => {
     if (thumbnails.get(key) === thumbnail) thumbnails.delete(key);
     throw error;
@@ -64,7 +66,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
     return () => observer.disconnect();
   }, []);
   const [size, setSize] = useState<{ width: number; height: number; scheme: string }>();
-  const [preview, setPreview] = useState<{ url?: string; grid?: boolean; background?: string; error?: boolean }>();
+  const [preview, setPreview] = useState<{ url?: string; grid?: boolean; background?: string; text?: string[]; error?: boolean }>();
 
   useEffect(() => {
     const element = host.current;
@@ -104,8 +106,10 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
     void loadThumbnail(key, scene, Math.min(768, Math.max(width, height) * 2), scheme === "night").then((result) => {
       if (!active) return;
       const url = result.image && URL.createObjectURL(result.image);
-      setPreview({ url, grid: result.grid, background: result.background });
-    }, () => { if (active) setPreview({ error: true }); });
+      setPreview({ url, grid: result.grid, background: result.background, text: result.text });
+    }, () => {
+      if (active) setPreview({ error: true, text: roughSheetText(parseStudyScene(scene)?.elements ?? []) });
+    });
     return () => { active = false; };
   }, [id, revision, scene, size, visible]);
 
@@ -116,6 +120,11 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
     <div ref={host} className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.background }}>
       {preview?.url &&
         <img src={preview.url} alt="Rough sheet drawing" className="block h-full w-full object-contain" draggable={false} />}
+      {!!preview?.text?.length && (
+        <ul role="list" aria-label="Rough sheet text" className="sr-only">
+          {preview.text.map((text, index) => <li key={index}>{text}</li>)}
+        </ul>
+      )}
       {preview?.grid && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle,color-mix(in_srgb,var(--ink)_25%,transparent)_1px,transparent_1px)] bg-size-[28px_28px]" />}
       {preview?.error && <p className="m-0 p-4 font-sans text-sm text-ink">Open the rough sheet to view the drawing.</p>}
     </div>

@@ -57,6 +57,24 @@ export function strokeKind(stroke: Pick<MarkupStroke, "kind" | "color">): Markup
   return stroke.color === "#e8bd43" ? "highlight" : "pen";
 }
 
+export function describePageMarks(strokes: readonly MarkupStroke[], page: number): string {
+  let pens = 0;
+  let highlights = 0;
+  const groups = new Set<string>();
+  for (const stroke of strokes) {
+    if ((stroke.page ?? 1) !== page) continue;
+    if (strokeKind(stroke) === "pen") pens++;
+    else if (!stroke.group) highlights++;
+    else groups.add(stroke.group);
+  }
+  highlights += groups.size;
+  const counts = [
+    pens ? `${pens} pen ${pens === 1 ? "mark" : "marks"}` : "",
+    highlights ? `${highlights} ${highlights === 1 ? "highlight" : "highlights"}` : "",
+  ].filter(Boolean).join(", ");
+  return counts ? `Page ${page} has ${counts}. Undo available.` : `Page ${page} has no marks. Undo unavailable.`;
+}
+
 export function strokeOpacity(stroke: Pick<MarkupStroke, "kind" | "color">): number {
   return strokeKind(stroke) === "highlight" ? 0.48 : 1;
 }

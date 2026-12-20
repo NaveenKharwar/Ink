@@ -10,6 +10,8 @@ import { StudyCard, StudyDialog, studyCompactIconClass, studyIconClass, studyPil
 type Tool = "read" | MarkupTool;
 type Reader = {
   recovery?: ReactNode;
+  markSummary: string;
+  markAnnouncement?: { sequence: number; text: string };
   ink: ReactNode;
   tool: Tool;
   selectTool: (tool: Tool) => void;
@@ -92,6 +94,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   useEffect(() => {
     selectedRange.current = null;
     setSelection(null);
+    setAnnouncement("");
     if (readerTool !== "read") return;
     const measure = () => {
       const host = readerFrame.current;
@@ -180,10 +183,13 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   };
 
   const dismissSelection = () => {
+    if (!selectedRange.current) return false;
     selectedRange.current = null;
     window.getSelection()?.removeAllRanges();
     setSelection(null);
-    readerScroll.current?.focus();
+    setAnnouncement("");
+    readerScroll.current?.focus({ preventScroll: true });
+    return true;
   };
 
   const coarse = typeof window !== "undefined" && window.matchMedia("(any-pointer: coarse)").matches;
@@ -221,6 +227,8 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         <StudyDialog
           title={name}
           regionLabel="PDF page"
+          regionDescription={reader.markSummary}
+          onDismissSelection={dismissSelection}
           toolsLabel="PDF tools"
           markUpLabel="Mark up this PDF"
           statusText="Palm rejection is experimental"
@@ -250,13 +258,15 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
           }
           overlaySlot={
             <>
-              <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
+              <span role="status" className="sr-only">{announcement}</span>
+              <span role="status" className="sr-only">
+                <span key={reader.markAnnouncement?.sequence}>{reader.markAnnouncement?.text}</span>
+              </span>
               {selection && reader.tool === "read" && (
                 <SelectionHighlightChip
                   position={selection}
                   coarse={coarse}
                   onHighlight={highlightSelection}
-                  onDismiss={dismissSelection}
                 />
               )}
             </>
