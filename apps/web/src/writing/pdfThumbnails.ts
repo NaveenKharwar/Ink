@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { documents } from "../lib/api";
+import { getCachedPdf } from "../lib/pdfCache";
 import { forgetPdfThumbnail, pdfThumbnailLimit, readPdfThumbnails, savePdfThumbnail } from "../lib/pdfThumbnailStorage";
 import { createPdfThumbnail } from "./PdfPreview";
 
@@ -20,7 +20,7 @@ function createCache(writer: string) {
     const fromDisk = (await snapshot).find((thumbnail) => thumbnail.id === id);
     signal.throwIfAborted();
     if (fromDisk) return fromDisk.source;
-    const source = await createPdfThumbnail(file ?? await documents.get(writer, id, signal), signal);
+    const source = await createPdfThumbnail(file ?? await getCachedPdf(writer, id, signal), signal);
     await savePdfThumbnail(writer, { id, source }, signal).catch(() => undefined);
     if (saved === snapshot) saved = undefined;
     return source;

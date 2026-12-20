@@ -1,7 +1,8 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDF_FILE_BYTES, type DocumentItem } from "@ink/schemas";
 import { useEffect, useState } from "react";
-import { ApiError, documents } from "../lib/api";
+import { ApiError } from "../lib/api";
+import { uploadPdf } from "../lib/pdfCache";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ScreenLoader } from "../ui/Loader";
@@ -82,7 +83,7 @@ function PreparePdfDialog({ original, writer, wide, onClose, onSave }: Props & {
     setBusy("save");
     setProblem("");
     try {
-      await documents.put(writer, result.item, result.file);
+      await uploadPdf(writer, result.item, result.file);
       onSave(result.item);
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : "Couldn’t save this PDF. Try again.");

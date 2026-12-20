@@ -2,6 +2,7 @@ import type { DocumentItem } from "@ink/schemas";
 import { useRef, useState } from "react";
 import { ApiError, documents } from "../lib/api";
 import { preparePdfUpload, PdfUploadError } from "../lib/pdfUpload";
+import { uploadPdf } from "../lib/pdfCache";
 import { Button } from "../ui/Button";
 import { MenuRow } from "../ui/MenuRow";
 import { ScreenLoader } from "../ui/Loader";
@@ -32,7 +33,7 @@ export function PdfSource({ name, writer, onChoose, onRemove }: Props) {
     let prepared: Upload | undefined;
     try {
       prepared = selection instanceof File ? await preparePdfUpload(selection) : selection;
-      await documents.put(writer, prepared.item, prepared.file);
+      await uploadPdf(writer, prepared.item, prepared.file);
       onChoose(prepared.item);
     } catch (problem) {
       if (prepared && (!(problem instanceof ApiError) || problem.status >= 500 || problem.status === 429 || problem.code === "document_space_full")) {

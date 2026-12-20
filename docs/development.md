@@ -108,6 +108,8 @@ In the Study Space experiment, use the slash menu in a Note to add or choose a P
 
 Ink first applies lossless compression to PDF uploads on the device. If a PDF still exceeds 25 MiB, Ink can compress compatible embedded RGB images at JPEG quality 90 while retaining text and page structure. It keeps the original bytes when compression does not reduce the size or when the PDF is signed or encrypted. Source files can be up to 100 MiB. If the result exceeds 25 MiB, Ink rejects the upload and shows a notice. Split or compress PDF in the Files reader opens the browser tools for splitting and stronger compression. Split uses an inclusive page range. Compression renders pages as images and can reduce quality or remove interactive content. The writer previews the output before saving it as a separate file. Ink accepts prepared copies up to 25 MiB and reads source files up to 100 MiB in the preparation dialog.
 
+Ink caches downloaded and uploaded PDF bytes in IndexedDB, up to 100 MiB per writer. Notes and Files share the cache, and the library metadata verifies cached PDF availability before use. Deleting a PDF clears its cached file and thumbnail. Signing out clears both caches for that writer.
+
 The bearer-authenticated endpoints appear in local `/docs`:
 
 | Request | Behavior |

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ApiError, documents } from "./api";
+import { ApiError } from "./api";
+import { getCachedPdf } from "./pdfCache";
 
 type Result = { file: Blob; url: string; error?: never } | { file?: never; url?: never; error: string };
 
@@ -10,7 +11,7 @@ export function useStoredPdf(writer: string, id: string) {
     const controller = new AbortController();
     let objectUrl: string | undefined;
     setLoaded(undefined);
-    void documents.get(writer, id, controller.signal).then((file) => {
+    void getCachedPdf(writer, id, controller.signal).then((file) => {
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(file);
       setLoaded({ writer, id, attempt, result: { file, url: objectUrl } });

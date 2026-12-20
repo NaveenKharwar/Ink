@@ -50,7 +50,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole("group", { name: "Filter files" })).toBeVisible();
   await page.getByRole("button", { name: "List", exact: true }).click();
-  await page.route(/\/api\/files\/pdfs\/[0-9a-f-]+$/, async (route) => {
+  await page.route(/\/api\/files\/pdfs$/, async (route) => {
     await route.fulfill({ status: 503, json: { error: "unavailable" } });
   }, { times: 1 });
   await savedFile.click();
@@ -63,6 +63,19 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   expect(Buffer.from(await readFile((await (await retriedDownload).path())!))).toEqual(uploaded);
   await retryViewer.getByRole("button", { name: "Close", exact: true }).click();
   await expect(retryViewer).toHaveCount(0);
+  await page.reload();
+  await expect(savedFile).toBeVisible();
+  let downloads = 0;
+  await page.route(/\/api\/files\/pdfs\/[0-9a-f-]+$/, async (route) => {
+    if (route.request().method() === "GET") downloads++;
+    await route.continue();
+  });
+  await savedFile.click();
+  await expect(retryViewer.getByRole("img", { name: "Page 1", exact: true })).toBeVisible();
+  expect(downloads).toBe(0);
+  await retryViewer.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(retryViewer).toHaveCount(0);
+  await page.unroute(/\/api\/files\/pdfs\/[0-9a-f-]+$/);
 
   const prepare = async () => {
     await savedFile.click();

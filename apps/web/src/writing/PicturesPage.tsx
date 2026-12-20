@@ -2,6 +2,7 @@ import { type DocumentItem, type FileLibraryResponse, type PictureSummary, type 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, documents, files as filesApi, pictures as picturesApi } from "../lib/api";
 import { preparePdfUpload, PdfUploadError } from "../lib/pdfUpload";
+import { forgetPdf, uploadPdf } from "../lib/pdfCache";
 import {
   addPicture,
   cachedPictureDimensions,
@@ -177,7 +178,7 @@ export function PicturesPage({ userId, pdfThumbnails, wide, showMenuButton, onMe
         if (isPdf(file)) {
           try {
             const prepared = await preparePdfUpload(file);
-            await documents.put(userId, prepared.item, prepared.file);
+            await uploadPdf(userId, prepared.item, prepared.file);
             void thumbnailCache.load(prepared.item.id, prepared.file).catch(() => undefined);
           } catch (error) {
             if (!(error instanceof PdfUploadError)) throw error;
@@ -229,7 +230,7 @@ export function PicturesPage({ userId, pdfThumbnails, wide, showMenuButton, onMe
       await documents.remove(userId, id).catch((error: unknown) => {
         if (!(error instanceof ApiError && error.status === 404)) throw error;
       });
-      await thumbnailCache.forget(id);
+      await Promise.all([thumbnailCache.forget(id), forgetPdf(userId, id)]);
       if (pdfId === id) closePdf();
       setAnnouncement("PDF deleted.");
       await refresh();
