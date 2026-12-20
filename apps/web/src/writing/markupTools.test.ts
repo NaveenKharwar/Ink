@@ -118,3 +118,43 @@ describe("markupTools", () => {
     ]);
   });
 });
+
+it("compacts long strokes without evicting existing marks or splitting a highlight group", () => {
+  const stroke: MarkupStroke = { color: "#433f3a", width: 2, points: [{ x: 5, y: 5 }] };
+  const old = Array.from({ length: 1999 }, () => stroke);
+  const lines = [{ ...stroke, group: "selection" }, { ...stroke, group: "selection" }];
+  const result = compactStrokes([...old, ...lines]);
+  assert.equal(result.length, 2001);
+  assert.equal(result.filter((mark) => mark.group === "selection").length, 2);
+  assert.deepEqual(result[0], stroke);
+});
+
+it("rejects a whole multiline highlight at the mark limit without updating the piece", async () => {
+  const [{ saveStudyEdit }, { studyEdits }, Y] = await Promise.all([
+    import("./saveStudyEdit.js"), import("@ink/schemas"), import("yjs"),
+  ]);
+  const doc = new Y.Doc();
+  try {
+    const id = crypto.randomUUID();
+    const stroke = { color: "#433f3a", width: 2, points: [{ x: 5, y: 5 }] };
+    doc.getMap("studyDocuments").set(id, {
+      id, name: "Example.pdf", bytes: 123, strokes: Array.from({ length: 1999 }, () => stroke),
+    });
+    const before = Y.encodeStateAsUpdate(doc);
+    const accepted = saveStudyEdit(doc, (replica) => {
+      for (const order of [1, 2]) {
+        studyEdits(replica).set(`${id}/mark/${crypto.randomUUID()}`, {
+          kind: "mark", order, value: { ...stroke, group: "selection" },
+        });
+      }
+    });
+    assert.equal(accepted, false);
+    assert.deepEqual(Y.encodeStateAsUpdate(doc), before);
+    assert.equal(saveStudyEdit(doc, (replica) => {
+      studyEdits(replica).set(`${id}/mark/${crypto.randomUUID()}`, { kind: "mark", order: 1, value: stroke });
+    }), true);
+    assert.equal(studyEdits(doc).size, 1);
+  } finally {
+    doc.destroy();
+  }
+});

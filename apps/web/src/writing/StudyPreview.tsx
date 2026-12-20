@@ -27,8 +27,11 @@ import {
   type MarkupTool,
 } from "./markupTools";
 
-type Resource = { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; scene?: string; previewHeight?: number; previewWidth?: number };
-type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, strokes: Stroke[]) => void; onPdfSize?: (id: string, size: { previewHeight?: number; previewWidth?: number }) => void; onSheetScene?: (id: string, scene: string) => void };
+import { StudyRecovery } from "./StudyRecovery";
+import type { SceneRevision } from "./studyPersistence";
+
+type Resource = { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; scenes?: SceneRevision[]; previewHeight?: number; previewWidth?: number };
+type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, before: Stroke[], after: Stroke[]) => Stroke[] | null; onPdfSize?: (id: string, size: { previewHeight?: number; previewWidth?: number }) => void; onSheetScene?: (id: string, scene: string, base: string | undefined, draftId: string) => string | undefined; recovery?: React.ReactNode };
 
 const MIN_HEIGHT = 160;
 const MAX_HEIGHT = 800;
@@ -50,7 +53,7 @@ function path(points: Point[]) {
   return `${result} L ${last.x} ${last.y}`;
 }
 
-export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize, onSheetScene }: Props) {
+export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize, onSheetScene, recovery }: Props) {
   const resourcesRef = useRef(resources);
   resourcesRef.current = resources;
   const item = resources.find((resource) => resource.id === active);
@@ -149,16 +152,17 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     setStylePanelOpen(false);
     clearPending();
   }, [active, item?.kind]);
-  const updateSheetScene = (id: string, scene: string) => {
-    setResources((all) => all.map((resource) => resource.id === id ? { ...resource, scene } : resource));
-    onSheetScene?.(id, scene);
-  };
   const updateStrokes = (change: (resource: Resource) => Stroke[]) => {
     const target = resourcesRef.current.find((resource) => resource.id === active);
-    if (!target) return;
-    const nextStrokes = change(target);
-    setResources((all) => all.map((resource) => resource.id === target.id ? { ...resource, strokes: nextStrokes } : resource));
-    if (target.kind === "pdf" && target.documentId) onPdfMarks?.(target.id, nextStrokes);
+    if (!target) return false;
+    const next = change(target);
+    const strokes = target.kind === "pdf" && target.documentId && onPdfMarks
+      ? onPdfMarks(target.id, target.strokes, next)
+      : next;
+    if (!strokes) return false;
+    resourcesRef.current = resourcesRef.current.map((resource) => resource.id === target.id ? { ...resource, strokes } : resource);
+    setResources((all) => all.map((resource) => resource.id === target.id ? { ...resource, strokes } : resource));
+    return true;
   };
   const point = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -216,10 +220,11 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       {interactive && pending.map((stroke) => <path key={`pending-${stroke.id}`} d={path(stroke.points)} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" opacity={strokeOpacity(stroke)} />)}
     </svg>
   );
+  const sceneRevision = item?.scenes?.at(-1);
   const sheet = (resource: Resource, height: number) => (
     <div className="relative w-full overflow-hidden bg-surface" style={{ height }}>
       <Suspense fallback={<ScreenLoader label="Loading rough sheet" className="min-h-36 bg-ground" />}>
-        <RoughSheetCanvas scene={resource.scene} readOnly previewHeight={height} />
+        <RoughSheetCanvas scene={resource.scenes?.at(-1)?.scene} readOnly previewHeight={height} />
       </Suspense>
     </div>
   );
@@ -247,6 +252,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           }}
           ink={drawing(resource)} reader={active === resource.id ? {
             ink: drawing(resource, true),
+            recovery,
             tool: mode === "move" ? "read" : markupTool,
             selectTool: (tool) => {
               clearPending();
@@ -262,7 +268,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
             onSize: (tool, sizeIndex) => setSizes((all) => ({ ...all, [tool]: sizeIndex })),
             onHighlightSelection: (strokes) => {
               clearPending();
-              updateStrokes((entry) => [...entry.strokes, ...strokes]);
+              return updateStrokes((entry) => [...entry.strokes, ...strokes]);
             },
           } : null} />, host, resource.id);
       }
@@ -285,6 +291,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       ); })}
     {item?.kind === "sheet" && (
       <Dialog title={item.name} wide={false} native focusTitle headless onClose={() => setActive(null)}>
+        {recovery}
+        <StudyRecovery drafts={[]} scenes={item.scenes} />
         <div className="relative min-h-0 flex-1 overflow-hidden bg-ground">
           <div className="absolute top-3 right-3 z-50 wide:right-4">
             <Button
@@ -297,7 +305,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
             </Button>
           </div>
           <Suspense fallback={<ScreenLoader label="Loading rough sheet" className="h-full bg-ground" />}>
-            <RoughSheetCanvas scene={item.scene} onSceneChange={(next) => updateSheetScene(item.id, next)} />
+            <RoughSheetCanvas key={item.id} scene={sceneRevision?.scene} revision={sceneRevision?.id}
+              onSceneChange={(next, base, draftId) => onSheetScene?.(item.id, next, base, draftId)} />
           </Suspense>
         </div>
       </Dialog>

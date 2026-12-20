@@ -1,9 +1,11 @@
+import { parseStudyScene } from "@ink/schemas";
+import { downloadStudyJson } from "./StudyRecovery";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import "./roughSheetTheme.css";
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { TrashIcon } from "../ui/TrashIcon";
 import { PenNibIcon } from "./icons";
@@ -101,24 +103,21 @@ function readInkSurface(): string {
   return getComputedStyle(document.documentElement).getPropertyValue("--surface").trim() || "#fcfcfa";
 }
 
-function parseScene(raw?: string): ExcalidrawInitialDataState {
+function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
   const fallbackBg = readInkSurface();
-  if (!raw) return { appState: { viewBackgroundColor: fallbackBg } };
-  try {
-    const parsed = JSON.parse(raw) as Partial<ScenePayload>;
-    if (!parsed || !Array.isArray(parsed.elements)) return { appState: { viewBackgroundColor: fallbackBg } };
-    return {
-      elements: parsed.elements,
-      appState: {
-        viewBackgroundColor: parsed.appState?.viewBackgroundColor ?? fallbackBg,
-        gridModeEnabled: Boolean(parsed.appState?.gridModeEnabled),
-      },
-      files: parsed.files && typeof parsed.files === "object" ? parsed.files : undefined,
-      scrollToContent: true,
-    };
-  } catch {
-    return { appState: { viewBackgroundColor: fallbackBg } };
-  }
+  if (raw === undefined) return { appState: { viewBackgroundColor: fallbackBg } };
+  const validated = parseStudyScene(raw);
+  if (!validated) return undefined;
+  const parsed = validated as unknown as ScenePayload;
+  return {
+    elements: parsed.elements,
+    appState: {
+      viewBackgroundColor: parsed.appState?.viewBackgroundColor ?? fallbackBg,
+      gridModeEnabled: Boolean(parsed.appState?.gridModeEnabled),
+    },
+    files: parsed.files,
+    scrollToContent: true,
+  };
 }
 
 function serializeScene(
@@ -149,22 +148,35 @@ function isDarkColor(hex: string): boolean {
 
 const GRID_STEP = 28;
 
-export default function RoughSheetCanvas({
-  scene,
-  onSceneChange,
-  readOnly = false,
-  previewHeight = 220,
-}: {
+type CanvasProps = {
   scene?: string;
-  onSceneChange?: (next: string) => void;
+  revision?: string;
+  onSceneChange?: (next: string, base: string | undefined, draftId: string) => string | undefined;
   readOnly?: boolean;
   previewHeight?: number;
-}) {
+};
+
+export default function RoughSheetCanvas(props: CanvasProps) {
+  const [openedScene] = useState(props.scene);
+  const raw = props.readOnly ? props.scene : openedScene;
+  const initialData = useMemo(() => parseScene(raw), [raw]);
+  if (!initialData) return (
+    <div className="bg-surface p-4 font-sans text-sm text-ink">
+      <p role="alert">This rough sheet can’t open. Download the original drawing to recover it.</p>
+      {!props.readOnly && raw !== undefined &&
+        <Button onClick={() => downloadStudyJson("rough-sheet.excalidraw", raw)}>Download drawing</Button>}
+    </div>
+  );
+  return <Canvas {...props} scene={raw} initialData={initialData} />;
+}
+
+function Canvas({ scene, revision, onSceneChange, readOnly = false, previewHeight = 220, initialData }:
+  CanvasProps & { initialData: ExcalidrawInitialDataState }) {
   const [theme, setTheme] = useState<"light" | "dark">(readInkTheme);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
-  const [canvasBg, setCanvasBg] = useState<string>(() => parseScene(scene).appState?.viewBackgroundColor ?? readInkSurface());
-  const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(parseScene(scene).appState?.gridModeEnabled));
+  const [canvasBg, setCanvasBg] = useState<string>(() => initialData.appState?.viewBackgroundColor ?? readInkSurface());
+  const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(initialData.appState?.gridModeEnabled));
   const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
   const showGridRef = useRef(showGrid);
   showGridRef.current = showGrid;
@@ -174,7 +186,14 @@ export default function RoughSheetCanvas({
   const resetButtonRef = useRef<HTMLButtonElement>(null);
   const bgPanelId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
-  const initialData = useMemo(() => parseScene(scene), [readOnly ? scene : undefined]);
+  const baseRef = useRef(revision);
+  const draftId = useRef<string | undefined>(undefined);
+  const interacted = useRef(false);
+  const saveScene = (next: string) => {
+    draftId.current ??= crypto.randomUUID();
+    const saved = onChangeRef.current?.(next, baseRef.current, draftId.current);
+    if (saved !== undefined) baseRef.current = saved;
+  };
   const lastSavedRef = useRef(scene ?? "");
   const pendingRef = useRef<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -199,13 +218,20 @@ export default function RoughSheetCanvas({
     }
   }, [api, readOnly]);
 
-  useEffect(() => {
-    return () => {
+  useLayoutEffect(() => {
+    const flush = () => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      if (pendingRef.current !== null && onChangeRef.current) {
-        onChangeRef.current(pendingRef.current);
+      timerRef.current = null;
+      if (pendingRef.current !== null) {
+        saveScene(pendingRef.current);
         pendingRef.current = null;
       }
+    };
+    const onHide = () => { if (document.hidden) flush(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      flush();
     };
   }, []);
 
@@ -236,7 +262,7 @@ export default function RoughSheetCanvas({
     }
     pendingRef.current = null;
     lastSavedRef.current = serialized;
-    onChangeRef.current?.(serialized);
+    saveScene(serialized);
   };
 
   const selectTool = (tool: SheetTool) => {
@@ -306,6 +332,7 @@ export default function RoughSheetCanvas({
       setActiveTool(toolType as SheetTool);
     }
     const serialized = serializeScene(elements, appState, files, showGridRef.current);
+    if (!interacted.current) { lastSavedRef.current = serialized; return; }
     if (serialized === lastSavedRef.current) return;
     lastSavedRef.current = serialized;
     pendingRef.current = serialized;
@@ -313,7 +340,7 @@ export default function RoughSheetCanvas({
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       if (pendingRef.current !== null && onChangeRef.current) {
-        onChangeRef.current(pendingRef.current);
+        saveScene(pendingRef.current);
         pendingRef.current = null;
       }
     }, 400);
@@ -330,6 +357,9 @@ export default function RoughSheetCanvas({
   return (
     <div
       ref={containerRef}
+      onPointerDownCapture={() => { interacted.current = true; }}
+      onKeyDownCapture={() => { interacted.current = true; }}
+      onPasteCapture={() => { interacted.current = true; }}
       className={readOnly ? "ink-rough-sheet ink-rough-sheet-preview pointer-events-none relative w-full" : "ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"}
       style={readOnly ? { height: previewHeight } : undefined}
     >

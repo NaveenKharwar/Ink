@@ -97,7 +97,7 @@ function Tool({
   );
 }
 
-const SAVE_SHORT = { idle: "", saving: "Saving", saved: "Saved", device: "On this device", refused: "Not saved" } as const;
+const SAVE_SHORT = { idle: "", saving: "Saving", saved: "Saved", device: "On this device", refused: "Not synced", unsafe: "Not saved" } as const;
 
 // The tool bar: the style's formatting tools, then word count, language (desktop) and save state.
 export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures, focusMode = false }: Props) {
@@ -243,8 +243,8 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       key: "save",
       node: (
         <span className="flex items-center gap-2 whitespace-nowrap text-ink-muted">
-          {save === "refused" ? <NoteIcon /> : <CheckCircleIcon saving={save === "saving"} />}
-          {wide || save === "refused" ? <span>{SAVE_SHORT[save]}</span> : <span className="sr-only">{SAVE_SHORT[save]}</span>}
+          {(save === "refused" || save === "unsafe") ? <NoteIcon /> : <CheckCircleIcon saving={save === "saving"} />}
+          {wide || (save === "refused" || save === "unsafe") ? <span>{SAVE_SHORT[save]}</span> : <span className="sr-only">{SAVE_SHORT[save]}</span>}
         </span>
       )
     });

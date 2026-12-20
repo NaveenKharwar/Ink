@@ -804,3 +804,122 @@ test("a writer can delete their piece for good; another writer's delete changes 
   assert.equal(stale.res.statusCode, 404);
   assert.equal((await app.inject({ method: "GET", url: `/api/pieces/${id}`, headers: as(ASHA) })).statusCode, 404);
 });
+
+test("Study Space preserves concurrent revisions and layout without reviving a deleted attachment", () => {
+  const id = randomUUID();
+  const initial = new Y.Doc();
+  const left = new Y.Doc();
+  const right = new Y.Doc();
+  try {
+    initial.getMap("studySheets").set(id, { id, name: "Rough sheet" });
+    const base = `${id}/scene/${randomUUID()}`;
+    initial.getMap("studyEdits").set(base, { kind: "scene", value: JSON.stringify({ elements: [] }) });
+    const state = Y.encodeStateAsUpdate(initial);
+    const vector = Y.encodeStateVector(initial);
+    Y.applyUpdate(left, state);
+    Y.applyUpdate(right, state);
+    const scene = (x: number) => JSON.stringify({
+      elements: [{ id: "rect", type: "rectangle", x, y: 0, width: 10, height: 10 }],
+    });
+    const first = `${id}/scene/${randomUUID()}`;
+    const second = `${id}/scene/${randomUUID()}`;
+    left.getMap("studyEdits").delete(base);
+    right.getMap("studyEdits").delete(base);
+    right.getMap("studyEdits").set(first, { kind: "scene", value: scene(0) });
+    left.getMap("studyEdits").set(second, { kind: "scene", value: scene(10) });
+    left.getMap("studyEdits").set(`${id}/layout/previewWidth`, { kind: "layout", value: { previewWidth: 75 } });
+
+    const mergedLeft = mergeYdoc(state, Y.encodeStateAsUpdate(left, vector), vector);
+    const merged = mergeYdoc(mergedLeft.state, Y.encodeStateAsUpdate(right, vector), vector);
+    Y.applyUpdate(left, merged.diff);
+    assert.equal(left.getMap("studyEdits").size, 3);
+    assert.equal(left.getMap("studyEdits").has(base), false);
+    assert.equal(left.getMap("studyEdits").has(first), true);
+    assert.equal(left.getMap("studyEdits").has(second), true);
+
+    left.getMap("studySheets").delete(id);
+    right.getMap("studyEdits").set(`${id}/scene/${randomUUID()}`, { kind: "scene", value: scene(20) });
+    Y.applyUpdate(left, Y.encodeStateAsUpdate(right, vector));
+    assert.equal(left.getMap("studySheets").has(id), false);
+  } finally {
+    initial.destroy();
+    left.destroy();
+    right.destroy();
+  }
+});
+
+test("Study Space rejects cumulative oversized state and preserves legacy pulls", async () => {
+  const { StudyLimitError } = await import("./merge.js");
+  const id = randomUUID();
+  const doc = new Y.Doc();
+  try {
+    doc.getMap("studySheets").set(id, { id, name: "Rough sheet" });
+    const element = (index: number) => ({ id: String(index), type: "text", x: 0, y: 0, width: 10, height: 10, text: "a".repeat(19_000) });
+    const put = () => doc.getMap("studyEdits").set(`${id}/scene/${randomUUID()}`, {
+      kind: "scene", value: JSON.stringify({ elements: Array.from({ length: 21 }, (_, index) => element(index)) }),
+    });
+    put();
+    const before = Y.encodeStateAsUpdate(doc);
+    const vector = Y.encodeStateVector(doc);
+    put();
+    const patch = Y.encodeStateAsUpdate(doc, vector);
+    assert.ok(patch.length < 750_000);
+    assert.throws(() => mergeYdoc(before, patch, vector), StudyLimitError);
+    const legacy = Y.encodeStateAsUpdate(doc);
+    assert.ok(mergeYdoc(legacy, null, new Uint8Array([0])).diff.length > 750_000);
+  } finally {
+    doc.destroy();
+  }
+});
+
+test("Study Space rejects unsupported scene files and distinguishes corrupt stored bytes", async () => {
+  const { InvalidStoredDocumentError, InvalidUpdateError, StudyLimitError } = await import("./merge.js");
+  const id = randomUUID();
+  const doc = new Y.Doc();
+  try {
+    const vector = Y.encodeStateVector(doc);
+    const invalid = Uint8Array.of(255);
+    assert.throws(() => mergeYdoc(invalid, null, vector), InvalidStoredDocumentError);
+    assert.throws(() => mergeYdoc(null, invalid, vector), InvalidUpdateError);
+    doc.getMap("studySheets").set(id, {
+      id, name: "Rough sheet", scene: JSON.stringify({ elements: [], files: {
+        raster: { id: "raster", mimeType: "image/png", dataURL: "data:image/png;base64,AAAA" },
+      } }),
+    });
+    const state = Y.encodeStateAsUpdate(doc);
+    assert.throws(() => mergeYdoc(null, state, vector), StudyLimitError);
+    assert.doesNotThrow(() => mergeYdoc(state, null, vector));
+  } finally {
+    doc.destroy();
+  }
+});
+
+test("the sync route rejects an unsupported scene without overwriting the saved writing", async () => {
+  const fixture = await setup();
+  const writer = device();
+  const id = randomUUID(), sheet = randomUUID();
+  try {
+    writer.write(["Writing stays available."]);
+    const initial = await syncFrom(fixture, ASHA, id, writer, null);
+    assert.equal(initial.res.statusCode, 200);
+    writer.ydoc.getMap("studySheets").set(sheet, { id: sheet, name: "Rough sheet", scene: "{" });
+    const refused = await syncFrom(fixture, ASHA, id, writer, initial.known);
+    assert.equal(refused.res.statusCode, 413);
+    const fresh = device();
+    try {
+      const pulled = await fixture.app.inject({
+        method: "POST", url: `/api/pieces/${id}/sync`, headers: fixture.as(ASHA),
+        payload: { stateVector: "AA==" },
+      });
+      assert.equal(pulled.statusCode, 200);
+      Y.applyUpdate(fresh.ydoc, fromBase64(pulled.json().update));
+      assert.equal(fresh.text(), "Writing stays available.");
+      assert.equal(fresh.ydoc.getMap("studySheets").size, 0);
+    } finally {
+      fresh.ydoc.destroy();
+    }
+  } finally {
+    writer.ydoc.destroy();
+    await fixture.app.close();
+  }
+});

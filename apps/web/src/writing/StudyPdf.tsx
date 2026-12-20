@@ -9,6 +9,7 @@ import { StudyCard, StudyDialog, studyCompactIconClass, studyIconClass, studyPil
 
 type Tool = "read" | MarkupTool;
 type Reader = {
+  recovery?: ReactNode;
   ink: ReactNode;
   tool: Tool;
   selectTool: (tool: Tool) => void;
@@ -19,7 +20,7 @@ type Reader = {
   onStylePanelOpen: (open: boolean) => void;
   onColor: (tool: MarkupTool, color: string) => void;
   onSize: (tool: MarkupTool, sizeIndex: number) => void;
-  onHighlightSelection: (strokes: MarkupStroke[]) => void;
+  onHighlightSelection: (strokes: MarkupStroke[]) => boolean;
 };
 type Props = {
   name: string;
@@ -104,10 +105,10 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     const bounds = canvas.getBoundingClientRect();
     const group = `text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const lines = selectionRectsToStrokes([...chosen.getRangeAt(0).getClientRects()], bounds, { color, group, page });
-    if (lines.length) reader.onHighlightSelection(lines);
+    const highlighted = lines.length > 0 && reader.onHighlightSelection(lines);
     chosen.removeAllRanges();
     setSelection(null);
-    setAnnouncement(lines.length ? `Highlighted ${lines.length} ${lines.length === 1 ? "line" : "lines"}.` : "Nothing to highlight.");
+    setAnnouncement(highlighted ? `Highlighted ${lines.length} ${lines.length === 1 ? "line" : "lines"}.` : lines.length ? "" : "Nothing to highlight.");
     readerScroll.current?.focus({ preventScroll: true });
   };
 
@@ -163,6 +164,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
           onSize={reader.onSize}
           undo={reader.undo}
           onClose={onClose}
+          recovery={reader.recovery}
           frameRef={readerFrame}
           scrollRef={readerScroll}
           topActions={

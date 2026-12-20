@@ -10,3 +10,4 @@ export * from "./account.js";
 
 export * from "./documents.js";
 export * from "./files.js";
+export * from "./studyEdits.js";

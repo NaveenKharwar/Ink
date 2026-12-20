@@ -1,8 +1,10 @@
-import { docToPlainText, removePictureFromYdoc, ydocDocumentIds, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
+import { STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, SYNC_BINARY_LIMIT, studySnapshot, validStudyChange, docToPlainText, removePictureFromYdoc, ydocDocumentIds, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
 import * as Y from "yjs";
 
 /** The bytes the client sent are not valid Yjs data. */
 export class InvalidUpdateError extends Error {}
+export class InvalidStoredDocumentError extends Error {}
+export class StudyLimitError extends Error {}
 
 export type Merged = {
   /** The whole document, to store. */
@@ -26,27 +28,42 @@ export type Merged = {
  */
 export function mergeYdoc(stored: Uint8Array | null, incoming: Uint8Array | null, clientVector: Uint8Array): Merged {
   const doc = new Y.Doc();
-  if (stored?.length) Y.applyUpdate(doc, stored);
-  let diff: Uint8Array;
   try {
-    if (incoming?.length) Y.applyUpdate(doc, incoming);
-    diff = Y.encodeStateAsUpdate(doc, clientVector);
-  } catch {
-    throw new InvalidUpdateError();
+    try {
+      if (stored?.length) Y.applyUpdate(doc, stored);
+      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error("Incomplete stored document");
+    } catch (cause) {
+      throw new InvalidStoredDocumentError("Stored document could not be read", { cause });
+    }
+    const before = incoming ? studySnapshot(doc) : undefined;
+    let diff: Uint8Array;
+    try {
+      if (incoming?.length) Y.applyUpdate(doc, incoming);
+      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error("Incomplete update");
+      diff = Y.encodeStateAsUpdate(doc, clientVector);
+    } catch (cause) {
+      throw new InvalidUpdateError("Update could not be read", { cause });
+    }
+    const state = Y.encodeStateAsUpdate(doc);
+    if (before && (!validStudyChange(doc, before, state.length) ||
+        ((doc.getMap(STUDY_DOCUMENTS_FIELD).size || doc.getMap(STUDY_SHEETS_FIELD).size) &&
+        (stored?.length ?? 0) <= SYNC_BINARY_LIMIT && state.length > SYNC_BINARY_LIMIT))) {
+      throw new StudyLimitError();
+    }
+    const content = ydocToEditorDoc(doc);
+    return {
+      state,
+      diff,
+      stateVector: Y.encodeStateVector(doc),
+      content,
+      text: docToPlainText(content),
+      meta: ydocToMeta(doc),
+      pictureIds: ydocPictureIds(doc),
+      documentIds: ydocDocumentIds(doc)
+    };
+  } finally {
+    doc.destroy();
   }
-  const content = ydocToEditorDoc(doc);
-  const merged = {
-    state: Y.encodeStateAsUpdate(doc),
-    diff,
-    stateVector: Y.encodeStateVector(doc),
-    content,
-    text: docToPlainText(content),
-    meta: ydocToMeta(doc),
-    pictureIds: ydocPictureIds(doc),
-    documentIds: ydocDocumentIds(doc)
-  };
-  doc.destroy();
-  return merged;
 }
 
 /**
@@ -55,9 +72,11 @@ export function mergeYdoc(stored: Uint8Array | null, incoming: Uint8Array | null
  */
 export function withoutPicture(stored: Uint8Array, pictureId: string): Merged | null {
   const doc = new Y.Doc();
-  Y.applyUpdate(doc, stored);
-  const changed = removePictureFromYdoc(doc, pictureId);
-  const state = Y.encodeStateAsUpdate(doc);
-  doc.destroy();
-  return changed ? mergeYdoc(state, null, new Uint8Array([0])) : null;
+  try {
+    Y.applyUpdate(doc, stored);
+    const changed = removePictureFromYdoc(doc, pictureId);
+    return changed ? mergeYdoc(Y.encodeStateAsUpdate(doc), null, new Uint8Array([0])) : null;
+  } finally {
+    doc.destroy();
+  }
 }

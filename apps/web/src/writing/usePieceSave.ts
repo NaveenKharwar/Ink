@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { bufferKey } from "../lib/buffer";
 import { buffer, sync } from "../lib/localSave";
+import { createPieceSaveBuffer } from "./pieceSaveBuffer";
 
 // "idle" until there is something to save. "device" = safe on this device, not on the server yet.
 // "refused" = the server won't take it as it is (e.g. too large); still safe on this device.
-export type SaveState = "idle" | "saving" | "saved" | "device" | "refused";
+export type SaveState = "idle" | "saving" | "saved" | "device" | "refused" | "unsafe";
 
 // Marks changes that came from the server, so they are not sent back as new writing.
 export const REMOTE = "remote";
@@ -43,73 +44,63 @@ export function usePieceSave(pieceId: string, userId: string, ydoc: Y.Doc, { ini
   const stamp = useRef(0);
   // What the server is known to have, so a send only carries what is newer.
   const serverVector = useRef<Uint8Array | null>(initial?.serverVector ?? null);
-  // Buffer writes are coalesced: while one is running, changes just mark it to run again.
-  const writing = useRef<Promise<void> | null>(null);
-  const dirty = useRef(false);
-  // Counts changes; a send that finishes after a newer change must not claim "Saved".
-  const version = useRef(0);
+  const [local] = useState(() => createPieceSaveBuffer(async () => {
+    stamp.current = Math.max(stamp.current + 1, Date.now());
+    await buffer.put({
+      key, userId, id: pieceId, state: Y.encodeStateAsUpdate(ydoc),
+      serverVector: serverVector.current, updatedAt: stamp.current,
+    });
+  }));
   const failures = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Set when the writer leaves the piece: the last send still goes, but nothing is retried or
   // shown here any more (unsent writing goes up on the next visit or when back online).
   const left = useRef(false);
 
-  const persist = useCallback(() => {
-    dirty.current = true;
-    if (writing.current) return;
-    writing.current = (async () => {
-      try {
-        while (dirty.current) {
-          dirty.current = false;
-          stamp.current = Math.max(stamp.current + 1, Date.now());
-          await buffer.put({
-            key,
-            userId,
-            id: pieceId,
-            state: Y.encodeStateAsUpdate(ydoc),
-            serverVector: serverVector.current,
-            updatedAt: stamp.current
-          });
-        }
-      } catch {
-        // The device would not take it (private mode, full disk); the send below still tries.
-      } finally {
-        writing.current = null;
-      }
-    })();
-  }, [key, userId, pieceId, ydoc]);
-
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
     if (!started.current) return;
-    const sentVersion = version.current;
-    while (writing.current) await writing.current;
+    const sentVersion = local.version();
+    const retry = () => {
+      failures.current++;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => void flush(), Math.min(RETRY_MS * 2 ** (failures.current - 1), RETRY_MAX_MS));
+    };
+    if (!await local.persist()) {
+      if (!left.current) {
+        setState("unsafe");
+        retry();
+      }
+      return;
+    }
+    if (local.version() !== sentVersion) return;
     if (!navigator.onLine) {
       if (!left.current) setState("device");
       return;
     }
-    const result = await sync.syncPiece(key);
+    const result = await sync.syncPiece(key).catch(() => ({ status: "failed" } as const));
     if (left.current) return;
     if (result.status === "refused") {
       // Trying again won't help; the next change tries again, in case it fixed the problem.
-      setState("refused");
+      if (local.version() === sentVersion) setState("refused");
       return;
     }
     if (result.status === "failed") {
-      failures.current++;
-      setState("device");
-      timer.current = setTimeout(() => void flush(), Math.min(RETRY_MS * 2 ** (failures.current - 1), RETRY_MAX_MS));
+      if (local.version() === sentVersion) {
+        setState("device");
+        retry();
+      }
       return;
     }
     failures.current = 0;
     // Nothing was waiting (already sent elsewhere): only claim "Saved" if something was written here.
-    if (result.status === "gone" && version.current === 0) return;
+    if (result.status === "gone" && sentVersion === 0) return;
     if (result.serverVector) serverVector.current = result.serverVector;
     // What another device wrote lands in the open page.
     if (result.remote) Y.applyUpdate(ydoc, result.remote, REMOTE);
     announceSaved(pieceId);
-    if (version.current === sentVersion) setState("saved");
-  }, [key, ydoc]);
+    if (local.version() === sentVersion) setState("saved");
+  }, [key, local, pieceId, ydoc]);
 
   const schedule = useCallback(() => {
     // An empty new piece is not saved anywhere.
@@ -118,12 +109,14 @@ export function usePieceSave(pieceId: string, userId: string, ydoc: Y.Doc, { ini
       started.current = true;
       onStart?.();
     }
-    version.current++;
+    const version = local.change();
     setState("saving");
-    persist();
+    void local.persist().then((safe) => {
+      if (!safe && !left.current && local.version() === version) setState("unsafe");
+    });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), QUIET_MS);
-  }, [ydoc, persist, flush, onStart]);
+  }, [ydoc, local, flush, onStart]);
 
   // Writing in the page, and changes to its settings (anything that is not from the server), are saved.
   useEffect(() => {

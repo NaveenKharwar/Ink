@@ -30,6 +30,12 @@ import { FinishedPrompt } from "./FinishedPrompt";
 import { useFinishedPrompt } from "./useFinishedPrompt";
 import { StudyPreview, type StudyResource } from "./StudyPreview";
 import { compactStrokes } from "./markupTools";
+import { studyAttachmentDeleted, studyEdits, studyEntries, studyLayout } from "@ink/schemas";
+import { saveStudyEdit } from "./saveStudyEdit";
+import { studyLayoutFor, studyMarksFor, studyScenesFor } from "./studyPersistence";
+import { readStudyDrafts, storeStudyDraft, type StudyDraft } from "./studyDrafts";
+import { StudyRecovery } from "./StudyRecovery";
+import { bufferKey } from "../lib/buffer";
 import { BlockHandle } from "./BlockHandle";
 import { encodeStudyPosition, resolveStudyPosition, StudyWidgets, studyMoveMeta, studyWidgetKey } from "../editor/studyWidgets";
 
@@ -163,19 +169,40 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
 
   const studyDocuments = ydoc.getMap(STUDY_DOCUMENTS_FIELD);
   const studySheets = ydoc.getMap(STUDY_SHEETS_FIELD);
+  const [drafts, setDrafts] = useState<StudyDraft[]>([]);
+  const [studyMessage, setStudyMessage] = useState<string>();
+  const draftPiece = bufferKey(userId, pieceId);
+  useEffect(() => {
+    if (!studyPreview) return;
+    let active = true;
+    void readStudyDrafts(draftPiece).then((saved) => {
+      if (active) setDrafts((current) => [...saved.filter((draft) => !current.some(({ id }) => id === draft.id)), ...current]);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [draftPiece, studyPreview]);
+
+  const retainDraft = (name: string, contents: string, draftId: string = crypto.randomUUID()) => {
+    const draft = { id: `${draftPiece}:${draftId}`, piece: draftPiece, name, contents };
+    setDrafts((current) => [...current.filter(({ id }) => id !== draft.id), draft]);
+    setStudyMessage("This edit can’t sync. Download a copy to keep it.");
+    void storeStudyDraft(draft).catch(() => setStudyMessage("This device couldn’t store the draft. Download it before leaving."));
+  };
+
   useEffect(() => {
     if (!studyPreview) return;
     let previous = new Set<string>();
     const restore = () => {
       const savedDocs = new Map<string, StudyDocument>();
       studyDocuments.forEach((value, id) => {
+        if (studyAttachmentDeleted(ydoc, id)) return;
         const result = studyDocument.safeParse(value);
-        if (result.success) savedDocs.set(id, result.data);
+        if (result.success) savedDocs.set(id, studyLayoutFor(ydoc, id, result.data));
       });
       const savedSheets = new Map<string, StudySheet>();
       studySheets.forEach((value, id) => {
+        if (studyAttachmentDeleted(ydoc, id)) return;
         const result = studySheet.safeParse(value);
-        if (result.success) savedSheets.set(id, result.data);
+        if (result.success) savedSheets.set(id, studyLayoutFor(ydoc, id, result.data));
       });
       const savedIds = new Set([...savedDocs.keys(), ...savedSheets.keys()]);
       const current = studyWidgetKey.getState(editor.state) ?? [];
@@ -212,7 +239,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             ...resource,
             documentId: document.id,
             name: document.name,
-            strokes: document.strokes ?? resource.strokes,
+            strokes: studyMarksFor(ydoc, resource.id, document.strokes ?? []),
             previewHeight: document.previewHeight ?? resource.previewHeight,
             previewWidth: document.previewWidth ?? resource.previewWidth,
           }];
@@ -220,7 +247,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           if (sheet) return [{
             ...resource,
             name: sheet.name,
-            scene: sheet.scene ?? resource.scene,
+            scenes: studyScenesFor(ydoc, resource.id, sheet),
             previewHeight: sheet.previewHeight ?? resource.previewHeight,
             previewWidth: sheet.previewWidth ?? resource.previewWidth,
           }];
@@ -233,7 +260,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             documentId: document.id,
             name: document.name,
             kind: "pdf",
-            strokes: document.strokes ?? [],
+            strokes: studyMarksFor(ydoc, id, document.strokes ?? []),
             ...(document.previewHeight !== undefined ? { previewHeight: document.previewHeight } : {}),
             ...(document.previewWidth !== undefined ? { previewWidth: document.previewWidth } : {}),
           });
@@ -244,7 +271,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             name: sheet.name,
             kind: "sheet",
             strokes: [],
-            ...(sheet.scene !== undefined ? { scene: sheet.scene } : {}),
+            scenes: studyScenesFor(ydoc, id, sheet),
             ...(sheet.previewHeight !== undefined ? { previewHeight: sheet.previewHeight } : {}),
             ...(sheet.previewWidth !== undefined ? { previewWidth: sheet.previewWidth } : {}),
           });
@@ -260,34 +287,33 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       if (transaction.origin !== studyMoveMeta && transaction.origin !== studyMarksMeta && transaction.origin !== studySizeMeta) onChange();
     };
     const onRemote = (_update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
-      if (!transaction.local) onChange();
+      if (!transaction.local && _origin !== studyMarksMeta && _origin !== studySizeMeta && _origin !== studyMoveMeta) onChange();
     };
     const persistMove = ({ transaction }: { transaction: import("@tiptap/pm/state").Transaction }) => {
       if (!transaction.getMeta(studyMoveMeta)) return;
       const anchors = studyWidgetKey.getState(editor.state) ?? [];
-      ydoc.transact(() => {
-        const counts = new Map<number, number>();
-        for (const { id, pos } of anchors) {
-          const savedDoc = studyDocument.safeParse(studyDocuments.get(id));
-          if (savedDoc.success) {
-            const order = counts.get(pos) ?? 0;
-            counts.set(pos, order + 1);
-            const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
-            if (savedDoc.data.order === order && savedDoc.data.anchor?.length === anchor.length &&
-              anchor.every((byte, index) => savedDoc.data.anchor?.[index] === byte)) continue;
-            studyDocuments.set(id, { ...savedDoc.data, anchor, order });
-            continue;
-          }
-          const savedSheet = studySheet.safeParse(studySheets.get(id));
-          if (!savedSheet.success) continue;
-          const order = counts.get(pos) ?? 0;
-          counts.set(pos, order + 1);
-          const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
-          if (savedSheet.data.order === order && savedSheet.data.anchor?.length === anchor.length &&
-            anchor.every((byte, index) => savedSheet.data.anchor?.[index] === byte)) continue;
-          studySheets.set(id, { ...savedSheet.data, anchor, order });
+      const counts = new Map<number, number>();
+      const moves: { id: string; anchor: number[]; order: number }[] = [];
+      for (const { id, pos } of anchors) {
+        const parsed = studyDocuments.has(id) ? studyDocument.safeParse(studyDocuments.get(id)) : studySheet.safeParse(studySheets.get(id));
+        if (!parsed.success) continue;
+        const saved = studyLayoutFor(ydoc, id, parsed.data);
+        const order = counts.get(pos) ?? 0;
+        counts.set(pos, order + 1);
+        const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
+        if (saved.order === order && saved.anchor?.length === anchor.length &&
+          anchor.every((byte, index) => saved.anchor?.[index] === byte)) continue;
+        moves.push({ id, anchor, order });
+      }
+      if (moves.length && !saveStudyEdit(ydoc, (replica) => {
+        for (const { id, anchor, order } of moves) {
+          studyEdits(replica).set(`${id}/layout/anchor`, { kind: "layout", value: { anchor } });
+          studyEdits(replica).set(`${id}/layout/order`, { kind: "layout", value: { order } });
         }
-      }, studyMoveMeta);
+      }, studyMoveMeta)) {
+        setStudyMessage("This piece has reached its Study Space sync limit. The attachment stays in its saved position.");
+        onChange();
+      }
     };
     studyDocuments.observe(onAttachments);
     studySheets.observe(onAttachments);
@@ -302,56 +328,90 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     };
   }, [editor, studyDocuments, studySheets, studyPreview, ydoc]);
 
-  const saveStudyMarks = (id: string, strokes: StudyResource["strokes"]) => {
+  const saveStudyMarks = (id: string, before: StudyResource["strokes"], after: StudyResource["strokes"]) => {
     const saved = studyDocument.safeParse(studyDocuments.get(id));
-    if (!saved.success) return;
-    ydoc.transact(() => {
-      studyDocuments.set(id, { ...saved.data, strokes: compactStrokes(strokes) });
+    if (!saved.success) return null;
+    const added = compactStrokes(after.filter((stroke) => !stroke.markId));
+    const remaining = new Set(after.map(({ markId }) => markId));
+    const removed = before.flatMap(({ markId }) => markId && !remaining.has(markId) ? [markId] : []);
+    if (!added.length && !removed.length) return before;
+    const accepted = saveStudyEdit(ydoc, (replica) => {
+      const edits = studyEdits(replica);
+      let order = studyEntries(replica, id).reduce((max, { edit }) => edit.kind === "mark" ? Math.max(max, edit.order) : max, 0);
+      for (const mark of removed) {
+        if (mark.startsWith("legacy-")) edits.set(`${id}/hideMark/${mark}`, { kind: "hideMark", value: true });
+        else edits.delete(`${id}/mark/${mark}`);
+      }
+      for (const value of added) edits.set(`${id}/mark/${crypto.randomUUID()}`, { kind: "mark", value, order: ++order });
     }, studyMarksMeta);
+    if (!accepted) {
+      retainDraft("pdf-marks.json", JSON.stringify({ documentId: saved.data.id, strokes: added }));
+      return null;
+    }
+    return studyMarksFor(ydoc, id, saved.data.strokes ?? []);
   };
 
   const saveStudySize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
-    const savedDoc = studyDocument.safeParse(studyDocuments.get(id));
-    if (savedDoc.success) {
-      const next = {
-        ...savedDoc.data,
-        ...(size.previewHeight !== undefined ? { previewHeight: size.previewHeight } : {}),
-        ...(size.previewWidth !== undefined ? { previewWidth: size.previewWidth } : {}),
-      };
-      if (next.previewHeight === savedDoc.data.previewHeight && next.previewWidth === savedDoc.data.previewWidth) return;
-      ydoc.transact(() => {
-        studyDocuments.set(id, next);
-      }, studySizeMeta);
-      return;
-    }
-    const savedSheet = studySheet.safeParse(studySheets.get(id));
-    if (!savedSheet.success) return;
-    const next = {
-      ...savedSheet.data,
-      ...(size.previewHeight !== undefined ? { previewHeight: size.previewHeight } : {}),
-      ...(size.previewWidth !== undefined ? { previewWidth: size.previewWidth } : {}),
-    };
-    if (next.previewHeight === savedSheet.data.previewHeight && next.previewWidth === savedSheet.data.previewWidth) return;
-    ydoc.transact(() => {
-      studySheets.set(id, next);
+    if (!studyDocuments.has(id) && !studySheets.has(id)) return;
+    const parsed = studyLayout.safeParse(size);
+    if (!parsed.success) return;
+    const accepted = saveStudyEdit(ydoc, (replica) => {
+      for (const [field, value] of Object.entries(parsed.data)) {
+        studyEdits(replica).set(`${id}/layout/${field}`, { kind: "layout", value: { [field]: value } });
+      }
     }, studySizeMeta);
+    if (!accepted) setStudyMessage("This piece has reached its Study Space sync limit. The preview size can’t sync.");
   };
 
-  const saveStudySheetScene = (id: string, scene: string) => {
-    const saved = studySheet.safeParse(studySheets.get(id));
-    if (!saved.success) return;
-    if (saved.data.scene === scene) return;
-    if (scene.length > 4_000_000) return;
+  const saveStudySheetScene = (id: string, scene: string, base: string | undefined, draftId: string) => {
+    if (!studySheets.has(id) || studyAttachmentDeleted(ydoc, id)) {
+      retainDraft("rough-sheet.excalidraw", scene, draftId);
+      return undefined;
+    }
+    const revision = crypto.randomUUID();
+    const accepted = saveStudyEdit(ydoc, (replica) => {
+      const edits = studyEdits(replica);
+      if (base === "legacy") {
+        const sheets = replica.getMap(STUDY_SHEETS_FIELD);
+        const saved = studySheet.safeParse(sheets.get(id));
+        if (saved.success && saved.data.scene !== undefined) {
+          const { scene: _scene, ...metadata } = saved.data;
+          sheets.set(id, metadata);
+        }
+      } else if (base) {
+        edits.delete(`${id}/scene/${base}`);
+      }
+      edits.set(`${id}/scene/${revision}`, { kind: "scene", value: scene });
+    });
+    if (!accepted) {
+      retainDraft("rough-sheet.excalidraw", scene, draftId);
+      return undefined;
+    }
+    return revision;
+  };
+
+  const detachStudy = (id: string) => {
+    if (!studyDocuments.has(id) && !studySheets.has(id)) return;
     ydoc.transact(() => {
-      studySheets.set(id, { ...saved.data, scene });
-    }, studyMarksMeta);
+      studyDocuments.delete(id);
+      studySheets.delete(id);
+      for (const { key } of studyEntries(ydoc, id)) studyEdits(ydoc).delete(`${id}/${key}`);
+      studyEdits(ydoc).set(`${id}/deleted/attachment`, { kind: "deleted", value: true });
+    });
   };
 
   const attachStudyPdf = (id: string, file: DocumentItem) => {
     const anchors = studyWidgetKey.getState(editor.state) ?? [];
-    const pos = anchors.find((anchor) => anchor.id === id)?.pos ?? editor.state.doc.content.size;
+    const widget = anchors.find((anchor) => anchor.id === id);
+    if (!widget) return false;
+    const { pos } = widget;
     const order = anchors.filter((anchor) => anchor.pos === pos && studyDocuments.has(anchor.id)).length;
-    studyDocuments.set(id, { ...file, anchor: encodeStudyPosition(ydoc, editor.state.doc, pos), order });
+    const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
+    if (!saveStudyEdit(ydoc, (replica) => replica.getMap(STUDY_DOCUMENTS_FIELD).set(id, { ...file, anchor, order }))) {
+      setStudyMessage("This piece has reached its Study Space sync limit. The PDF remains in Files.");
+      return false;
+    }
+    return true;
   };
 
   const insertStudyWidgets = (items: StudyResource[]) => {
@@ -369,13 +429,30 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const addStudySheet = () => {
     const id = crypto.randomUUID();
     const item: StudyResource = { id, kind: "sheet", name: "Rough sheet", strokes: [] };
-    insertStudyWidgets([item]);
     const anchors = studyWidgetKey.getState(editor.state) ?? [];
-    const pos = anchors.find((anchor) => anchor.id === id)?.pos ?? editor.state.doc.content.size;
+    const selection = editor.state.selection.$from;
+    const pos = selection.depth ? selection.after(1) : selection.pos;
     const order = anchors.filter((anchor) => anchor.pos === pos && (studyDocuments.has(anchor.id) || studySheets.has(anchor.id))).length;
-    studySheets.set(id, { id, name: item.name, anchor: encodeStudyPosition(ydoc, editor.state.doc, pos), order });
+    const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
+    if (!saveStudyEdit(ydoc, (replica) => replica.getMap(STUDY_SHEETS_FIELD).set(id, { id, name: item.name, anchor, order }))) {
+      setStudyMessage("This piece has reached its Study Space sync limit. The sheet wasn’t added.");
+      return;
+    }
+    insertStudyWidgets([item]);
     setStudyActive(id);
   };
+
+  const unsyncedStudy = save.state === "refused" ? studyResources.flatMap((resource) => {
+    if (resource.kind === "sheet") {
+      return (resource.scenes ?? []).map(({ id, scene }, index) => ({
+        id, piece: draftPiece, name: `rough-sheet-version-${index + 1}.excalidraw`, contents: scene,
+      }));
+    }
+    return resource.strokes.length ? [{
+      id: resource.id, piece: draftPiece, name: "pdf-marks.json",
+      contents: JSON.stringify({ documentId: resource.documentId, strokes: resource.strokes }),
+    }] : [];
+  }) : [];
 
   const pictures = usePictureAdder(editor);
   useEffect(() => {
@@ -474,13 +551,13 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           inFocus ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0"
         }`}
       >
-        {(save.state === "device" || save.state === "refused") && (
+        {(save.state === "device" || save.state === "refused" || save.state === "unsafe") && (
           <span
             role="status"
             className="flex items-center gap-1.5 rounded-md border border-line bg-surface/95 px-2.5 py-1 font-sans text-[12px] text-ink-muted"
           >
-            {save.state === "refused" && <NoteIcon size={14} />}
-            {save.state === "refused" ? "Not saved" : "On this device"}
+            {save.state !== "device" && <NoteIcon size={14} />}
+            {save.state === "unsafe" ? "Not saved" : save.state === "refused" ? "Not synced" : "On this device"}
           </span>
         )}
         <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
@@ -533,9 +610,10 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           <div className="mx-auto max-w-[640px]">
             <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
             <LinkCard editor={editor} />
+            {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
             <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />
             {studyPreview && style === "notes" && <>
-              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => { studyDocuments.delete(id); studySheets.delete(id); }} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} />
+              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
             </>}
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
             <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />

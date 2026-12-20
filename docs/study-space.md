@@ -16,4 +16,5 @@ Thank you to the Excalidraw team and contributors for building and maintaining i
 - `apps/web/src/writing/RoughSheetCanvas.tsx` loads `@excalidraw/excalidraw` dynamically so writers only download the bundle when they open or preview a rough sheet.
 - Inside a piece, the inline `StudyCard` displays a read-only preview (`viewModeEnabled`). Opening the card launches the full Excalidraw editor in a headless `Dialog` with a top-right close button.
 - The active Ink scheme (`paper`, `saffron`, or `night`) maps to Excalidraw's `light` or `dark` theme.
-- Scene changes (`elements`, `viewBackgroundColor`, and embedded `files`) serialize as JSON and save to the `studySheets` Yjs map after a short debounce.
+- The `studySheets` Yjs map holds sheet metadata. The `studyEdits` map holds independent layout fields and scene revisions. A scene save replaces its own base revision. Concurrent branches remain available as separate downloads.
+- A sheet or mark edit that exceeds the piece sync budget stays in a writer-scoped draft on the device. The piece keeps its accepted snapshot and offers the draft as a download.

@@ -1,6 +1,7 @@
 export type MarkupTool = "pen" | "highlight";
 export type MarkupPoint = { x: number; y: number };
 export type MarkupStroke = {
+  markId?: string;
   color: string;
   width: number;
   points: MarkupPoint[];
@@ -111,7 +112,7 @@ function round1(value: number): number {
 }
 
 export function compactStrokes(strokes: ReadonlyArray<MarkupStroke>): MarkupStroke[] {
-  return strokes.slice(-2000).map((stroke) => {
+  return strokes.map((stroke) => {
     const step = stroke.points.length > 2000 ? Math.ceil(stroke.points.length / 2000) : 1;
     const points: MarkupPoint[] = [];
     for (let i = 0; i < stroke.points.length; i += step) {

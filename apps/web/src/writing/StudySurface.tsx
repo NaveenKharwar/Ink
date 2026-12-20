@@ -187,6 +187,7 @@ export function StudyDialog({
   undo,
   onClose,
   topSlot,
+  recovery,
   topActions,
   overlaySlot,
   leadingControls,
@@ -211,6 +212,7 @@ export function StudyDialog({
   undo?: () => void;
   onClose: () => void;
   topSlot?: ReactNode;
+  recovery?: ReactNode;
   topActions?: ReactNode;
   overlaySlot?: ReactNode;
   leadingControls?: ReactNode;
@@ -236,6 +238,7 @@ export function StudyDialog({
   return (
     <Dialog title={title} wide={false} native focusTitle headless onClose={onClose}>
       {topSlot}
+      {recovery}
       <div ref={frameRef} className="relative min-h-0 flex-1">
         <div
           ref={scrollRef}
