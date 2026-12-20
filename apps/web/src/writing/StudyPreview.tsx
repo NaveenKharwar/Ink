@@ -22,7 +22,7 @@ import {
 } from "./markupTools";
 
 type Resource = { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; previewHeight?: number; previewWidth?: number };
-type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, strokes: Stroke[]) => void };
+type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, strokes: Stroke[]) => void; onPdfSize?: (id: string, size: { previewHeight?: number; previewWidth?: number }) => void };
 
 const MIN_HEIGHT = 160;
 const MAX_HEIGHT = 800;
@@ -47,7 +47,7 @@ function path(points: Point[]) {
 const toolClass = "touch-44 inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border-0 px-4 font-sans text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-35";
 const toolTone = (selected: boolean) => selected ? "bg-ink text-surface" : "bg-transparent text-ink-muted hover:bg-row-hover hover:text-ink";
 
-export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks }: Props) {
+export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize }: Props) {
   const resourcesRef = useRef(resources);
   resourcesRef.current = resources;
   const item = resources.find((resource) => resource.id === active);
@@ -89,14 +89,38 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     window.addEventListener("resize", measure); measure();
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [editor]);
+  const sizeSaveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const pendingPdfSizes = useRef<Map<string, { previewHeight?: number; previewWidth?: number }>>(new Map());
+  useEffect(() => () => {
+    for (const timer of sizeSaveTimers.current.values()) clearTimeout(timer);
+    sizeSaveTimers.current.clear();
+    pendingPdfSizes.current.clear();
+  }, []);
+  const persistPdfSize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
+    if (!onPdfSize) return;
+    pendingPdfSizes.current.set(id, { ...pendingPdfSizes.current.get(id), ...size });
+    const prev = sizeSaveTimers.current.get(id);
+    if (prev) clearTimeout(prev);
+    sizeSaveTimers.current.set(id, setTimeout(() => {
+      sizeSaveTimers.current.delete(id);
+      const merged = pendingPdfSizes.current.get(id);
+      pendingPdfSizes.current.delete(id);
+      if (merged) onPdfSize(id, merged);
+    }, 150));
+  };
   const changeWidth = (id: string, value: number) => {
     const width = Math.max(widthLimits.min, Math.min(widthLimits.max, Math.round(value)));
+    try { localStorage.setItem(widthKey, String(width)); } catch { /* ignore */ }
     setResources((all) => all.map((resource) => resource.id === id ? { ...resource, previewWidth: width } : resource));
+    const current = resourcesRef.current.find((resource) => resource.id === id);
+    if (current?.kind === "pdf" && current.documentId) persistPdfSize(id, { previewWidth: width });
   };
   const resizing = useRef<{ id: string; pointer: number; startY: number; height: number } | null>(null);
   const changeHeight = (resource: Resource, value: number) => {
     const height = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(value)));
+    try { localStorage.setItem(heightKey(resource.kind), String(height)); } catch { /* ignore */ }
     setResources((all) => all.map((entry) => entry.id === resource.id ? { ...entry, previewHeight: height } : entry));
+    if (resource.kind === "pdf" && resource.documentId) persistPdfSize(resource.id, { previewHeight: height });
   };
   const [revision, setRevision] = useState(0);
   useEffect(() => {

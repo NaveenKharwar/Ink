@@ -35,7 +35,9 @@ export const studyStroke = z.object({
 export const studyDocument = documentItem.extend({
   anchor: z.array(z.number().int().min(0).max(255)).min(1).max(128).optional(),
   order: z.number().int().nonnegative().optional(),
-  strokes: z.array(studyStroke).max(2000).optional()
+  strokes: z.array(studyStroke).max(2000).optional(),
+  previewHeight: z.number().int().min(160).max(800).optional(),
+  previewWidth: z.number().int().min(50).max(200).optional()
 });
 export type StudyStroke = z.infer<typeof studyStroke>;
 export type StudyDocument = z.infer<typeof studyDocument>;

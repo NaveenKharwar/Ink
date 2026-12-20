@@ -63,6 +63,7 @@ const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-lab
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
 const studyMarksMeta = "study-marks";
+const studySizeMeta = "study-size";
 
 export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
   const [studyPreview] = useState(() => {
@@ -196,12 +197,27 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       setStudyResources((current) => {
         const updated = current.flatMap((resource) => {
           const document = saved.get(resource.id);
-          if (document) return [{ ...resource, documentId: document.id, name: document.name, strokes: document.strokes ?? resource.strokes }];
+          if (document) return [{
+            ...resource,
+            documentId: document.id,
+            name: document.name,
+            strokes: document.strokes ?? resource.strokes,
+            previewHeight: document.previewHeight ?? resource.previewHeight,
+            previewWidth: document.previewWidth ?? resource.previewWidth,
+          }];
           return resource.documentId ? [] : [resource];
         });
         const present = new Set(updated.map(({ id }) => id));
         for (const [id, document] of saved) {
-          if (!present.has(id)) updated.push({ id, documentId: document.id, name: document.name, kind: "pdf", strokes: document.strokes ?? [] });
+          if (!present.has(id)) updated.push({
+            id,
+            documentId: document.id,
+            name: document.name,
+            kind: "pdf",
+            strokes: document.strokes ?? [],
+            ...(document.previewHeight !== undefined ? { previewHeight: document.previewHeight } : {}),
+            ...(document.previewWidth !== undefined ? { previewWidth: document.previewWidth } : {}),
+          });
         }
         return updated;
       });
@@ -211,7 +227,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     let mounted = true;
     const onChange = () => queueMicrotask(() => { if (mounted && !editor.isDestroyed) restore(); });
     const onAttachments = (_event: Y.YMapEvent<unknown>, transaction: Y.Transaction) => {
-      if (transaction.origin !== studyMoveMeta && transaction.origin !== studyMarksMeta) onChange();
+      if (transaction.origin !== studyMoveMeta && transaction.origin !== studyMarksMeta && transaction.origin !== studySizeMeta) onChange();
     };
     const onRemote = (_update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
       if (!transaction.local) onChange();
@@ -250,6 +266,20 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     ydoc.transact(() => {
       studyDocuments.set(id, { ...saved.data, strokes: compactStrokes(strokes) });
     }, studyMarksMeta);
+  };
+
+  const saveStudySize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
+    const saved = studyDocument.safeParse(studyDocuments.get(id));
+    if (!saved.success) return;
+    const next = {
+      ...saved.data,
+      ...(size.previewHeight !== undefined ? { previewHeight: size.previewHeight } : {}),
+      ...(size.previewWidth !== undefined ? { previewWidth: size.previewWidth } : {}),
+    };
+    if (next.previewHeight === saved.data.previewHeight && next.previewWidth === saved.data.previewWidth) return;
+    ydoc.transact(() => {
+      studyDocuments.set(id, next);
+    }, studySizeMeta);
   };
 
   const attachStudyPdf = (id: string, file: DocumentItem) => {
@@ -435,7 +465,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             <LinkCard editor={editor} />
             <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />
             {studyPreview && style === "notes" && <>
-              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => studyDocuments.delete(id)} onPdfMarks={saveStudyMarks} />
+              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={(id) => studyDocuments.delete(id)} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} />
             </>}
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
             <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
