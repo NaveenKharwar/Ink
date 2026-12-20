@@ -65,8 +65,8 @@ const EraserIcon = () => (
   </svg>
 );
 const GridIcon = () => (
-  <svg {...iconProps}>
-    <path d="M4 9h16M4 15h16M9 4v16M15 4v16" />
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    {[6, 12, 18].flatMap((y) => [6, 12, 18].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
   </svg>
 );
 
@@ -138,6 +138,17 @@ function serializeScene(
   return JSON.stringify(payload);
 }
 
+function isDarkColor(hex: string): boolean {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 < 128;
+}
+
+const GRID_STEP = 28;
+
 export default function RoughSheetCanvas({
   scene,
   onSceneChange,
@@ -154,6 +165,7 @@ export default function RoughSheetCanvas({
   const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
   const [canvasBg, setCanvasBg] = useState<string>(() => parseScene(scene).appState?.viewBackgroundColor ?? readInkSurface());
   const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(parseScene(scene).appState?.gridModeEnabled));
+  const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
   const showGridRef = useRef(showGrid);
   showGridRef.current = showGrid;
   const [bgOpen, setBgOpen] = useState(false);
@@ -281,6 +293,14 @@ export default function RoughSheetCanvas({
     if (appState.viewBackgroundColor && appState.viewBackgroundColor !== canvasBg) {
       setCanvasBg(appState.viewBackgroundColor);
     }
+    const nextX = appState.scrollX ?? 0;
+    const nextY = appState.scrollY ?? 0;
+    const nextZoom = appState.zoom?.value ?? 1;
+    setViewport((prev) =>
+      prev.x === nextX && prev.y === nextY && prev.zoom === nextZoom
+        ? prev
+        : { x: nextX, y: nextY, zoom: nextZoom },
+    );
     const toolType = appState.activeTool?.type;
     if (toolType && SHEET_TOOLS.some((entry) => entry.id === toolType) && toolType !== activeTool) {
       setActiveTool(toolType as SheetTool);
@@ -299,10 +319,18 @@ export default function RoughSheetCanvas({
     }, 400);
   };
 
+  const effectiveGrid = readOnly ? Boolean(initialData.appState?.gridModeEnabled) : showGrid;
+  const effectiveBg = readOnly ? initialData.appState?.viewBackgroundColor ?? readInkSurface() : canvasBg;
+  const dotStep = Math.max(12, Math.min(80, GRID_STEP * viewport.zoom));
+  const dotRadius = Math.max(1.1, Math.min(2.2, 1.35 * Math.sqrt(viewport.zoom)));
+  // Excalidraw's dark theme inverts canvas colours via CSS filter, so flip dot contrast to match what is rendered.
+  const visuallyDark = theme === "dark" ? !isDarkColor(effectiveBg) : isDarkColor(effectiveBg);
+  const dotColor = visuallyDark ? "rgba(237, 237, 236, 0.28)" : "rgba(23, 24, 26, 0.24)";
+
   return (
     <div
       ref={containerRef}
-      className={readOnly ? "ink-rough-sheet ink-rough-sheet-preview pointer-events-none w-full" : "ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"}
+      className={readOnly ? "ink-rough-sheet ink-rough-sheet-preview pointer-events-none relative w-full" : "ink-rough-sheet ink-rough-sheet-editor relative h-full w-full"}
       style={readOnly ? { height: previewHeight } : undefined}
     >
       <Excalidraw
@@ -310,7 +338,7 @@ export default function RoughSheetCanvas({
         excalidrawAPI={setApi}
         initialData={initialData}
         theme={theme}
-        gridModeEnabled={readOnly ? Boolean(initialData.appState?.gridModeEnabled) : showGrid}
+        gridModeEnabled={false}
         viewModeEnabled={readOnly}
         zenModeEnabled={readOnly}
         onChange={readOnly ? undefined : handleChange}
@@ -326,6 +354,18 @@ export default function RoughSheetCanvas({
           },
         }}
       />
+      {effectiveGrid && (
+        <div
+          aria-hidden="true"
+          data-rough-dot-grid
+          className="pointer-events-none absolute inset-0 z-10"
+          style={{
+            backgroundImage: `radial-gradient(circle, ${dotColor} ${dotRadius}px, transparent ${dotRadius}px)`,
+            backgroundSize: `${dotStep}px ${dotStep}px`,
+            backgroundPosition: `${(viewport.x * viewport.zoom) % dotStep}px ${(viewport.y * viewport.zoom) % dotStep}px`,
+          }}
+        />
+      )}
       {!readOnly && (
         <div
           className="pointer-events-none absolute inset-x-3 bottom-3 z-40 flex flex-col items-center gap-2 pb-[env(safe-area-inset-bottom)]"
