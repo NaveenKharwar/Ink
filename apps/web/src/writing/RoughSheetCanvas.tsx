@@ -1,6 +1,6 @@
 import { parseStudyScene } from "@ink/schemas";
 import { downloadStudyJson } from "./StudyRecovery";
-import { Excalidraw, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
+import { Excalidraw, newElementWith, sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import "./roughSheetTheme.css";
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
@@ -355,10 +355,20 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
   };
 
   const changeBackground = (color: string) => {
+    if (!api) return;
     interacted.current = true;
-    setCanvasBg(color);
-    api?.updateScene({ appState: { viewBackgroundColor: color, currentItemStrokeColor: markForBackground(color) } });
-    if (api) queueScene(api.getSceneElementsIncludingDeleted(), color, api.getFiles());
+    const previousMark = markForBackground(api.getAppState().viewBackgroundColor);
+    const nextMark = markForBackground(color);
+    const elements = api.getSceneElementsIncludingDeleted().map((element) =>
+      !element.isDeleted && element.strokeColor.toLowerCase() === previousMark && previousMark !== nextMark
+        ? newElementWith(element, { strokeColor: nextMark })
+        : element
+    );
+    api.updateScene({
+      elements,
+      appState: { viewBackgroundColor: color, currentItemStrokeColor: nextMark },
+    });
+    queueScene(elements, color, api.getFiles());
   };
 
   const toggleGrid = () => {

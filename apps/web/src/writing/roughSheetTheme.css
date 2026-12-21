@@ -90,6 +90,11 @@
   --shadow-island: var(--shadow-menu);
 }
 
+/* Excalidraw inverts the canvas in dark mode. Ink uses literal sheet and mark colours. */
+.ink-rough-sheet .excalidraw.theme--dark canvas {
+  filter: none;
+}
+
 
 .ink-rough-sheet-editor .excalidraw-container:focus-visible {
   outline: 2px solid var(--accent);
