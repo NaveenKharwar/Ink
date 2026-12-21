@@ -13,6 +13,7 @@ services:
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set staging publishable key}
       INK_VERSION: study-staging
       PALM_EXPERIMENT_COUNTS_ENABLED: "false"
+      STUDY_SPACE_ENABLED: "true"
     expose:
       - "8080"
     networks:

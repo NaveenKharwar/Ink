@@ -11,5 +11,6 @@ interface Window {
     supabaseAnonKey?: string;
     version?: string;
     palmCountsEnabled?: boolean;
+    studySpaceEnabled?: boolean;
   };
 }

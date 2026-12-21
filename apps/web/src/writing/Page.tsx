@@ -75,6 +75,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const [studyPreview] = useState(() => {
     const preference = sessionStorage.getItem("ink-study-preview");
     if (preference !== null) return preference === "1";
+    if (window.__INK_CONFIG__?.studySpaceEnabled === true) return true;
     const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
     return localHost && (import.meta.env.DEV || import.meta.env.VITE_STUDY_PREVIEW === "1");
   });
