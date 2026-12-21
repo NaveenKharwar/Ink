@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { ScreenLoader } from "../ui/Loader";
-import { ChevronSideIcon, DocumentIcon, DownloadIcon } from "./icons";
+import { ChevronSideIcon, DocumentIcon, DownloadIcon, FingerIcon, PenNibIcon } from "./icons";
 import { SelectionHighlightChip, type SelectionPosition } from "./MarkupControls";
 import { selectionRectsToStrokes, verticalSelectionRun, type MarkupColors, type MarkupSizes, type MarkupStroke, type MarkupTool } from "./markupTools";
 import { PdfPage, usePdf } from "./PdfPreview";
@@ -37,6 +37,9 @@ type Props = {
   onRemove: () => void;
   reader: Reader | null;
   experimentConsent?: ReactNode;
+  touchCapable: boolean;
+  inputMode: "finger" | "pen" | null;
+  onInputMode: (mode: "finger" | "pen") => void;
   wide: boolean;
   size: StudySize;
   onHeight: (height: number) => void;
@@ -80,7 +83,7 @@ function selectedTextRects(range: Range, layer: Element) {
   return rects;
 }
 
-export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, size, onHeight, onWidth, onResizeEnd }: Props) {
+export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, touchCapable, inputMode, onInputMode, size, onHeight, onWidth, onResizeEnd }: Props) {
   const pdf = usePdf(file ?? url);
   const [resizing, setResizing] = useState(false);
   const inlineScroll = useRef<HTMLDivElement>(null);
@@ -176,6 +179,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
 
   const highlightSelection = (color: string) => {
     if (!reader) return;
+    if (touchCapable && !inputMode) { setAnnouncement("Choose Finger or Stylus before highlighting."); return; }
     const range = selectedRange.current;
     const layer = readerScroll.current?.querySelector(".pdf-text-layer");
     const canvas = readerScroll.current?.querySelector("canvas");
@@ -281,7 +285,18 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
           undo={reader.undo}
           onClose={onClose}
           recovery={reader.recovery}
-          topSlot={experimentConsent}
+          topSlot={<>
+            {touchCapable && <div className="shrink-0 border-b border-line bg-surface px-4 py-2 font-sans text-sm text-ink wide:px-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>{inputMode ? "Mark with" : "Choose how you’ll mark this PDF"}</span>
+                <div role="group" aria-label="Mark with" className="flex gap-2">
+                  <Button aria-pressed={inputMode === "finger"} className="min-h-11 gap-2 aria-pressed:bg-ink! aria-pressed:text-on-ink" onClick={() => onInputMode("finger")}><FingerIcon size={16} />Finger</Button>
+                  <Button aria-pressed={inputMode === "pen"} className="min-h-11 gap-2 aria-pressed:bg-ink! aria-pressed:text-on-ink" onClick={() => onInputMode("pen")}><PenNibIcon size={16} />Stylus</Button>
+                </div>
+              </div>
+            </div>}
+            {experimentConsent}
+          </>}
           frameRef={readerFrame}
           scrollRef={readerScroll}
           topActions={

@@ -125,6 +125,17 @@ test("a touch that rapidly grows is discarded without applying the rule to unkno
   assert.equal(filter.up(2, false, 360)?.value, "unknown geometry");
 });
 
+test("finger mode accepts a broad moving contact while stylus mode rejects it", () => {
+  const finger = new PalmRejection<string>({ fingerMode: true });
+  const stylus = new PalmRejection<string>();
+  for (const filter of [finger, stylus]) {
+    filter.down(drawingContact(1, 0, 50, "touch", 0), "mark");
+    filter.move(drawingContact(1, 20, 65, "touch", 60));
+  }
+  assert.equal(finger.up(1, false, 90)?.value, "mark");
+  assert.equal(stylus.up(1, false, 90), null);
+});
+
 test("words are counted in English, Hindi and Hinglish", () => {
   assert.equal(countWords("The kettle clicks off"), 4);
   assert.equal(countWords("पिता के हाथों में लोहे की गंध थी,"), 8);

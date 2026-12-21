@@ -15,11 +15,13 @@ function contactSize(sample: ContactSample) {
 export class PalmRejection<T> {
   private contacts = new Map<number, Contact<T>>();
   private maxTouchSize: number;
+  private fingerMode: boolean;
   private lastPenEnd = -Infinity;
   private now = 0;
 
-  constructor(options?: { maxTouchSize?: number }) {
+  constructor(options?: { maxTouchSize?: number; fingerMode?: boolean }) {
     this.maxTouchSize = options?.maxTouchSize ?? LARGE_CONTACT;
+    this.fingerMode = options?.fingerMode ?? false;
   }
 
   reset() { this.contacts.clear(); this.lastPenEnd = -Infinity; }
@@ -31,6 +33,7 @@ export class PalmRejection<T> {
     for (const contact of all) {
       if (contact.rejected || contact.type !== "touch") continue;
       if (penActive) { rejected.add(contact.id); continue; }
+      if (this.fingerMode) continue;
       const smaller = all.some((other) => other.id !== contact.id && !other.rejected && other.type === "touch" && other.size > 1 && other.size * RELATIVE_SIZE <= contact.size);
       contact.relativeSamples = contact.size >= 6 && smaller ? contact.relativeSamples + 1 : 0;
       const stationary = contact.samples >= 2 && contact.movement < 2 && this.now - contact.started >= (contact.edge ? 90 : 120);
@@ -44,7 +47,7 @@ export class PalmRejection<T> {
   down(sample: ContactSample, value: T) {
     this.now = sample.time ?? performance.now();
     const size = contactSize(sample);
-    const broad = sample.type === "touch" && (size >= this.maxTouchSize || this.now - this.lastPenEnd < PEN_COOLDOWN_MS);
+    const broad = !this.fingerMode && sample.type === "touch" && (size >= this.maxTouchSize || this.now - this.lastPenEnd < PEN_COOLDOWN_MS);
     const edge = sample.point.x < 70 || sample.point.x > 930 || sample.point.y > 1260;
     this.contacts.set(sample.id, { id: sample.id, type: sample.type, size, initialSize: size, started: this.now, startX: sample.clientX, startY: sample.clientY, x: sample.clientX, y: sample.clientY, movement: 0, samples: 1, edge, largeSamples: 0, growingSamples: 0, relativeSamples: 0, rejected: broad, points: [sample.point], value });
     this.classify();
@@ -60,8 +63,8 @@ export class PalmRejection<T> {
     contact.movement = Math.max(contact.movement, Math.hypot(sample.clientX - contact.startX, sample.clientY - contact.startY));
     contact.samples++;
     contact.size = contactSize(sample);
-    contact.largeSamples = contact.type === "touch" && contact.size >= this.maxTouchSize ? contact.largeSamples + 1 : 0;
-    const growing = contact.type === "touch" && contact.initialSize > 1 && this.now - contact.started <= 350 && contact.size >= 8 && contact.size >= contact.initialSize * RELATIVE_SIZE;
+    contact.largeSamples = !this.fingerMode && contact.type === "touch" && contact.size >= this.maxTouchSize ? contact.largeSamples + 1 : 0;
+    const growing = !this.fingerMode && contact.type === "touch" && contact.initialSize > 1 && this.now - contact.started <= 350 && contact.size >= 8 && contact.size >= contact.initialSize * RELATIVE_SIZE;
     contact.growingSamples = growing ? contact.growingSamples + 1 : 0;
     if (contact.largeSamples >= 2 || contact.growingSamples >= 2) contact.rejected = true;
     if (!contact.rejected) contact.points.push(sample.point);

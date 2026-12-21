@@ -234,6 +234,12 @@ export const PenNibIcon = ({ size = 20 }: P) => (
   </svg>
 );
 
+export const FingerIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 12V5a2 2 0 0 1 4 0v7m0-2a2 2 0 0 1 4 0v2m0-1a2 2 0 0 1 4 0v5c0 3-2 5-5 5h-4c-2 0-3-1-4-3l-3-4a2 2 0 0 1 3-2l1 1" />
+  </svg>
+);
+
 export const HighlighterIcon = ({ size = 20 }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M14.5 4.5l5 5-7.5 7.5H8.5l-1-1v-3.5l7-8z" />

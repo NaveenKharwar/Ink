@@ -17,7 +17,7 @@ const RoughSheetCanvas = lazy(() => import("./RoughSheetCanvas"));
 import { studyWidgetKey } from "../editor/studyWidgets";
 import { PalmRejection, type ContactSample } from "./palmRejection";
 import { PalmCountsConsent } from "./PalmCountsConsent";
-import { palmCountsEnabled, readPalmCountsChoice, readPalmCountsDismissed, savePalmCountsChoice, savePalmCountsDismissed, sendPalmCounts, type PalmCounts, type PalmCountsChoice } from "./palmCounts";
+import { palmCountsEnabled, readPalmCountsChoice, readPalmCountsDismissed, savePalmCountsChoice, savePalmCountsDismissed, sendPalmCounts, type PalmCounts, type PalmCountsChoice, type PalmInputMode } from "./palmCounts";
 import {
   DEFAULT_MARKUP_COLORS,
   DEFAULT_MARKUP_SIZES,
@@ -175,6 +175,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     return () => { editor.off("transaction", update); };
   }, [editor]);
   const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
+  const [touchCapable] = useState(() => navigator.maxTouchPoints > 0 || window.matchMedia("(any-pointer: coarse)").matches);
+  const [inputMode, setInputMode] = useState<"finger" | "pen" | null>(null);
   const pendingLayer = useRef<ShowPending>(null);
   const pendingFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(pendingFrame.current), []);
@@ -187,7 +189,16 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const drawingContacts = useRef(new Map<number, { straight: boolean; surface: SVGSVGElement }>());
   const sharingCounts = palmCountsEnabled && countsChoice === "yes";
   const resetCounts = () => { counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear(); };
-  const closeActive = () => { if (sharingCounts) sendPalmCounts(userId, counts.current); resetCounts(); setActive(null); };
+  const reportMode = (): PalmInputMode => touchCapable ? inputMode ?? "unknown" : "mouse";
+  const closeActive = () => { if (sharingCounts) sendPalmCounts(userId, counts.current, reportMode()); resetCounts(); setActive(null); };
+  const chooseInputMode = (next: "finger" | "pen") => {
+    if (inputMode === next) return;
+    if (sharingCounts && inputMode) sendPalmCounts(userId, counts.current, inputMode);
+    resetCounts();
+    clearPending();
+    contacts.current = new PalmRejection({ fingerMode: next === "finger" });
+    setInputMode(next);
+  };
   const chooseCounts = (value: PalmCountsChoice) => {
     if (!savePalmCountsChoice(userId, value)) { setCountsFailed(true); return; }
     resetCounts(); setCountsChoice(value); setCountsExpanded(false); setCountsFailed(false);
@@ -221,6 +232,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     const choice = readPalmCountsChoice(userId);
     setCountsChoice(choice); setCountsExpanded(choice === null); setCountsDismissed(readPalmCountsDismissed(userId)); setCountsFailed(false);
     counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear();
+    contacts.current = new PalmRejection();
+    setInputMode(null);
   }, [userId]);
 
   const removePdf = (id: string) => {
@@ -268,7 +281,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     });
   };
   const start = (event: PointerEvent<SVGSVGElement>) => {
-    if (mode !== "write" || event.button !== 0) return;
+    if (mode !== "write" || event.button !== 0 || (item?.kind === "pdf" && touchCapable && !inputMode)) return;
     event.preventDefault();
     setStylePanelOpen(false);
     drawingContacts.current.set(event.pointerId, { straight: event.shiftKey, surface: event.currentTarget });
@@ -347,6 +360,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
         return createPortal(<StoredStudyPdf key={resource.documentId} writer={userId} id={resource.documentId} name={resource.name} page={page} wide={wide}
           size={{ height, width: resource.previewWidth ?? defaultPdfWidth, limits: widthLimits }} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)} onResizeEnd={() => flushSize(resource.id)}
           onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={closeActive} onRemove={() => removePdf(resource.id)} experimentConsent={experimentConsent}
+          touchCapable={touchCapable} inputMode={inputMode} onInputMode={chooseInputMode}
           onPage={(number) => {
             clearPending();
             setMarkAnnouncement(undefined);
@@ -360,6 +374,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
             tool: mode === "move" ? "read" : markupTool,
             selectTool: (tool) => {
               clearPending();
+              if (touchCapable && !inputMode && tool !== "read") return;
               setMode(tool === "read" ? "move" : "write");
               if (tool !== "read") setMarkupTool(tool);
             },
