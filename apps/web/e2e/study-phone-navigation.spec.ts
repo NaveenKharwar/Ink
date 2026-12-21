@@ -14,7 +14,6 @@ test("rough sheet gestures do not move the phone to the menu", async ({ page }) 
   await page.keyboard.press("Enter");
   await page.keyboard.type("/rough");
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Open Rough sheet" }).click();
   const sheet = page.getByRole("dialog", { name: "Rough sheet" });
   await expect(sheet).toBeVisible();
   await page.evaluate(() => { document.documentElement.dataset.scheme = "night"; });
