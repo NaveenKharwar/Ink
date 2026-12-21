@@ -23,7 +23,7 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   const card = page.locator("article[data-study-resource]");
   await expect(card.locator('canvas[aria-label="Page 1"]')).toBeVisible();
   const neighbors = () => card.evaluate((element) => {
-    const block = element.parentElement;
+    const block = element.closest("[data-study-widget]");
     return [block?.previousElementSibling?.textContent, block?.nextElementSibling?.textContent];
   });
   const surroundingText = ["A paragraph before the PDF", "A paragraph after the PDF"];
@@ -68,7 +68,10 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
     const host = document.querySelector("[data-study-widget]");
     return host === saved.host && host?.querySelector("canvas") === saved.canvas;
   })).toBe(true);
-  const atStart = () => card.evaluate((element) => element.parentElement?.parentElement?.firstElementChild === element.parentElement);
+  const atStart = () => card.evaluate((element) => {
+    const block = element.closest("[data-study-widget]");
+    return block?.parentElement?.firstElementChild === block;
+  });
   await expect.poll(atStart).toBe(true);
   await synced;
   await page.reload();

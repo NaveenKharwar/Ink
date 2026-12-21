@@ -50,7 +50,22 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole("group", { name: "Filter files" })).toBeVisible();
   await page.getByRole("button", { name: "List", exact: true }).click();
-  await page.route(/\/api\/files\/pdfs$/, async (route) => {
+  await page.evaluate(async () => {
+    const request = indexedDB.open("ink-pdf-cache", 2);
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction(["pdfs", "metadata"], "readwrite");
+    tx.objectStore("pdfs").clear();
+    tx.objectStore("metadata").clear();
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.route(/\/api\/files\/pdfs\/[0-9a-f-]+$/, async (route) => {
     await route.fulfill({ status: 503, json: { error: "unavailable" } });
   }, { times: 1 });
   await savedFile.click();

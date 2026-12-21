@@ -1,0 +1,50 @@
+# Study Space staging builds the web and API from this Git branch.
+# Configure a separate hosted Supabase project in Coolify before deployment.
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      SITE_ADDRESS: :8080
+      API_UPSTREAM: api:3001
+      SUPABASE_URL: ${SUPABASE_URL:?set staging Supabase URL}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set staging publishable key}
+      INK_VERSION: study-staging
+      PALM_EXPERIMENT_COUNTS_ENABLED: "false"
+    expose:
+      - "8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_URL: ${DATABASE_URL:?set staging database URL}
+      DATABASE_SSL_CA_PEM: ${DATABASE_SSL_CA_PEM:?set staging database CA}
+      SUPABASE_URL: ${SUPABASE_URL:?set staging Supabase URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set staging secret key}
+      APP_URL: https://staging.withink.app
+      ONBOARDING_ROLLOUT_AT: ${ONBOARDING_ROLLOUT_AT:?set staging rollout timestamp}
+      PALM_EXPERIMENT_COUNTS_ENABLED: "false"
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
