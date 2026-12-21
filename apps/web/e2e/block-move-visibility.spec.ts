@@ -35,14 +35,15 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   const reader = page.getByRole("dialog", { name: "sample.pdf" });
   const readerBox = await reader.boundingBox();
   expect(readerBox).toMatchObject({ x: 0, y: 0, width: 1440, height: 900 });
-  const tools = reader.getByRole("toolbar", { name: "PDF tools" });
+  const tools = reader.getByRole("group", { name: "PDF tools" });
   const text = reader.locator(".pdf-text-layer span").filter({ hasText: /^Selectable text$/ });
   await expect(text).toBeAttached();
   await text.dblclick({ position: { x: 8, y: 8 } });
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("Selectable");
+  await tools.getByRole("button", { name: "Mark up this PDF" }).click();
   await tools.getByRole("button", { name: "Highlight", exact: true }).click();
   await expect(tools.getByRole("button", { name: "Highlight", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(tools.getByRole("status")).toHaveText("Marks are temporary");
+  await expect(reader.getByRole("status").filter({ hasText: "Palm rejection is experimental" })).toBeVisible();
   const drawing = reader.locator('svg[data-study-drawing="active"]');
   const surface = (await drawing.boundingBox())!;
   await page.mouse.move(surface.x + 60, surface.y + 120);
@@ -52,7 +53,7 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   await expect(drawing.locator("path")).toHaveCount(1);
   await tools.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(drawing.locator("path")).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await reader.getByRole("button", { name: "Close", exact: true }).click();
   await expect(reader).toHaveCount(0);
   await page.evaluate(() => {
     const host = document.querySelector("[data-study-widget]")!;
