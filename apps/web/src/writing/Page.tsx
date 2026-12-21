@@ -2,7 +2,7 @@ import type { CoverStyle } from "@ink/schemas";
 import { docToPlainText, studyDocument, studySheet, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as Y from "yjs";
@@ -65,7 +65,7 @@ type Props = {
   onFocusChange?: (focus: boolean) => void;
 };
 
-const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-label": "Your writing", spellcheck: "false" };
+const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-label": "Your writing" };
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
 const studyMarksMeta = "study-marks";
@@ -415,14 +415,17 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     return true;
   };
 
+  const studyInsertionPosition = () => {
+    const selection = editor.state.selection.$from;
+    // Keep the blank command paragraph below the attachment ready for writing.
+    if (selection.depth === 1 && selection.parent.isTextblock && selection.parent.content.size === 0) {
+      return selection.before(1);
+    }
+    return selection.depth ? selection.after(1) : selection.pos;
+  };
   const insertStudyWidgets = (items: StudyResource[]) => {
     if (items.length === 0) return;
-    const selection = editor.state.selection.$from;
-    let pos = selection.depth ? selection.after(1) : selection.pos;
-    // Keep the blank command paragraph below the attachment ready for writing.
-    if (items[0]?.kind === "pdf" && selection.depth === 1 && selection.parent.isTextblock && selection.parent.content.size === 0) {
-      pos = selection.before(1);
-    }
+    const pos = studyInsertionPosition();
     const anchors = studyWidgetKey.getState(editor.state) ?? [];
     editor.view.dispatch(editor.state.tr.setMeta(studyWidgetKey, [...anchors, ...items.map(({ id }) => ({ id, pos }))]));
     setStudyResources((current) => [...current, ...items]);
@@ -431,8 +434,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     const id = crypto.randomUUID();
     const item: StudyResource = { id, kind: "sheet", name: "Rough sheet", strokes: [] };
     const anchors = studyWidgetKey.getState(editor.state) ?? [];
-    const selection = editor.state.selection.$from;
-    const pos = selection.depth ? selection.after(1) : selection.pos;
+    const pos = studyInsertionPosition();
     const order = anchors.filter((anchor) => anchor.pos === pos && (studyDocuments.has(anchor.id) || studySheets.has(anchor.id))).length;
     const anchor = encodeStudyPosition(ydoc, editor.state.doc, pos);
     if (!saveStudyEdit(ydoc, (replica) => replica.getMap(STUDY_SHEETS_FIELD).set(id, { id, name: item.name, anchor, order }))) {
@@ -604,12 +606,33 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         </div>
       </div>
       {!wide && toolbar}
-      <FadeScroll ref={scroller} scrollbar="visible" onClick={(event) => {
-        if (event.target === event.currentTarget || event.target === event.currentTarget.firstElementChild || event.target instanceof Element && event.target.matches("[data-writing-content], [data-writing-content] > div")) editor.commands.focus("end");
+      <FadeScroll ref={scroller} scrollbar="visible" onClickCapture={(event) => {
+        const target = event.target;
+        const view = editor.view;
+        if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
+        const last = view.dom.lastElementChild;
+        if (style === "notes" && last && event.clientY >= last.getBoundingClientRect().bottom &&
+            !target.closest("button, a, input, textarea, [data-study-widget], [role=dialog], [role=listbox]")) {
+          const { state } = view;
+          const end = state.doc.content.size;
+          const trailingAttachment = (studyWidgetKey.getState(state) ?? []).some(({ pos }) => pos === end);
+          if (trailingAttachment || !state.doc.lastChild?.isTextblock) {
+            const tr = state.tr.insert(end, state.schema.nodes.paragraph!.create());
+            view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
+          } else {
+            view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView());
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          view.focus();
+        } else if (target === event.currentTarget || target === event.currentTarget.firstElementChild ||
+            target.matches("[data-writing-content], [data-writing-content] > div")) {
+          editor.commands.focus("end");
+        }
       }} className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} relative z-0 grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
         {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
         <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />
-        <div data-writing-content className={`px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
+        <div data-writing-content lang={language === "en" || language === "hi" ? language : undefined} className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
           <div className="mx-auto max-w-[640px]">
             <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
             <LinkCard editor={editor} />

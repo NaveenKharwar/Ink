@@ -196,6 +196,8 @@ export function StudyDialog({
   topActions,
   overlaySlot,
   leadingControls,
+  inputControls,
+  markingEnabled = true,
   extraActions,
   frameRef,
   scrollRef,
@@ -223,6 +225,8 @@ export function StudyDialog({
   topActions?: ReactNode;
   overlaySlot?: ReactNode;
   leadingControls?: ReactNode;
+  inputControls?: ReactNode;
+  markingEnabled?: boolean;
   extraActions?: ReactNode;
   frameRef?: RefObject<HTMLDivElement | null>;
   scrollRef?: RefObject<HTMLDivElement | null>;
@@ -282,6 +286,7 @@ export function StudyDialog({
           </Button>
         </div>
         <div className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] z-20 flex flex-col items-center gap-2">
+          {inputControls}
           {panelVisible && activeMarkupTool && (
             <MarkupStylePanel
               id={stylePanelId}
@@ -331,7 +336,7 @@ export function StudyDialog({
               </>
             ) : (
               <>
-                <Button ref={penButton} aria-label={markUpLabel} title="Mark up" className={studyPillIconClass} onClick={() => { onStylePanelOpen(false); selectTool("pen"); requestAnimationFrame(() => penTool.current?.focus()); }}>
+                <Button ref={penButton} aria-label={markUpLabel} title={markingEnabled ? "Mark up" : "Choose Finger or Stylus first"} aria-disabled={!markingEnabled} className={studyPillIconClass} onClick={() => { if (!markingEnabled) return; onStylePanelOpen(false); selectTool("pen"); requestAnimationFrame(() => penTool.current?.focus()); }}>
                   <PenNibIcon />
                 </Button>
                 {extraActions}

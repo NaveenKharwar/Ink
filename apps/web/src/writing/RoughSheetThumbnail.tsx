@@ -5,11 +5,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { roughSheetText } from "./studyPersistence";
 import { fitPreviewGrid, paintRoughGrid, roughGridImage, type PreviewTransform } from "./roughSheetGrid";
 
-type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[]; transform?: PreviewTransform; renderedBackground?: string; dark?: boolean };
+type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[]; transform?: PreviewTransform; renderedBackground?: string };
 const thumbnails = new Map<string, Promise<Thumbnail>>();
 const limit = 24;
 
-function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolean): Promise<Thumbnail> {
+function loadThumbnail(key: string, scene: string, maxSize: number): Promise<Thumbnail> {
   const existing = thumbnails.get(key);
   if (existing) {
     thumbnails.delete(key);
@@ -22,7 +22,7 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
     const background = parsed.appState?.viewBackgroundColor;
     const grid = parsed.appState?.gridModeEnabled;
     const text = roughSheetText(parsed.elements);
-    if (!parsed.elements.some((element) => !element.isDeleted)) return { background, grid, text, dark };
+    if (!parsed.elements.some((element) => !element.isDeleted)) return { background, grid, text };
     const { exportToCanvas, getCommonBounds, getNonDeletedElements, restoreElements } = await import("@excalidraw/excalidraw");
     const elements = getNonDeletedElements(restoreElements(parsed.elements as unknown as ExcalidrawElement[], null));
     const frames = new Set(elements.filter((element) => element.type === "frame").map((element) => element.id));
@@ -30,7 +30,7 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
     const [, , maxX, maxY] = getCommonBounds(rootElements);
     const padding = 16;
     let transform: PreviewTransform | undefined;
-    const settings: Partial<AppState> = { viewBackgroundColor: background, exportBackground: true, exportWithDarkMode: dark };
+    const settings: Partial<AppState> = { viewBackgroundColor: background, exportBackground: true, exportWithDarkMode: false };
     const canvas = await exportToCanvas({
       elements,
       appState: settings,
@@ -55,7 +55,7 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
     const image = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob: Blob | null) => blob ? resolve(blob) : reject(new Error("Could not render rough sheet")), "image/png");
     });
-    return { image, background, renderedBackground, grid, text, transform, dark };
+    return { image, background, renderedBackground, grid, text, transform };
   })().catch((error: unknown) => {
     if (thumbnails.get(key) === thumbnail) thumbnails.delete(key);
     throw error;
@@ -66,10 +66,6 @@ function loadThumbnail(key: string, scene: string, maxSize: number, dark: boolea
     if (oldest !== undefined) thumbnails.delete(oldest);
   }
   return thumbnail;
-}
-
-function schemeFor(media: MediaQueryList) {
-  return document.documentElement.dataset.scheme ?? (media.matches ? "night" : "paper");
 }
 
 export function RoughSheetThumbnail({ id, revision, scene, height }: {
@@ -88,32 +84,25 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const [size, setSize] = useState<{ width: number; height: number; scheme: string }>();
+  const [size, setSize] = useState<{ width: number; height: number }>();
   const [preview, setPreview] = useState<Omit<Thumbnail, "image"> & { url?: string; error?: boolean }>();
 
   useEffect(() => {
     const element = host.current;
     if (!visible || !element) return;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
     let timer: ReturnType<typeof setTimeout> | undefined;
     const measure = () => {
       const { clientWidth: width, clientHeight: height } = element;
-      const scheme = schemeFor(media);
-      setSize((previous) => previous?.width === width && previous.height === height && previous.scheme === scheme
-        ? previous : { width, height, scheme });
+      setSize((previous) => previous?.width === width && previous.height === height
+        ? previous : { width, height });
     };
     const schedule = () => { clearTimeout(timer); timer = setTimeout(measure, 120); };
     const observer = new ResizeObserver(schedule);
-    const theme = new MutationObserver(schedule);
     observer.observe(element);
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-scheme"] });
-    media.addEventListener("change", schedule);
     measure();
     return () => {
       clearTimeout(timer);
       observer.disconnect();
-      theme.disconnect();
-      media.removeEventListener("change", schedule);
     };
   }, [visible]);
 
@@ -123,10 +112,10 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
       setPreview(undefined);
       return;
     }
-    const { width, height, scheme } = size;
-    const key = `${id}:${revision ?? scene}:${width}:${height}:${scheme}`;
+    const { width, height } = size;
+    const key = `${id}:${revision ?? scene}:${width}:${height}`;
     let active = true;
-    void loadThumbnail(key, scene, Math.min(768, Math.max(width, height) * 2), scheme === "night").then((result) => {
+    void loadThumbnail(key, scene, Math.min(768, Math.max(width, height) * 2)).then((result) => {
       if (!active) return;
       const url = result.image && URL.createObjectURL(result.image);
       const { image: _image, ...metadata } = result;
@@ -167,7 +156,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
         </ul>
       )}
       {preview?.grid && <div ref={overlay} data-rough-dot-grid aria-hidden="true" className="pointer-events-none absolute inset-0"
-        style={{ backgroundImage: roughGridImage(preview.background ?? "#fcfcfa", !!preview.dark && !!preview.url) }} />}
+        style={{ backgroundImage: roughGridImage(preview.background ?? "#fcfcfa") }} />}
       {preview?.error && <p className="m-0 p-4 font-sans text-sm text-ink">Open the rough sheet to view the drawing.</p>}
     </div>
   );

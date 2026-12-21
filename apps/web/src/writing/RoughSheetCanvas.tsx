@@ -126,7 +126,7 @@ function readInkSurface(): string {
 
 function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
   const fallbackBg = readInkSurface();
-  if (raw === undefined) return { appState: { viewBackgroundColor: fallbackBg, currentItemStrokeColor: markForBackground(fallbackBg) } };
+  if (raw === undefined) return { appState: { viewBackgroundColor: fallbackBg, currentItemStrokeColor: markForBackground(fallbackBg), gridModeEnabled: true } };
   const validated = parseStudyScene(raw);
   if (!validated) return undefined;
   const parsed = validated as unknown as ScenePayload;
@@ -135,7 +135,7 @@ function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
     appState: {
       viewBackgroundColor: parsed.appState?.viewBackgroundColor ?? fallbackBg,
       currentItemStrokeColor: markForBackground(parsed.appState?.viewBackgroundColor ?? fallbackBg),
-      gridModeEnabled: Boolean(parsed.appState?.gridModeEnabled),
+      gridModeEnabled: parsed.appState?.gridModeEnabled ?? true,
     },
     files: parsed.files,
     scrollToContent: true,
@@ -144,10 +144,13 @@ function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
 
 export type RoughSheetEscape = (target: EventTarget | null) => "handled" | "delegate" | undefined;
 
+export type RoughSheetPalette = { background: string; mark: string };
+
 type CanvasProps = {
   escapeRef?: Ref<RoughSheetEscape>;
   scene?: string;
   revision?: string;
+  onPaletteChange?: (palette: RoughSheetPalette) => void;
   onSceneChange?: (next: string, base: string | undefined, draftId: string) => string | undefined;
 };
 
@@ -164,14 +167,18 @@ export default function RoughSheetCanvas(props: CanvasProps) {
   return <Canvas {...props} scene={raw} initialData={initialData} />;
 }
 
-function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
+function Canvas({ scene, revision, onSceneChange, initialData, escapeRef, onPaletteChange }:
   CanvasProps & { initialData: ExcalidrawInitialDataState }) {
   const keyboard = useVisibleArea(true)?.keyboard ?? 0;
   const [theme, setTheme] = useState<"light" | "dark">(readInkTheme);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [activeTool, setActiveTool] = useState<SheetTool>("freedraw");
+  const [textReady, setTextReady] = useState(false);
   const [canvasBg, setCanvasBg] = useState<string>(() => initialData.appState?.viewBackgroundColor ?? readInkSurface());
   const [showGrid, setShowGrid] = useState<boolean>(() => Boolean(initialData.appState?.gridModeEnabled));
+  useLayoutEffect(() => {
+    onPaletteChange?.({ background: canvasBg, mark: markForBackground(canvasBg) });
+  }, [canvasBg, onPaletteChange]);
   const viewport = useRef<Pick<AppState, "scrollX" | "scrollY" | "offsetLeft" | "offsetTop" | "zoom"> | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const gridFrame = useRef(0);
@@ -235,7 +242,15 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
   }, []);
 
   useEffect(() => {
-    api?.setActiveTool({ type: "freedraw" });
+    if (!api) return;
+    api.setActiveTool({ type: "freedraw" });
+    let active = true;
+    // Wait for the default drawing font before Excalidraw measures the first text element.
+    void document.fonts.load("20px Excalifont").catch(() => []).then(() => {
+      if (!active) return;
+      setTextReady(true);
+    });
+    return () => { active = false; };
   }, [api]);
 
   const flush = () => {
@@ -266,6 +281,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
 
   useLayoutEffect(() => {
     if (!showGrid || !api || !root.current) return;
+    viewport.current = api.getAppState();
     paintGrid();
     const observer = new ResizeObserver(paintGrid);
     observer.observe(root.current);
@@ -415,7 +431,33 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
     queueScene(elements, background, files);
   };
 
-  const gridImage = roughGridImage(canvasBg, theme === "dark");
+  const fitTextInput = (input: HTMLTextAreaElement) => {
+    if (input.dataset.type !== "wysiwyg" || input.style.whiteSpace !== "pre") return;
+    const measure = () => {
+      if (!input.isConnected || !root.current) return;
+      input.style.minWidth = "";
+      const zoom = api?.getAppState().zoom.value ?? 1;
+      const bounds = root.current.getBoundingClientRect();
+      const remaining = Math.max(input.clientWidth, (bounds.right - input.getBoundingClientRect().left - 8) / zoom);
+      input.style.setProperty("--ink-text-max-width", `${remaining}px`);
+      input.dataset.inkAutoText = "true";
+      if (!CSS.supports("field-sizing", "content")) {
+        input.style.minWidth = `${Math.min(remaining, input.scrollWidth + 2)}px`;
+      }
+    };
+    requestAnimationFrame(measure);
+    if (document.fonts.status === "loading") void document.fonts.ready.then(() => requestAnimationFrame(measure));
+  };
+  useEffect(() => {
+    const onFonts = () => {
+      const input = root.current?.querySelector<HTMLTextAreaElement>("textarea[data-type=wysiwyg]");
+      if (input) fitTextInput(input);
+    };
+    document.fonts.addEventListener("loadingdone", onFonts);
+    return () => document.fonts.removeEventListener("loadingdone", onFonts);
+  }, [api]);
+
+  const gridImage = roughGridImage(canvasBg);
 
   return (
     <div
@@ -428,9 +470,13 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
           event.stopPropagation();
         }
       }}
+      onInputCapture={(event) => {
+        if (event.target instanceof HTMLTextAreaElement) fitTextInput(event.target);
+      }}
       onFocusCapture={(event) => {
         if (event.target instanceof HTMLTextAreaElement && event.target.dataset.type === "wysiwyg") {
           event.target.setAttribute("aria-label", "Edit rough sheet text");
+          fitTextInput(event.target);
         }
       }}
       onPasteCapture={() => { interacted.current = true; }}
@@ -466,7 +512,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
           aria-hidden="true"
           ref={grid}
           data-rough-dot-grid
-          className="pointer-events-none absolute inset-0 z-10"
+          className="pointer-events-none absolute inset-0 z-[2]"
           style={{
             backgroundImage: gridImage,
             backgroundSize: "112px 112px, 28px 28px",
@@ -528,7 +574,8 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
             <Button
               key={id}
               aria-label={label}
-              title={label}
+              title={id === "text" && !textReady ? "Loading text tool" : label}
+              disabled={id === "text" && !textReady}
               aria-pressed={activeTool === id}
               className={toolButton}
               onClick={() => selectTool(id)}

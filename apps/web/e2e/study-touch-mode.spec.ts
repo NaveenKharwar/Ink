@@ -26,7 +26,7 @@ test("a touch reader chooses Finger or Stylus before marking a PDF", async ({ pa
   const reader = page.getByRole("dialog", { name: "Touch study.pdf" });
   const mode = reader.getByRole("group", { name: "Mark with" });
   await expect(mode).toBeVisible();
-  await reader.getByRole("button", { name: "Mark up this PDF" }).click();
+  await expect(reader.getByRole("button", { name: "Mark up this PDF" })).toBeDisabled();
   await expect(reader.getByRole("button", { name: "Highlight", exact: true })).toHaveCount(0);
   await mode.getByRole("button", { name: "Finger" }).click();
   await reader.getByRole("button", { name: "Mark up this PDF" }).click();

@@ -91,12 +91,26 @@
 }
 
 /* Excalidraw inverts the canvas in dark mode. Ink uses literal sheet and mark colours. */
-.ink-rough-sheet .excalidraw.theme--dark canvas {
-  filter: none;
+.ink-rough-sheet .excalidraw.theme--dark canvas,
+.ink-rough-sheet .excalidraw.theme--dark .excalidraw-wysiwyg {
+  filter: none !important;
 }
-
 
 .ink-rough-sheet-editor .excalidraw-container:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
+}
+
+.ink-rough-sheet .excalidraw textarea.excalidraw-wysiwyg {
+  overflow-x: auto !important;
+  scrollbar-width: none;
+}
+
+@supports (field-sizing: content) {
+  .ink-rough-sheet .excalidraw textarea.excalidraw-wysiwyg[data-ink-auto-text] {
+    field-sizing: content;
+    width: auto !important;
+    min-width: 1ch;
+    max-width: var(--ink-text-max-width);
+  }
 }

@@ -166,6 +166,7 @@ export function BlockHandle({ editor, enabled, children }: Props) {
     entries.forEach((entry) => elementFor(entry)?.getAnimations().filter((animation) => animation.id === "block-move").forEach((animation) => animation.cancel()));
     const before = entries.map((entry) => elementFor(entry)?.getBoundingClientRect().top ?? null);
     const priorName = placement?.name ?? "block";
+    const focusAtMove = document.activeElement;
     const moved = moveVisibleEntry(editor, index, boundary);
     setMenu(false);
     if (moved) {
@@ -189,10 +190,14 @@ export function BlockHandle({ editor, enabled, children }: Props) {
           if (scrolling) scroller.scrollTo({ top: target, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
           return scrolling;
         };
-        const scrolling = reveal();
-        place(next);
-        handle.current?.focus({ preventScroll: true });
-        if (movedElement) {
+        const active = document.activeElement;
+        const restoreFocus = !editor.isFocused && (active === focusAtMove || active === document.body || active === handle.current);
+        const scrolling = restoreFocus && reveal();
+        if (restoreFocus) {
+          place(next);
+          handle.current?.focus({ preventScroll: true });
+        }
+        if (movedElement && restoreFocus) {
           movedObserver.current = new ResizeObserver(() => {
             if (document.activeElement !== handle.current || !movedElement.isConnected) {
               movedObserver.current?.disconnect();
@@ -215,7 +220,7 @@ export function BlockHandle({ editor, enabled, children }: Props) {
             element.getAnimations().filter((animation) => animation.id === "block-move").forEach((animation) => animation.cancel());
             const animation = element.animate([{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }], { duration: 240, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
             animation.id = "block-move";
-            if (i === next) animation.onfinish = () => place(next);
+            if (i === next) animation.onfinish = () => { if (!editor.isFocused) place(next); };
           });
         }
       });

@@ -134,6 +134,13 @@ const StanzaKeys = Extension.create<Record<string, never>, { style: PieceStyle }
   addStorage() {
     return { style: "poem" };
   },
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        attributes: () => ({ spellcheck: String(styleOf(this.editor) === "notes") }),
+      },
+    })];
+  },
   addKeyboardShortcuts() {
     return {
       Enter: () => enter(this.editor),

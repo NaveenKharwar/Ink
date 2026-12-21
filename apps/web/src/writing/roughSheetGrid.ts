@@ -43,18 +43,18 @@ export function paintRoughGrid(element: HTMLElement, transform: GridTransform) {
   element.style.setProperty("--rough-grid-major-radius", `${majorRadius}px`);
 }
 
-export function roughGridColor(background: string, dark: boolean) {
+export function roughGridColor(background: string) {
   const value = background.replace("#", "");
   const luminance = (parseInt(value.slice(0, 2), 16) * 299 +
     parseInt(value.slice(2, 4), 16) * 587 + parseInt(value.slice(4, 6), 16) * 114) / 1000;
-  const visuallyDark = dark ? luminance >= 128 : luminance < 128;
+  const visuallyDark = luminance < 128;
   return visuallyDark
-    ? { major: "rgba(237, 237, 236, 0.28)", minor: "rgba(237, 237, 236, 0.10)" }
-    : { major: "rgba(23, 24, 26, 0.26)", minor: "rgba(23, 24, 26, 0.09)" };
+    ? { major: "rgba(237, 237, 236, 0.40)", minor: "rgba(237, 237, 236, 0.19)" }
+    : { major: "rgba(23, 24, 26, 0.32)", minor: "rgba(23, 24, 26, 0.14)" };
 }
 
-export function roughGridImage(background: string, dark: boolean) {
-  const { major, minor } = roughGridColor(background, dark);
+export function roughGridImage(background: string) {
+  const { major, minor } = roughGridColor(background);
   return [
     `radial-gradient(circle, ${major} var(--rough-grid-major-radius, 1.5px), transparent calc(var(--rough-grid-major-radius, 1.5px) + 0.4px))`,
     `radial-gradient(circle, ${minor} var(--rough-grid-radius, 1.05px), transparent calc(var(--rough-grid-radius, 1.05px) + 0.35px))`,

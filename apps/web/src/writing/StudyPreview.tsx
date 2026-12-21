@@ -11,7 +11,7 @@ import { StoredStudyPdf } from "./StoredStudyPdf";
 import { StudyCard } from "./StudySurface";
 import { RoughSheetThumbnail } from "./RoughSheetThumbnail";
 
-import type { RoughSheetEscape } from "./RoughSheetCanvas";
+import type { RoughSheetEscape, RoughSheetPalette } from "./RoughSheetCanvas";
 
 const RoughSheetCanvas = lazy(() => import("./RoughSheetCanvas"));
 import { studyWidgetKey } from "../editor/studyWidgets";
@@ -89,6 +89,7 @@ function PendingPdfMarks({ ref }: { ref: Ref<ShowPending> }) {
 
 export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize, onSheetScene, recovery }: Props) {
   const sheetEscape = useRef<RoughSheetEscape>(null);
+  const [sheetPalette, setSheetPalette] = useState<RoughSheetPalette>();
   const [markAnnouncement, setMarkAnnouncement] = useState<{ sequence: number; text: string }>();
   const announceMark = (text: string) => setMarkAnnouncement((current) => ({ sequence: (current?.sequence ?? 0) + 1, text }));
   const resourcesRef = useRef(resources);
@@ -190,7 +191,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const sharingCounts = palmCountsEnabled && countsChoice === "yes";
   const resetCounts = () => { counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear(); };
   const reportMode = (): PalmInputMode => touchCapable ? inputMode ?? "unknown" : "mouse";
-  const closeActive = () => { if (sharingCounts) sendPalmCounts(userId, counts.current, reportMode()); resetCounts(); setActive(null); };
+  const closeActive = () => { if (sharingCounts) sendPalmCounts(userId, counts.current, reportMode()); resetCounts(); setSheetPalette(undefined); setActive(null); };
   const chooseInputMode = (next: "finger" | "pen") => {
     if (inputMode === next) return;
     if (sharingCounts && inputMode) sendPalmCounts(userId, counts.current, inputMode);
@@ -425,7 +426,14 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
             <Button
               aria-label="Close"
               title="Close"
-              className="flex size-11 items-center justify-center rounded-full! border-line bg-surface px-0! shadow-[var(--shadow-menu)] hover:bg-row-hover"
+              className="flex size-11 items-center justify-center rounded-full! border-[var(--sheet-close-border,var(--line))]! bg-[var(--sheet-close-bg,var(--surface))]! px-0! shadow-[var(--shadow-menu)] hover:border-[var(--sheet-close-mark,var(--ink))]! hover:bg-[var(--sheet-close-hover,var(--row-hover))]!"
+              style={sheetPalette && {
+                "--sheet-close-bg": sheetPalette.background,
+                "--sheet-close-mark": sheetPalette.mark,
+                "--sheet-close-border": `color-mix(in srgb, ${sheetPalette.mark} 30%, ${sheetPalette.background})`,
+                "--sheet-close-hover": `color-mix(in srgb, ${sheetPalette.mark} 10%, ${sheetPalette.background})`,
+                color: sheetPalette.mark,
+              } as React.CSSProperties}
               onClick={closeActive}
             >
               <CloseIcon size={18} />
@@ -433,6 +441,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           </div>
           <Suspense fallback={<ScreenLoader label="Loading rough sheet" className="h-full bg-ground" />}>
             <RoughSheetCanvas key={item.id} escapeRef={sheetEscape} scene={sceneRevision?.scene} revision={sceneRevision?.id}
+              onPaletteChange={setSheetPalette}
               onSceneChange={(next, base, draftId) => onSheetScene?.(item.id, next, base, draftId)} />
           </Suspense>
         </div>
