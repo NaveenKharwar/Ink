@@ -10,7 +10,7 @@ import { Button } from "../ui/Button";
 import { useVisibleArea } from "../lib/visibleArea";
 import { TrashIcon } from "../ui/TrashIcon";
 import { PenNibIcon } from "./icons";
-import { MarkupSwatch, markupSwatchButton, pressedSwatch } from "./MarkupControls";
+import { markupSwatchButton, pressedSwatch } from "./MarkupControls";
 import { studyPillIconClass } from "./StudySurface";
 import { roughSheetText } from "./studyPersistence";
 import { paintRoughGrid, roughGridImage } from "./roughSheetGrid";
@@ -24,6 +24,24 @@ const CANVAS_BACKGROUNDS = [
   ["Warm cream", "#f4e2bd"],
   ["Night", "#1c1a17"],
 ] as const;
+
+const DARK_MARK = "#1c1a17";
+const LIGHT_MARK = "#fcfcfa";
+
+function markForBackground(background: string): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(background)?.[1];
+  if (!hex) return DARK_MARK;
+  const red = parseInt(hex.slice(0, 2), 16);
+  const green = parseInt(hex.slice(2, 4), 16);
+  const blue = parseInt(hex.slice(4, 6), 16);
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722 < 128 ? LIGHT_MARK : DARK_MARK;
+}
+
+function CanvasColorSwatch({ background }: { background: string }) {
+  return <span aria-hidden="true" className="relative block size-7 rounded-full border border-line-strong" style={{ backgroundColor: background }}>
+    <span className="absolute right-1 bottom-1 size-2.5 rounded-full" style={{ backgroundColor: markForBackground(background) }} />
+  </span>;
+}
 
 const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text-on-ink`;
 const iconProps = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -108,7 +126,7 @@ function readInkSurface(): string {
 
 function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
   const fallbackBg = readInkSurface();
-  if (raw === undefined) return { appState: { viewBackgroundColor: fallbackBg } };
+  if (raw === undefined) return { appState: { viewBackgroundColor: fallbackBg, currentItemStrokeColor: markForBackground(fallbackBg) } };
   const validated = parseStudyScene(raw);
   if (!validated) return undefined;
   const parsed = validated as unknown as ScenePayload;
@@ -116,6 +134,7 @@ function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
     elements: parsed.elements,
     appState: {
       viewBackgroundColor: parsed.appState?.viewBackgroundColor ?? fallbackBg,
+      currentItemStrokeColor: markForBackground(parsed.appState?.viewBackgroundColor ?? fallbackBg),
       gridModeEnabled: Boolean(parsed.appState?.gridModeEnabled),
     },
     files: parsed.files,
@@ -338,7 +357,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
   const changeBackground = (color: string) => {
     interacted.current = true;
     setCanvasBg(color);
-    api?.updateScene({ appState: { viewBackgroundColor: color } });
+    api?.updateScene({ appState: { viewBackgroundColor: color, currentItemStrokeColor: markForBackground(color) } });
     if (api) queueScene(api.getSceneElementsIncludingDeleted(), color, api.getFiles());
   };
 
@@ -356,7 +375,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
     interacted.current = true;
     api?.resetScene();
     const bg = canvasBg || readInkSurface();
-    api?.updateScene({ appState: { viewBackgroundColor: bg } });
+    api?.updateScene({ appState: { viewBackgroundColor: bg, currentItemStrokeColor: markForBackground(bg) } });
     queueScene([], bg, {});
     setConfirmReset(false);
     setAnnouncement("Canvas reset.");
@@ -463,13 +482,13 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
             {CANVAS_BACKGROUNDS.map(([label, color]) => (
               <Button
                 key={color}
-                aria-label={label}
-                title={label}
+                aria-label={`${label} background with ${markForBackground(color) === LIGHT_MARK ? "light" : "dark"} marks`}
+                title={`${label} background`}
                 aria-pressed={canvasBg.toLowerCase() === color.toLowerCase()}
                 className={`${markupSwatchButton} ${pressedSwatch}`}
                 onClick={() => changeBackground(color)}
               >
-                <MarkupSwatch color={color} />
+                <CanvasColorSwatch background={color} />
               </Button>
             ))}
           </div>
@@ -526,7 +545,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef }:
             className={markupSwatchButton}
             onClick={() => { setConfirmReset(false); setBgOpen((open) => !open); }}
           >
-            <MarkupSwatch color={canvasBg} />
+            <CanvasColorSwatch background={canvasBg} />
           </Button>
           <Button
             ref={resetButtonRef}

@@ -670,9 +670,11 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const effectiveMenuVisible = wide && !inFocus && menuVisible;
 
   const onPointerDown = (e: PointerEvent) => {
+    if (!e.currentTarget.contains(e.target as Node)) { swipeStart.current = null; return; }
     swipeStart.current = useTrack && !inFocus && e.pointerType === "touch" && !typingInPage() && !searchOpen ? e.clientX : null;
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (!e.currentTarget.contains(e.target as Node)) { swipeStart.current = null; return; }
     if (swipeStart.current == null) return;
     const dx = e.clientX - swipeStart.current;
     swipeStart.current = null;

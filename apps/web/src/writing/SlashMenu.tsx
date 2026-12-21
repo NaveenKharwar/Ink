@@ -3,6 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { matchSlashQuery, slashItemsForStyle, type SlashActionId, type SlashItem } from "../editor/slash";
+import { slashMenuPosition } from "../editor/slashPosition";
 import { BulletListIcon, NumberedListIcon, PictureIcon, QuoteIcon, SceneBreakIcon } from "./icons";
 
 type Props = {
@@ -18,8 +19,8 @@ type MenuState = {
   items: SlashItem[];
   left: number;
   top: number;
+  width: number;
   maxH: number;
-  above: boolean;
 };
 
 function itemIcon(id: SlashActionId, style: PieceStyle) {
@@ -141,25 +142,18 @@ export function SlashMenu({ editor, style, onPickPicture, studyPreview }: Props)
       }
       const coords = editor.view.coordsAtPos(from);
       const vv = window.visualViewport;
-      const vvLeft = vv?.offsetLeft ?? 0;
-      const vvTop = vv?.offsetTop ?? 0;
-      const vvW = vv?.width ?? window.innerWidth;
-      const vvH = vv?.height ?? window.innerHeight;
-      const edge = 12;
-      // Close if the caret has scrolled outside the visible viewport.
-      if (coords.bottom < vvTop || coords.top > vvTop + vvH) {
+      const editorBounds = editor.view.dom.closest(".ink-editor")?.getBoundingClientRect();
+      const position = editorBounds && slashMenuPosition(
+        { top: coords.top, bottom: coords.bottom, left: coords.left, right: coords.right },
+        editorBounds,
+        { top: vv?.offsetTop ?? 0, left: vv?.offsetLeft ?? 0, width: vv?.width ?? window.innerWidth, height: vv?.height ?? window.innerHeight },
+        items.length,
+      );
+      if (!position) {
         setMenu(null);
         return;
       }
-      const menuW = Math.min(248, vvW - 2 * edge);
-      const naturalH = items.length * 46 + 12;
-      const spaceBelow = vvTop + vvH - coords.bottom - edge - 6;
-      const spaceAbove = coords.top - vvTop - edge - 6;
-      const above = spaceBelow < Math.min(naturalH, 220) && spaceAbove > spaceBelow;
-      const availableH = Math.max(120, Math.min(308, above ? spaceAbove : spaceBelow));
-      const left = Math.max(vvLeft + edge, Math.min(coords.left, vvLeft + vvW - menuW - edge));
-      const top = above ? coords.top - 6 : coords.bottom + 6;
-      setMenu({ from, to: $from.pos, items, left, top, maxH: availableH, above });
+      setMenu({ from, to: $from.pos, items, ...position });
       setActive((prev) => (prev >= items.length ? 0 : prev));
     };
 
@@ -237,17 +231,21 @@ export function SlashMenu({ editor, style, onPickPicture, studyPreview }: Props)
   });
 
   useEffect(() => {
-    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
+    const list = listRef.current;
+    const item = list?.querySelector(`[data-index="${active}"]`);
+    if (!list || !item) return;
+    const bounds = list.getBoundingClientRect();
+    const choice = item.getBoundingClientRect();
+    if (choice.top < bounds.top) list.scrollTop += choice.top - bounds.top;
+    else if (choice.bottom > bounds.bottom) list.scrollTop += choice.bottom - bounds.bottom;
   }, [active]);
 
   if (!menu) return null;
 
   return createPortal(
     <div
-      style={{ left: menu.left, top: menu.top }}
-      className={`fixed z-40 w-[248px] overflow-hidden rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)] ${
-        menu.above ? "-translate-y-full" : ""
-      }`}
+      style={{ left: menu.left, top: menu.top, width: menu.width }}
+      className="fixed z-40 overflow-hidden rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
     >
       <ul
         ref={listRef}
