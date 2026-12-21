@@ -2,7 +2,7 @@ import { useId, useRef, useState, type PointerEvent, type ReactNode, type RefObj
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { TrashIcon } from "../ui/TrashIcon";
-import { CloseIcon, FocusIcon, HighlighterIcon, MenuIcon, PenNibIcon, UndoIcon } from "./icons";
+import { CloseIcon, FocusIcon, HighlighterIcon, PenNibIcon, UndoIcon } from "./icons";
 import { MarkupStyleButton, MarkupStylePanel } from "./MarkupControls";
 import type { MarkupColors, MarkupSizes, MarkupTool } from "./markupTools";
 
@@ -11,9 +11,7 @@ export const studyIconClass = `flex w-11 shrink-0 items-center justify-center px
 export const studyPillIconClass = `flex size-11 shrink-0 items-center justify-center rounded-full! px-0! ${quiet}`;
 export const studyCompactIconClass = `${studyIconClass} size-11!`;
 const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text-on-ink`;
-const floatingControls = "pointer-events-none absolute z-10 opacity-0 transition-opacity duration-150 group-hover/study-frame:pointer-events-auto group-hover/study-frame:opacity-100 group-has-[:focus-visible]/study-frame:pointer-events-auto group-has-[:focus-visible]/study-frame:opacity-100 motion-reduce:transition-none";
-const controlSurface = "rounded-md border border-line bg-surface";
-const revealedControls = "pointer-events-auto! opacity-100!";
+const floatingControls = "pointer-events-auto absolute z-10";
 
 type ResizeAxis = "height" | "width";
 export type StudySize = {
@@ -51,8 +49,6 @@ export function StudyCard({
   scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }) {
-  const actionsId = useId();
-  const [touchControls, setTouchControls] = useState(false);
   const [resizing, setResizing] = useState(false);
   const card = useRef<HTMLElement>(null);
   const resize = useRef<{ pointer: number; axis: ResizeAxis; start: number; value: number; column: number; moved: boolean } | null>(null);
@@ -131,7 +127,7 @@ export function StudyCard({
       data-study-name={name}
       aria-label={name}
       style={{ width: `${width}%`, marginInlineStart: `${startOffset}%` }}
-      className={`group/study-frame relative min-w-0 rounded-lg border border-line-strong bg-surface font-sans text-ink hover:z-20 hover:border-ink-muted/60 focus-within:z-20 has-[:focus-visible]:border-ink-muted ${touchControls || resizing ? "z-20" : ""}`}
+      className={`group/study-frame relative z-10 min-w-0 rounded-lg border border-line-strong bg-surface font-sans text-ink hover:z-20 hover:border-ink-muted/60 focus-within:z-20 has-[:focus-visible]:border-ink-muted ${resizing ? "z-20" : ""}`}
     >
       <div className="flex border-b border-line">
         <Button
@@ -146,17 +142,14 @@ export function StudyCard({
             <span className="shrink-0 text-ink-muted"><FocusIcon size={16} /></span>
           </span>
         </Button>
-        <Button
-          aria-label={`Actions for ${name}`}
-          aria-controls={actionsId}
-          aria-expanded={touchControls}
-          className={`${studyIconClass} hidden rounded-none! border-0! border-l! border-line [@media(any-pointer:coarse)]:flex`}
-          onClick={() => setTouchControls((shown) => !shown)}
-        >
-          <MenuIcon size={18} />
-        </Button>
       </div>
       <div>
+        <div role="group" aria-label={`Controls for ${name}`} className="flex flex-wrap items-center justify-end border-b border-line bg-surface">
+          {controls}
+          <Button aria-label={`Remove ${name} from writing`} title="Remove from note" className={`${studyCompactIconClass} text-ink-muted hover:text-danger`} onClick={onRemove}>
+            <TrashIcon size={16} />
+          </Button>
+        </div>
         <div
           ref={scrollRef}
           role="region"
@@ -167,21 +160,11 @@ export function StudyCard({
         >
           {children}
         </div>
-        <div id={actionsId} className="contents">
-          <div className={`${floatingControls} top-full left-1/2 -translate-x-1/2 -translate-y-1/2 ${touchControls || resizing ? revealedControls : ""}`}>
+        <div className="contents">
+          <div className={`${floatingControls} top-full left-1/2 -translate-x-1/2 -translate-y-1/2`}>
             {resizeHandle("height")}
           </div>
-          <div
-            role="group"
-            aria-label={`Controls for ${name}`}
-            className={`${floatingControls} ${controlSurface} top-12 right-2 flex max-w-[calc(100%-16px)] flex-wrap items-center shadow-[var(--shadow-menu)] ${touchControls || resizing ? revealedControls : ""}`}
-          >
-            {controls}
-            <Button aria-label={`Remove ${name} from writing`} title="Remove from note" className={`${studyCompactIconClass} text-ink-muted hover:text-danger`} onClick={onRemove}>
-              <TrashIcon size={16} />
-            </Button>
-          </div>
-          <div className={`${floatingControls} left-full top-1/2 -translate-x-1/2 -translate-y-1/2 ${touchControls || resizing ? revealedControls : ""}`}>
+          <div className={`${floatingControls} left-full top-1/2 -translate-x-1/2 -translate-y-1/2`}>
             {resizeHandle("width")}
           </div>
         </div>

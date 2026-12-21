@@ -73,8 +73,8 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
   if (!cover) {
     if (focusMode) return null;
     return (
-      <div className="px-[var(--page-gutter)] pt-4 wide:pt-8">
-        <div className="mx-auto max-w-[640px]">
+      <div className="px-8 pt-4 wide:px-[var(--page-gutter)] wide:pt-8">
+        <div className="mx-auto max-w-[640px] wide:pl-11">
           <button
             type="button"
             onClick={() => setPicking({})}

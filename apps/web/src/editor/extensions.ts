@@ -64,8 +64,31 @@ function shiftLines(state: Editor["state"], tr: Editor["state"]["tr"], direction
  * Enter makes a new line inside the stanza. Enter on an empty line ends the stanza
  * and starts a new one (the empty line is removed).
  */
-function enter(editor: Editor): boolean {
-  // Stories and notes are written in paragraphs: Enter simply starts the next one.
+export function enter(editor: Editor): boolean {
+  if (styleOf(editor) === "notes" && editor.isActive("listItem")) {
+    const { $from, empty } = editor.state.selection;
+    if (empty && $from.parent.type.name === "paragraph" && !$from.parent.content.size) {
+      return editor.commands.liftListItem("listItem");
+    }
+  }
+  if (styleOf(editor) === "notes") {
+    const { $from, empty } = editor.state.selection;
+    if (empty && $from.parent.isTextblock) {
+      const before = $from.parent.textBetween(0, $from.parentOffset);
+      const match = /(?:^|\s)(https?:\/\/[^\s]+|www\.[^\s]+)$/i.exec(before);
+      if (match) {
+        const address = match[1];
+        const href = /^www\./i.test(address) ? `https://${address}` : address;
+        try {
+          const url = new URL(href);
+          if (url.hostname.includes(".")) {
+            const mark = editor.state.schema.marks.link;
+            if (mark) editor.view.dispatch(editor.state.tr.addMark($from.pos - address.length, $from.pos, mark.create({ href })));
+          }
+        } catch { /* Leave invalid addresses as text. */ }
+      }
+    }
+  }
   if (styleOf(editor) !== "poem") return false;
   const { state, view } = editor;
   const { $from, empty } = state.selection;
@@ -292,8 +315,6 @@ export const writingExtensions = [
   NotesBulletList,
   NotesOrderedList,
   ListItem,
-  // Links are added from the tool bar (Notes) and open only on purpose, never by a click
-  // while writing.
   Link.configure({ openOnClick: false, autolink: false, linkOnPaste: false, defaultProtocol: "https" }),
   // Pictures (Notes); before PlainPaste so a pasted picture isn't taken as text.
   Picture,

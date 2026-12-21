@@ -5,7 +5,32 @@ import { Editor, getSchema } from "@tiptap/core";
 import { EditorState, NodeSelection, Plugin, type Transaction } from "@tiptap/pm/state";
 import { docToPlainText } from "@ink/schemas";
 import { countCharacters, countWords } from "./counts.ts";
-import { writingExtensions } from "./extensions.ts";
+import { enter, setEditorStyle, writingExtensions } from "./extensions.ts";
+
+test("Notes exits an empty list item after a second Enter", () => {
+  const editor = new Editor({ extensions: writingExtensions, content: { type: "doc", content: [
+    { type: "bulletList", content: [
+      { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "One" }] }] },
+      { type: "listItem", content: [{ type: "paragraph" }] }
+    ] }
+  ] } });
+  setEditorStyle(editor, "notes");
+  editor.commands.setTextSelection(editor.state.doc.content.size - 2);
+  assert.equal(enter(editor), true);
+  assert.deepEqual(editor.getJSON().content?.map((node) => node.type), ["bulletList", "paragraph"]);
+  editor.destroy();
+});
+
+test("Notes links a URL when Enter ends its paragraph", () => {
+  const editor = new Editor({ extensions: writingExtensions, content: { type: "doc", content: [
+    { type: "paragraph", content: [{ type: "text", text: "https://example.com" }] }
+  ] } });
+  setEditorStyle(editor, "notes");
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+  assert.equal(enter(editor), false);
+  assert.equal(editor.getJSON().content?.[0]?.content?.[0]?.marks?.[0]?.attrs?.href, "https://example.com");
+  editor.destroy();
+});
 import { plainTextToDoc } from "./paste.ts";
 import { moveBlock, moveBlockTo } from "./moveBlock.ts";
 import { moveVisibleEntry, reorderedStudyAnchors, studyEntries, studyWidgetKey, type StudyAnchor, type StudyEntry } from "./studyWidgets.ts";

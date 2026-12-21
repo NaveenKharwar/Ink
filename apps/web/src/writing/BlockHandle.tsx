@@ -276,7 +276,7 @@ export function BlockHandle({ editor, enabled, children }: Props) {
     if (state.moved && !cancelled && state.boundary !== null) moveTo(state.index, state.boundary);
     return state.moved;
   };
-  return <div ref={host} className={`relative ${enabled ? "pl-11" : ""}`}
+  return <div ref={host} className={`relative ${enabled ? "wide:pl-11 [--block-handle-width:2rem] wide:[--block-handle-width:2.75rem]" : ""}`}
     onFocusCapture={(event) => { if (enabled && event.target instanceof Element) selectResource(event.target); }}
     onPointerDownCapture={(event) => { if (enabled && event.target instanceof Element) selectResource(event.target); }}
     onMouseMove={(event) => {
@@ -290,10 +290,10 @@ export function BlockHandle({ editor, enabled, children }: Props) {
     onBlurCapture={() => { requestAnimationFrame(() => { if (!hovered.current && !menu && !editor.isFocused && !host.current?.contains(document.activeElement) && !menuRef.current?.contains(document.activeElement)) setPlacement(null); }); }}>
     {children}
     <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
-    {enabled && placement && <div className="absolute z-20" style={{ top: placement.top - 8, left: `calc(${placement.left}px - 2.75rem)` }}>
+    {enabled && placement && <div className="absolute z-20" style={{ top: placement.top - 8, left: `calc(${placement.left}px - var(--block-handle-width, 2rem))` }}>
       <button ref={handle} type="button" aria-label={`Move ${placement.name}`} aria-expanded={menu} title="Drag to move, or click for options" onPointerDown={(event) => { suppressClick.current = false; start(event); }} onPointerMove={track} onPointerUp={(event) => { suppressClick.current = finish(event); }} onPointerCancel={(event) => finish(event, true)} onLostPointerCapture={(event) => finish(event, true)}
         onClick={(event) => { if (event.detail && suppressClick.current) { suppressClick.current = false; return; } setMenu((open) => !open); }}
-        className="flex h-11 w-11 touch-none cursor-grab items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent active:cursor-grabbing">
+        className="flex h-11 w-8 touch-none cursor-grab items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent active:cursor-grabbing wide:w-11">
         <svg aria-hidden="true" width="12" height="18" viewBox="0 0 12 18" fill="currentColor"><circle cx="3" cy="3" r="1.3"/><circle cx="9" cy="3" r="1.3"/><circle cx="3" cy="9" r="1.3"/><circle cx="9" cy="9" r="1.3"/><circle cx="3" cy="15" r="1.3"/><circle cx="9" cy="15" r="1.3"/></svg>
       </button>
       {menu && createPortal(<div ref={menuRef} role="group" aria-label={`Move ${placement.name}`} style={{ top: menuPosition?.top ?? 0, left: menuPosition?.left ?? 0, visibility: menuPosition ? "visible" : "hidden" }} className="fixed z-50 w-40 rounded-md border border-line bg-surface p-1 font-sans text-[13px] shadow-[var(--shadow-menu)]">
@@ -301,6 +301,6 @@ export function BlockHandle({ editor, enabled, children }: Props) {
         <button type="button" disabled={placement.index === studyEntries(editor).length - 1} onClick={() => moveTo(placement.index, placement.index + 2)} className="min-h-11 w-full rounded-md px-3 text-left text-ink hover:bg-row-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-35">↓ &nbsp; Move down</button>
       </div>, document.body)}
     </div>}
-    {dropY !== null && <div aria-hidden="true" className="pointer-events-none absolute right-0 left-11 z-10 h-0.5 rounded bg-accent" style={{ top: dropY }} />}
+    {dropY !== null && <div aria-hidden="true" className="pointer-events-none absolute right-0 left-0 z-10 h-0.5 rounded bg-accent wide:left-11" style={{ top: dropY }} />}
   </div>;
 }

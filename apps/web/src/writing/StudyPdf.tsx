@@ -89,6 +89,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   const selectedRange = useRef<Range | null>(null);
   const [selection, setSelection] = useState<SelectionPosition | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [zoom, setZoom] = useState(1);
   const readerTool = reader?.tool ?? null;
   const marking = reader !== null && reader.tool !== "read";
   const count = pdf.status === "ready" ? pdf.document.numPages : 0;
@@ -238,7 +239,8 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   const displayPage = (overlay: ReactNode, selectable = true, inline = false) => {
     if (pdf.status === "error") return <p role="alert" className="bg-ground p-4 font-sans text-sm text-ink">This PDF couldn’t be displayed.</p>;
     if (pdf.status === "loading") return <ScreenLoader label="Loading PDF" className="min-h-36 bg-ground" />;
-    return <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} selectable={selectable} active={!inline || !reader} resizing={inline && resizing} />;
+    const pageView = <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} selectable={selectable} active={!inline || !reader} resizing={inline && resizing} />;
+    return inline ? pageView : <div style={{ width: `${zoom * 100}%` }}>{pageView}</div>;
   };
 
   return (
@@ -312,12 +314,18 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
             </>
           }
           leadingControls={
-            count > 1 && (
-              <>
-                <Pager page={page} count={count} onPage={onPage} pill short={marking} />
+            <>
+              <div role="group" aria-label="PDF zoom" className="flex items-center">
+                <Button aria-label="Zoom out" title="Zoom out" aria-disabled={zoom <= 1} className={studyPillIconClass} onClick={() => setZoom((value) => Math.max(1, value - 0.25))}>−</Button>
+                <span role="status" className="min-w-10 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
+                <Button aria-label="Zoom in" title="Zoom in" aria-disabled={zoom >= 2.5} className={studyPillIconClass} onClick={() => setZoom((value) => Math.min(2.5, value + 0.25))}>+</Button>
+              </div>
+              {count > 1 && <>
                 <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-              </>
-            )
+                <Pager page={page} count={count} onPage={onPage} pill short={marking} />
+              </>}
+              <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
+            </>
           }
         >
           {displayPage(reader.ink, reader.tool === "read")}
