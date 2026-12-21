@@ -42,7 +42,7 @@ test("rough sheet gestures do not move the phone to the menu", async ({ page }) 
   await expect(close).toHaveCSS("color", "rgb(28, 26, 23)");
   await close.hover();
   await expect(close).not.toHaveCSS("background-color", "rgb(235, 235, 231)");
-  await canvas.hover();
+  await sheet.locator("canvas.interactive").hover({ position: { x: 90, y: 180 } });
   await expect(close).toHaveCSS("background-color", "rgb(235, 235, 231)");
   await expect(sheet.getByRole("button", { name: "Show grid" })).toHaveAttribute("aria-pressed", "true");
   const grid = sheet.locator("[data-rough-dot-grid]");
