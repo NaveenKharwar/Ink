@@ -37,7 +37,7 @@ test("a writer drops a cover picture, sees it on the Files page and deletes it",
     return transfer;
   });
   await dropArea.dispatchEvent("drop", { dataTransfer: nonPicture });
-  await expect(picker.getByRole("status")).toContainText("Ink can't open this file as a picture.");
+  await expect(picker.getByRole("status")).toContainText("Ink can't open this format.");
 
   const picture = await page.evaluateHandle((bytes) => {
     const transfer = new DataTransfer();
