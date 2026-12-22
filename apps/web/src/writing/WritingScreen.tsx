@@ -695,6 +695,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       onPointerUp={onPointerUp}
     >
       <div
+        inert={searchOpen}
         className={
           useTrack
             ? "absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
@@ -833,7 +834,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
 
       {wide && !inFocus && (
         <div
-          inert={!effectiveMenuVisible}
+          inert={searchOpen || !effectiveMenuVisible}
           className={`fixed top-3 bottom-3 left-0 z-30 flex rounded-r-panel shadow-[var(--shadow-side-l)] ${SLIDE} ${
             effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}
@@ -843,7 +844,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       )}
       {wide && (
         <div
-          inert={!desktopPanelShown}
+          inert={searchOpen || !desktopPanelShown}
           className={`fixed right-0 z-30 flex ${
             inFocus
               ? "top-0 bottom-0"

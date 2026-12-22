@@ -146,6 +146,17 @@ test.describe("local writer journeys", () => {
     await input.fill(code.slice(0, 3) + "-" + code.slice(3));
     await page.locator("#notebook-pen-name").fill("Mira");
     await checkSharedLayout();
+    const steps = page.getByRole("navigation", { name: "Notebook opening steps" }).getByRole("button");
+    await expect(steps).toHaveCount(3);
+    const targets = await steps.evaluateAll(buttons => buttons.map(button => {
+      const { left, right, width, height } = button.getBoundingClientRect();
+      return { left, right, width, height };
+    }));
+    for (const [index, target] of targets.entries()) {
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      if (index > 0) expect(target.left).toBeGreaterThanOrEqual(targets[index - 1].right);
+    }
     expect(attempts).toBe(2);
     await button(page, "Choose colours").click();
     await page.goBack();

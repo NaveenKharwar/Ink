@@ -21,6 +21,13 @@ test("Profile exposes Help improve Ink with separate feedback and research flows
   await page.goto("/profile");
 
   await expect(page.getByRole("heading", { name: "Help improve Ink" })).toBeVisible();
+  const badge = page.getByRole("link", { name: /WCAG 2.2 AA target/ });
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveAttribute("href", /docs\/accessibility\.md$/);
+  const sticker = badge.getByRole("img", { name: "Accessibility: WCAG 2.2 AA target" });
+  await expect(sticker).toHaveAttribute("src", "/accessibility-target.svg");
+  await expect.poll(() => sticker.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(224);
+  expect((await badge.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await page.getByRole("button", { name: /Send feedback or join writer research/i }).click();
 
   const dialog = page.getByRole("dialog", { name: "Help improve Ink" });

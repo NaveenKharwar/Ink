@@ -32,6 +32,12 @@ for who in first second; do
     -d "{\"email\":\"$who@ci.test\",\"password\":\"${!password}\",\"email_confirm\":true}" > /dev/null
 done
 
+# Browser journeys use the second account as an existing writer. Onboarding specs create new writers.
+psql "$DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+insert into public.writer_onboarding (user_id, status)
+select id, 'legacy' from auth.users where email = 'second@ci.test';
+SQL
+
 out="${GITHUB_ENV:-/dev/stdout}"
 {
   echo "SUPABASE_URL=$API_URL"

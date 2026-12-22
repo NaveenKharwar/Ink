@@ -121,6 +121,7 @@ jobs:  # Fast deterministic checks and Git change classification.
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @ink/web lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
@@ -292,6 +293,7 @@ jobs:  # Fast deterministic checks and Git change classification.
       # passed to the API) in Chromium, signed in through the real screens as the second writer.
       # A security-policy block or page error fails them.
       - name: Serve the web app
+        id: web
         if: steps.gate.outputs.run_full == 'true'
         run: |
           docker run -d --name web --network host -e SITE_ADDRESS=:4173 -e API_UPSTREAM=localhost:3001 \
@@ -351,6 +353,28 @@ jobs:  # Fast deterministic checks and Git change classification.
           E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
           E2E_REQUIRE_SIGN_IN: "1"
         run: pnpm --filter @ink/web e2e
+
+      - name: Generate accessibility evaluation evidence
+        if: always() && steps.gate.outputs.run_full == 'true'
+        run: pnpm --filter @ink/web accessibility:report
+
+      - name: Lighthouse accessibility and performance
+        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.web.outcome == 'success'
+        env:
+          E2E_BASE_URL: http://127.0.0.1:4173
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          pnpm --filter @ink/web lighthouse
+
+      - name: Keep accessibility evidence
+        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.web.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: accessibility-evidence
+          path: |
+            apps/web/test-results/conformance-report.json
+            apps/web/test-results/lighthouse
+          if-no-files-found: error
 
       - name: The embeddings were really made
         id: embeddings

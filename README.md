@@ -1,5 +1,7 @@
 # Ink
 
+[![Accessibility: WCAG 2.2 AA target](./apps/web/public/accessibility-target.svg)](./docs/accessibility.md)
+
 A private place to write poems, stories and notes, and rediscover what you’ve written.
 
 > **Start writing**

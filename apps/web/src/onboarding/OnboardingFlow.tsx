@@ -59,7 +59,6 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
     window.addEventListener("popstate", restoreStep);
     return () => window.removeEventListener("popstate", restoreStep);
     // The initial entry belongs to this onboarding session; later entries are added on navigation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
   async function persistPenNameIfChanged(rawName: string): Promise<void> {
