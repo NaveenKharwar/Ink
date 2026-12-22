@@ -4,6 +4,7 @@ import { tourFor } from "../onboarding/tourState";
 import { clearOnboardingDraft } from "../onboarding/onboardingState";
 import { clearOAuthReturnPath } from "./helpers";
 import { supabase } from "../lib/supabase";
+import { clearWriterPdfCache } from "../lib/pdfCache";
 
 // undefined while the stored session (or a Google redirect) is still being read.
 export function useSession(): Session | null | undefined {
@@ -16,6 +17,7 @@ export function useSession(): Session | null | undefined {
     const receive = (next: Session | null) => {
       if (!live) return;
       if (writer && writer !== next?.user.id) {
+        void clearWriterPdfCache(writer);
         tourFor(writer).save(null);
         clearOnboardingDraft(writer);
         clearOAuthReturnPath();

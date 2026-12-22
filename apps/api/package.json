@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test:db": "tsx --test --test-concurrency=1 src/db-tests/*.db.test.ts",
     "lint": "echo \"(lint not configured yet)\"",
-    "test": "tsx --test src/pieces/routes.test.ts src/pieces/fold.test.ts src/pieces/typo.test.ts src/pictures/routes.test.ts src/pictures/backlog.test.ts src/related/routes.test.ts src/rate-limit.test.ts src/client-ip.test.ts src/visitor-limit.test.ts src/auth.test.ts src/embeddings/embeddings.test.ts src/embeddings/embed-piece.test.ts src/embeddings/queue.test.ts src/emails/templates.test.ts src/account/routes.test.ts src/feedback/routes.test.ts src/migrate.test.ts src/ca.test.ts"
+    "test": "tsx --test src/pieces/routes.test.ts src/pieces/fold.test.ts src/pieces/typo.test.ts src/pictures/routes.test.ts src/pictures/backlog.test.ts src/related/routes.test.ts src/rate-limit.test.ts src/client-ip.test.ts src/visitor-limit.test.ts src/auth.test.ts src/embeddings/embeddings.test.ts src/embeddings/embed-piece.test.ts src/embeddings/queue.test.ts src/emails/templates.test.ts src/account/routes.test.ts src/feedback/routes.test.ts src/migrate.test.ts src/ca.test.ts src/palmCounts/routes.test.ts src/documents/routes.test.ts"
   },
   "dependencies": {
     "@fastify/swagger": "^9.9.0",
@@ -24,6 +24,7 @@
     "@ink/schemas": "workspace:*",
     "fastify": "^5.12.7",
     "jose": "^6.2.12",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.23.0",
     "pg-boss": "^12.35.0",
     "yjs": "^13.6.33",

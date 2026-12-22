@@ -1,0 +1,29 @@
+meta {
+  name: PDF upload rejects an expired token
+  type: http
+  seq: 51
+}
+
+put {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}?name=Expired.pdf
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{process.env.EXPIRED_TOKEN}}
+}
+
+body:file {
+  file: @file(6 Privacy/sample.pdf) @contentType(application/pdf)
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("PDF upload rejects an expired token", () => {
+    expect(res.status).to.equal(401);
+  });
+}

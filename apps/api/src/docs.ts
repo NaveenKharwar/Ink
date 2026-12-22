@@ -3,6 +3,9 @@ import swaggerUi from "@fastify/swagger-ui";
 import {
   completeOnboardingInput,
   deletionTokenInput,
+  documentList,
+  fileLibraryResponse,
+  pdfName,
   feedbackInput,
   listPiecesQuery,
   onboardingStateResponse,
@@ -62,28 +65,48 @@ const errors = {
 };
 
 const idParam = { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } };
+const pdfContent = { "application/pdf": { schema: { type: "string", format: "binary" } } };
 const otherIdParam = { ...idParam, name: "otherId" };
 const empty = { description: "Done." };
 const missing = json(errorBody, "Not found.");
 const limited = json(errorBody, "Too many requests.");
 
-export const openApiDocument = {
-  openapi: "3.0.3",
-  info: {
-    title: "Ink API",
-    version: "0.1.0",
-    description:
-      "Writer routes need a Supabase access token: click Authorize and paste it. " +
-      "Account deletion links use their own token. Pieces are limited to the signed-in writer: someone else's piece answers 404."
-  },
-  components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT" } } },
-  security: [{ bearer: [] }],
-  paths: {
+const existingPaths = {
     "/health": {
       get: { summary: "Is the API running?", security: [], responses: { "200": json(z.object({ ok: z.boolean() }), "Running.") } }
     },
     "/api/session": {
       get: { summary: "Check the current session", responses: { "204": empty, ...errors } }
+    },
+    "/api/documents": {
+      get: {
+        summary: "List your saved PDFs and reserved bytes",
+        responses: { "200": json(documentList, "Your PDF library."), "429": limited, ...errors }
+      }
+    },
+    "/api/documents/{id}": {
+      get: {
+        summary: "Download one of your PDFs",
+        parameters: [idParam],
+        responses: { "200": { description: "The PDF.", content: pdfContent }, "404": missing, "429": limited, ...errors }
+      },
+      put: {
+        summary: "Save a PDF under a client-generated ID",
+        description: "The same name and bytes under the same ID are safe to retry. PDFs have a 25 MiB file limit and a separate 200 MiB account quota.",
+        parameters: [idParam, { name: "name", in: "query", required: true, schema: toSchema(pdfName) }],
+        requestBody: { required: true, content: pdfContent },
+        responses: {
+          "204": empty, "400": json(errorBody, "Invalid PDF or filename."), "404": missing,
+          "409": json(errorBody, "ID already in use for another PDF."),
+          "413": json(errorBody, "File size or account quota exceeded."),
+          "415": json(errorBody, "Unsupported content type."), "429": limited, ...errors
+        }
+      },
+      delete: {
+        summary: "Delete one of your PDFs and queue its file for removal",
+        parameters: [idParam],
+        responses: { "204": empty, "404": missing, "429": limited, ...errors }
+      }
     },
     "/api/export": {
       get: {
@@ -282,6 +305,39 @@ export const openApiDocument = {
           "404": json(errorBody, "No such picture for you."),
           ...errors
         }
+      }
+    }
+};
+
+export const openApiDocument = {
+  openapi: "3.0.3",
+  info: {
+    title: "Ink API",
+    version: "0.1.0",
+    description:
+      "Writer routes need a Supabase access token: click Authorize and paste it. " +
+      "Account deletion links use their own token. Pieces are limited to the signed-in writer: someone else's piece answers 404."
+  },
+  components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT" } } },
+  security: [{ bearer: [] }],
+  paths: {
+    ...existingPaths,
+    "/api/files": {
+      get: {
+        summary: "List your pictures and PDFs",
+        responses: { "200": json(fileLibraryResponse, "Your files, grouped by type."), "429": limited, ...errors }
+      }
+    },
+    "/api/files/pictures": existingPaths["/api/pictures"],
+    "/api/files/pictures/{id}": existingPaths["/api/pictures/{id}"],
+    "/api/files/pictures/{id}/uses": existingPaths["/api/pictures/{id}/uses"],
+    "/api/files/pdfs": existingPaths["/api/documents"],
+    "/api/files/pdfs/{id}": existingPaths["/api/documents/{id}"],
+    "/api/files/pdfs/{id}/uses": {
+      get: {
+        summary: "List your pieces that use this PDF",
+        parameters: [idParam],
+        responses: { "200": json(pictureUsesResponse, "The writer's pieces, possibly none."), "404": missing, "429": limited, ...errors }
       }
     }
   }

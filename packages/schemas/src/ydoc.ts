@@ -1,4 +1,6 @@
 import * as Y from "yjs";
+import { documentItem, STUDY_DOCUMENTS_FIELD } from "./documents.js";
+import { studyAttachmentDeleted } from "./studyEdits.js";
 import {
   pieceCover,
   pieceLanguage,
@@ -117,4 +119,14 @@ export function removePictureFromYdoc(ydoc: Y.Doc, id: string): boolean {
     }
   });
   return changed;
+}
+
+export function ydocDocumentIds(ydoc: Y.Doc): string[] {
+  const ids = new Set<string>();
+  for (const [id, value] of ydoc.getMap(STUDY_DOCUMENTS_FIELD)) {
+    if (studyAttachmentDeleted(ydoc, id)) continue;
+    const result = documentItem.safeParse(value);
+    if (result.success) ids.add(result.data.id.toLowerCase());
+  }
+  return [...ids];
 }

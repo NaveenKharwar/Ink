@@ -2,7 +2,9 @@ import { z } from "zod";
 import { piece } from "./piece.js";
 
 // Yjs data (binary) travels as base64. 1MB is Fastify's default body limit.
-const base64 = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, "Not base64").max(1_000_000);
+export const SYNC_BINARY_LIMIT = 750_000;
+export const SYNC_BASE64_LIMIT = 1_000_000;
+const base64 = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, "Not base64").max(SYNC_BASE64_LIMIT);
 
 // One round trip: the writer's new changes go up, whatever they are missing comes back.
 // The piece is created by its first sync, under the id the client made.

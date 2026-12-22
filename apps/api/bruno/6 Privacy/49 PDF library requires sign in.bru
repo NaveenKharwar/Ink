@@ -1,0 +1,21 @@
+meta {
+  name: PDF library requires sign in
+  type: http
+  seq: 49
+}
+
+get {
+  url: {{baseUrl}}/api/files/pdfs
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("PDF library requires sign in", () => {
+    expect(res.status).to.equal(401);
+  });
+}

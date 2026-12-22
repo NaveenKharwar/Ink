@@ -1,14 +1,16 @@
 import type { PieceStyle } from "@ink/schemas";
 import type { Editor } from "@tiptap/core";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { matchSlashQuery, slashItemsForStyle, type SlashActionId, type SlashItem } from "../editor/slash";
+import { slashMenuPosition } from "../editor/slashPosition";
 import { BulletListIcon, NumberedListIcon, PictureIcon, QuoteIcon, SceneBreakIcon } from "./icons";
 
 type Props = {
   editor: Editor | null;
   style: PieceStyle;
   onPickPicture: () => void;
+  studyPreview?: { onPDF: () => void; onSheet: () => void };
 };
 
 type MenuState = {
@@ -17,8 +19,8 @@ type MenuState = {
   items: SlashItem[];
   left: number;
   top: number;
+  width: number;
   maxH: number;
-  above: boolean;
 };
 
 function itemIcon(id: SlashActionId, style: PieceStyle) {
@@ -39,6 +41,10 @@ function itemIcon(id: SlashActionId, style: PieceStyle) {
       return <SceneBreakIcon />;
     case "picture":
       return <PictureIcon />;
+    case "pdf":
+      return <span className="font-sans text-[11px] font-semibold">PDF</span>;
+    case "rough-sheet":
+      return <span aria-hidden="true" className="font-sans text-[17px]">✎</span>;
   }
 }
 
@@ -46,8 +52,9 @@ function itemIcon(id: SlashActionId, style: PieceStyle) {
  * Slash command menu (`/`) for Notes and Story. Opens at the caret when `/` is typed
  * at the start of a line or after whitespace, and offers only blocks valid in that style.
  */
-export function SlashMenu({ editor, style, onPickPicture }: Props) {
+export function SlashMenu({ editor, style, onPickPicture, studyPreview }: Props) {
   const listId = useId();
+  const studyEnabled = Boolean(studyPreview);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [active, setActive] = useState(0);
   const dismissedFrom = useRef<number | null>(null);
@@ -61,6 +68,12 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
     if (item.id === "picture") {
       editor.chain().focus().deleteRange(range).run();
       onPickPicture();
+      return;
+    }
+    if (item.id === "pdf" || item.id === "rough-sheet") {
+      editor.chain().focus().deleteRange(range).run();
+      if (item.id === "pdf") studyPreview?.onPDF();
+      else studyPreview?.onSheet();
       return;
     }
     const chain = editor.chain().focus().deleteRange(range);
@@ -89,7 +102,7 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
     }
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor || style === "poem") {
       setMenu(null);
       return;
@@ -123,54 +136,71 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
         setMenu(null);
         return;
       }
-      const items = slashItemsForStyle(style, match.query);
+      const items = slashItemsForStyle(style, match.query, studyEnabled);
       if (items.length === 0) {
         setMenu(null);
         return;
       }
-      const coords = editor.view.coordsAtPos(from);
+      const coords = editor.view.coordsAtPos($from.pos);
       const vv = window.visualViewport;
-      const vvLeft = vv?.offsetLeft ?? 0;
-      const vvTop = vv?.offsetTop ?? 0;
-      const vvW = vv?.width ?? window.innerWidth;
-      const vvH = vv?.height ?? window.innerHeight;
-      const edge = 12;
-      // Close if the caret has scrolled outside the visible viewport.
-      if (coords.bottom < vvTop || coords.top > vvTop + vvH) {
+      const scroller = editor.view.dom.closest(".ink-editor");
+      const host = editor.view.dom.closest("[data-writing-content]");
+      const editorBounds = scroller?.getBoundingClientRect();
+      const hostBounds = host?.getBoundingClientRect();
+      const toolbar = scroller?.closest("main")?.querySelector('[role="toolbar"][aria-label="Formatting"]:not([inert])')?.getBoundingClientRect();
+      const writingBounds = editorBounds && {
+        top: editorBounds.top,
+        bottom: toolbar && toolbar.top > editorBounds.top && toolbar.top < editorBounds.bottom
+          ? toolbar.top : editorBounds.bottom,
+        left: editorBounds.left,
+        right: editorBounds.right,
+      };
+      const position = writingBounds && slashMenuPosition(
+        { top: coords.top, bottom: coords.bottom, left: coords.left, right: coords.right },
+        writingBounds,
+        { top: vv?.offsetTop ?? 0, left: vv?.offsetLeft ?? 0, width: vv?.width ?? window.innerWidth, height: vv?.height ?? window.innerHeight },
+        items.length,
+      );
+      if (!position || !hostBounds) {
         setMenu(null);
         return;
       }
-      const menuW = Math.min(248, vvW - 2 * edge);
-      const naturalH = items.length * 46 + 12;
-      const spaceBelow = vvTop + vvH - coords.bottom - edge - 6;
-      const spaceAbove = coords.top - vvTop - edge - 6;
-      const above = spaceBelow < Math.min(naturalH, 220) && spaceAbove > spaceBelow;
-      const availableH = Math.max(120, Math.min(308, above ? spaceAbove : spaceBelow));
-      const left = Math.max(vvLeft + edge, Math.min(coords.left, vvLeft + vvW - menuW - edge));
-      const top = above ? coords.top - 6 : coords.bottom + 6;
-      setMenu({ from, to: $from.pos, items, left, top, maxH: availableH, above });
+      setMenu({ from, to: $from.pos, items, ...position, left: position.left - hostBounds.left, top: position.top - hostBounds.top });
       setActive((prev) => (prev >= items.length ? 0 : prev));
     };
 
-    compute();
-    editor.on("selectionUpdate", compute);
-    editor.on("update", compute);
-    editor.on("blur", compute);
-    window.addEventListener("scroll", compute, true);
-    window.addEventListener("resize", compute);
-    const vv = window.visualViewport;
-    vv?.addEventListener("resize", compute);
-    vv?.addEventListener("scroll", compute);
-    return () => {
-      editor.off("selectionUpdate", compute);
-      editor.off("update", compute);
-      editor.off("blur", compute);
-      window.removeEventListener("scroll", compute, true);
-      window.removeEventListener("resize", compute);
-      vv?.removeEventListener("resize", compute);
-      vv?.removeEventListener("scroll", compute);
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(compute);
     };
-  }, [editor, style]);
+    compute();
+    const observer = new ResizeObserver(schedule);
+    const scroller = editor.view.dom.closest(".ink-editor");
+    if (scroller) observer.observe(scroller);
+    observer.observe(editor.view.dom);
+    editor.on("selectionUpdate", schedule);
+    editor.on("update", compute);
+    editor.on("update", schedule);
+    editor.on("blur", compute);
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", schedule);
+    vv?.addEventListener("scroll", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      editor.off("selectionUpdate", schedule);
+      editor.off("update", compute);
+      editor.off("update", schedule);
+      editor.off("blur", compute);
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      vv?.removeEventListener("resize", schedule);
+      vv?.removeEventListener("scroll", schedule);
+    };
+  }, [editor, style, studyEnabled]);
 
   // Expose listbox relationship and active option to assistive technology on the editor element.
   useEffect(() => {
@@ -200,6 +230,7 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
     if (!editor || !menu) return;
     const dom = editor.view.dom;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         e.stopPropagation();
@@ -226,17 +257,22 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
   });
 
   useEffect(() => {
-    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
+    const list = listRef.current;
+    const item = list?.querySelector(`[data-index="${active}"]`);
+    if (!list || !item) return;
+    const bounds = list.getBoundingClientRect();
+    const choice = item.getBoundingClientRect();
+    if (choice.top < bounds.top) list.scrollTop += choice.top - bounds.top;
+    else if (choice.bottom > bounds.bottom) list.scrollTop += choice.bottom - bounds.bottom;
   }, [active]);
 
-  if (!menu) return null;
+  const host = editor?.view.dom.closest("[data-writing-content]");
+  if (!menu || !host) return null;
 
   return createPortal(
     <div
-      style={{ left: menu.left, top: menu.top }}
-      className={`fixed z-40 w-[248px] overflow-hidden rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)] ${
-        menu.above ? "-translate-y-full" : ""
-      }`}
+      style={{ left: menu.left, top: menu.top, width: menu.width }}
+      className="absolute z-40 overflow-hidden rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
     >
       <ul
         ref={listRef}
@@ -271,6 +307,6 @@ export function SlashMenu({ editor, style, onPickPicture }: Props) {
         ))}
       </ul>
     </div>,
-    document.body
+    host
   );
 }

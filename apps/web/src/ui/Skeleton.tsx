@@ -118,10 +118,11 @@ export function SidebarSeasonsSkeleton() {
 function PicturesControlsSkeleton() {
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         <Skeleton className="h-8 w-14 rounded-full" />
         <Skeleton className="h-8 w-24 rounded-full" />
         <Skeleton className="h-8 w-20 rounded-full" />
+        <Skeleton className="h-8 w-16 rounded-full" />
       </div>
       <Skeleton className="h-8 w-32 rounded-md" />
     </div>
@@ -138,7 +139,7 @@ export function PictureGridSkeleton({
   withControls?: boolean;
 }) {
   return (
-    <div role="status" aria-label="Loading your pictures">
+    <div role="status" aria-label="Loading your files">
       {withControls && <PicturesControlsSkeleton />}
       <div
         style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` }}
@@ -155,7 +156,7 @@ export function PictureGridSkeleton({
 export function PictureListSkeleton() {
   const rows = ["w-28", "w-32", "w-24", "w-36"];
   return (
-    <div role="status" aria-label="Loading your pictures">
+    <div role="status" aria-label="Loading your files">
       <PicturesControlsSkeleton />
       <div className="mt-5">
         <div className="mb-2 border-b border-line pb-1.5">

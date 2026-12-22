@@ -13,7 +13,7 @@ import {
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { describeMatch, excerpt, isLoose, markLine, openingLines, searchWords } from "./fold.js";
-import { InvalidUpdateError } from "./merge.js";
+import { InvalidStoredDocumentError, InvalidUpdateError, StudyLimitError } from "./merge.js";
 import { describeNear, markNearLine, NEAR_POOL, nearest } from "./typo.js";
 import type { EmbeddingQueue } from "../embeddings/queue.js";
 import { MIN_CLOSE_SIMILARITY, type Meaning } from "../search/meaning.js";
@@ -58,7 +58,7 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
 
   // Writing goes through here: the piece is created by its first sync, and two devices'
   // edits merge (Yjs), so neither overwrites the other.
-  app.post("/api/pieces/:id/sync", async (request, reply) => {
+  app.post("/api/pieces/:id/sync", { bodyLimit: 2_000_064 }, async (request, reply) => {
     const params = idParams.safeParse(request.params);
     if (!params.success) return notFound(reply);
     const body = syncPieceInput.safeParse(request.body);
@@ -82,6 +82,13 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     } catch (err) {
       if (err instanceof InvalidUpdateError) {
         return reply.code(400).send({ error: "invalid_request", message: "The update is not valid." });
+      }
+      if (err instanceof StudyLimitError) {
+        return reply.code(413).send({ error: "study_limit", message: "This piece exceeds the Study Space sync limit." });
+      }
+      if (err instanceof InvalidStoredDocumentError) {
+        request.log.error({ pieceId: params.data.id }, "Stored piece could not be read");
+        return reply.code(409).send({ error: "stored_document_unreadable", message: "This piece could not be opened. The stored copy is unchanged." });
       }
       throw err;
     }

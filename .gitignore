@@ -20,3 +20,4 @@ __pycache__/
 logs/
 playwright-report/
 test-results/
+.lighthouseci/

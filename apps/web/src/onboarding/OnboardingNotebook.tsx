@@ -149,7 +149,7 @@ export function OnboardingNotebook({
                 onClick={() => onStepChange(index)}
                 aria-current={current ? "step" : undefined}
                 aria-label={`Step ${index + 1} of 3: ${STEP_LABELS[index]}`}
-                className={`touch-44 flex h-6 cursor-pointer items-center border-0 bg-transparent px-0.5 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
+                className={`-my-1.5 flex size-11 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`}
               >
                 <span
                   className={`block h-[3px] rounded-full transition-all duration-250 motion-reduce:transition-none ${

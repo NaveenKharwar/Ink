@@ -1,0 +1,25 @@
+meta {
+  name: PDF download rejects an invalid token
+  type: http
+  seq: 50
+}
+
+get {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: invalid-token
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("PDF download rejects an invalid token", () => {
+    expect(res.status).to.equal(401);
+  });
+}

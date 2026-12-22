@@ -10,6 +10,13 @@ import { writingExtensions } from "./extensions.ts";
 // editor's own Yjs binding writes is read back as the same document.
 const schema = getSchema(writingExtensions);
 
+test("highlight colour survives a Yjs round trip", () => {
+  const input = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "selected words", marks: [{ type: "highlight", attrs: { color: "#e8bd43" } }] }] }] };
+  const ydoc = prosemirrorJSONToYDoc(schema, input, "default");
+  assert.deepEqual(JSON.parse(JSON.stringify(ydocToEditorDoc(ydoc))), input);
+  ydoc.destroy();
+});
+
 const doc: EditorDoc = {
   type: "doc",
   content: [

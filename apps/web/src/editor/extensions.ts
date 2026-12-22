@@ -1,5 +1,5 @@
 import type { PieceStyle } from "@ink/schemas";
-import { Extension, InputRule, type Editor } from "@tiptap/core";
+import { Extension, InputRule, Mark, mergeAttributes, type Editor } from "@tiptap/core";
 import Link from "@tiptap/extension-link";
 import { BulletList, ListItem, OrderedList } from "@tiptap/extension-list";
 import Blockquote from "@tiptap/extension-blockquote";
@@ -64,8 +64,31 @@ function shiftLines(state: Editor["state"], tr: Editor["state"]["tr"], direction
  * Enter makes a new line inside the stanza. Enter on an empty line ends the stanza
  * and starts a new one (the empty line is removed).
  */
-function enter(editor: Editor): boolean {
-  // Stories and notes are written in paragraphs: Enter simply starts the next one.
+export function enter(editor: Editor): boolean {
+  if (styleOf(editor) === "notes" && editor.isActive("listItem")) {
+    const { $from, empty } = editor.state.selection;
+    if (empty && $from.parent.type.name === "paragraph" && !$from.parent.content.size) {
+      return editor.commands.liftListItem("listItem");
+    }
+  }
+  if (styleOf(editor) === "notes") {
+    const { $from, empty } = editor.state.selection;
+    if (empty && $from.parent.isTextblock) {
+      const before = $from.parent.textBetween(0, $from.parentOffset);
+      const match = /(?:^|\s)(https?:\/\/[^\s]+|www\.[^\s]+)$/i.exec(before);
+      if (match) {
+        const address = match[1];
+        const href = /^www\./i.test(address) ? `https://${address}` : address;
+        try {
+          const url = new URL(href);
+          if (url.hostname.includes(".")) {
+            const mark = editor.state.schema.marks.link;
+            if (mark) editor.view.dispatch(editor.state.tr.addMark($from.pos - address.length, $from.pos, mark.create({ href })));
+          }
+        } catch { /* Leave invalid addresses as text. */ }
+      }
+    }
+  }
   if (styleOf(editor) !== "poem") return false;
   const { state, view } = editor;
   const { $from, empty } = state.selection;
@@ -110,6 +133,13 @@ const StanzaKeys = Extension.create<Record<string, never>, { style: PieceStyle }
   name: "stanzaKeys",
   addStorage() {
     return { style: "poem" };
+  },
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        attributes: () => ({ spellcheck: String(styleOf(this.editor) === "notes") }),
+      },
+    })];
   },
   addKeyboardShortcuts() {
     return {
@@ -265,6 +295,19 @@ const QuoteBlock = Blockquote.extend({
 // Every style shares one set of nodes, so a piece can change style (and merge across devices)
 // without losing anything; what each style offers is decided by its keys, tool bar and look.
 // Undo and redo come from the Yjs collaboration extension (it only undoes your own changes).
+const TextHighlight = Mark.create({
+  name: "highlight",
+  inclusive: false,
+  addAttributes() {
+    return { color: { default: "#e8bd43", parseHTML: (element: HTMLElement) => element.getAttribute("data-color") } };
+  },
+  parseHTML() { return [{ tag: "mark[data-color]" }]; },
+  renderHTML({ HTMLAttributes }) {
+    const color = /^#[0-9a-f]{6}$/i.test(HTMLAttributes.color) ? HTMLAttributes.color : "#e8bd43";
+    return ["mark", mergeAttributes({ "data-color": color, style: `background-color: ${color}; color: #171717` }), 0];
+  }
+});
+
 export const writingExtensions = [
   Document,
   Paragraph,
@@ -272,14 +315,13 @@ export const writingExtensions = [
   HardBreak,
   Bold,
   Italic,
+  TextHighlight,
   Heading.configure({ levels: [1, 2, 3] }),
   QuoteBlock,
   HorizontalRule,
   NotesBulletList,
   NotesOrderedList,
   ListItem,
-  // Links are added from the tool bar (Notes) and open only on purpose, never by a click
-  // while writing.
   Link.configure({ openOnClick: false, autolink: false, linkOnPaste: false, defaultProtocol: "https" }),
   // Pictures (Notes); before PlainPaste so a pasted picture isn't taken as text.
   Picture,

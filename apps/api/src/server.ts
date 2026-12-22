@@ -3,12 +3,15 @@ import { mailpitMailer, resendMailer, noMailer, terminalMailer } from "./account
 import { pgAccountRepo, supabaseAccountAuth } from "./account/repo.js";
 import { buildApp } from "./app.js";
 import { pgExportRepo } from "./export/repo.js";
+import { pgPalmExperimentRepo } from "./palmCounts/routes.js";
 import { pgSessionCheck, supabaseTokenVerifier, withLiveSession } from "./auth.js";
+import { pgDocumentsRepo } from "./documents/repo.js";
+import { supabaseDocumentStore } from "./documents/store.js";
 import { createPool } from "./db.js";
 import { httpEmbeddingProvider } from "./embeddings/http.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
-import { loadEnv, resolveOnboardingRolloutAt } from "./env.js";
+import { loadEnv, palmCountsEnabled, resolveOnboardingRolloutAt } from "./env.js";
 import { fileLogStream } from "./logging.js";
 import { pgPiecesRepo } from "./pieces/repo.js";
 import { pgPicturesRepo } from "./pictures/repo.js";
@@ -51,9 +54,14 @@ const mailer = localDevAuthEnabled ? mailpitMailer()
   : env.RESEND_API_KEY ? resendMailer(env.RESEND_API_KEY)
   : development ? terminalMailer() : noMailer;
 
+const documents = pgDocumentsRepo(pool, supabaseDocumentStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY));
 const accountRepo = pgAccountRepo(pool);
 
+const palmExperimentRepo = pgPalmExperimentRepo(pool);
+const palmExperiment = palmCountsEnabled(env.PALM_EXPERIMENT_COUNTS_ENABLED, localDevAuthEnabled) ? palmExperimentRepo : undefined;
 const app = await buildApp({
+  palmExperiment,
+  documents,
   repo: pgPiecesRepo(pool),
   related: pgRelatedRepo(pool),
   pictures: { store: pictureStore, repo: pictureRepo },
@@ -110,8 +118,26 @@ const pictureSweep = setInterval(() => {
 }, 5 * 60_000);
 pictureSweep.unref();
 
+const palmSweep = setInterval(() => { void palmExperimentRepo.cleanup().catch(() => app.log.error("Palm experiment cleanup failed")); }, 60 * 60_000);
+palmSweep.unref();
+void palmExperimentRepo.cleanup().catch(() => app.log.error("Palm experiment cleanup failed"));
+
+let documentCleanup: Promise<void> | undefined;
+const sweepDocuments = () => {
+  documentCleanup ??= documents.cleanup()
+    .then((failures) => { if (failures) app.log.warn({ failures }, "PDF cleanup will retry"); })
+    .catch(() => app.log.error("PDF cleanup failed"))
+    .finally(() => { documentCleanup = undefined; });
+};
+const documentSweep = setInterval(sweepDocuments, 60_000);
+documentSweep.unref();
+sweepDocuments();
+
 app.addHook("onClose", async () => {
   clearInterval(pictureSweep);
+  clearInterval(palmSweep);
+  clearInterval(documentSweep);
+  await documentCleanup;
   await embeddings.stop();
   await pool.end();
 });

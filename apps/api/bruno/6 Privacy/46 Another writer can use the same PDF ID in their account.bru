@@ -1,0 +1,29 @@
+meta {
+  name: Another writer can use the same PDF ID in their account
+  type: http
+  seq: 46
+}
+
+put {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}?name=Independent.pdf
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+body:file {
+  file: @file(6 Privacy/sample.pdf) @contentType(application/pdf)
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Another writer can use the same PDF ID in their account", () => {
+    expect(res.status).to.equal(204);
+  });
+}

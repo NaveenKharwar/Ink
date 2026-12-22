@@ -1,5 +1,7 @@
 # Ink
 
+[![Accessibility: WCAG 2.2 AA target](./apps/web/public/accessibility-target.svg)](./docs/accessibility.md)
+
 A private place to write poems, stories and notes, and rediscover what you’ve written.
 
 > **Start writing**
@@ -29,4 +31,4 @@ Choose Poem, Story or Notes, and open Focus mode when you want just the page. Se
 - [Self-host with Docker](./docs/docker.md). Set up Supabase and sign-in, then start Ink with Docker Compose.
 - [Develop locally](./docs/development.md). Follow the setup guide for Node, pnpm and Supabase, then run `pnpm dev`.
 
-[Website](https://withink.app) · [Privacy](https://withink.app/privacy) · [How search works](./docs/search.md) · [MIT licence](./LICENSE.md) · [Contribution policy](./CONTRIBUTING.md)
+[Website](https://withink.app) · [Privacy](https://withink.app/privacy) · [How search works](./docs/search.md) · [Rough sheets](./docs/study-space.md) · [MIT licence](./LICENSE.md) · [Contribution policy](./CONTRIBUTING.md)

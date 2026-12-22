@@ -1,0 +1,26 @@
+meta {
+  name: PDF usage only lists the owner note
+  type: http
+  seq: 68
+}
+
+get {
+  url: {{baseUrl}}/api/files/pdfs/e0f420c9-d09c-4971-92a9-701f66f81c46/uses
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("PDF usage only lists the owner note", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.items.map((item) => item.id)).to.deep.equal(["0724e498-2468-4c33-bc6a-91a4dae0d5fc"]);
+  });
+}

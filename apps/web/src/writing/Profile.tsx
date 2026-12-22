@@ -145,7 +145,13 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
             <p className="mt-2 text-[13px] leading-[18px] text-ink-muted">Ink is in early release. All current features are free to use.</p>
           </Section>
           <Section>
-            <div className="text-[12px] text-ink-muted">Ink {currentAppVersion()}</div>
+            <div className="flex flex-wrap items-center gap-x-3 text-[12px] text-ink-muted">
+              <span>Ink {currentAppVersion()}</span>
+              <a href="https://github.com/NaveenKharwar/Ink/blob/main/docs/accessibility.md" target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-11 max-w-full items-center rounded-md ${focusRing}`}>
+                <img src="/accessibility-target.svg" width={224} height={22} alt="Accessibility: WCAG 2.2 AA target" className="block h-auto max-w-full" />
+                <span className="sr-only"> (accessibility evaluation, opens in a new tab)</span>
+              </a>
+            </div>
           </Section>
         </div>
       </FadeScroll>

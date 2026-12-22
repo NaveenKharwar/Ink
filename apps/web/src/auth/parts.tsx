@@ -5,8 +5,8 @@ export function Eyebrow({ children, className = "" }: { children: ReactNode; cla
   return <div className={`text-[12px] leading-4 tracking-[0.3em] text-auth-muted ${className}`}>{children}</div>;
 }
 
-export function Heading(props: Pick<ComponentProps<"h1">, "children" | "ref" | "tabIndex">) {
-  return <h1 className="m-0 max-w-[13ch] text-balance font-display text-[38px] font-normal leading-[1.12] tracking-[-0.02em] wide:text-[46px]" {...props} />;
+export function Heading({ children, ...props }: Pick<ComponentProps<"h1">, "children" | "ref" | "tabIndex">) {
+  return <h1 className="m-0 max-w-[13ch] text-balance font-display text-[38px] font-normal leading-[1.12] tracking-[-0.02em] wide:text-[46px]" {...props}>{children}</h1>;
 }
 
 // While busy, the label gives way to the loader (screen readers still hear the label).

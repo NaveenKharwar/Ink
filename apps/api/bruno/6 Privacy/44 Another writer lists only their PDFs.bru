@@ -1,0 +1,27 @@
+meta {
+  name: Another writer lists only their PDFs
+  type: http
+  seq: 44
+}
+
+get {
+  url: {{baseUrl}}/api/files/pdfs
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Another writer lists only their PDFs", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.items.some((item) => item.id === bru.interpolate("{{pictureId}}"))).to.equal(true);
+    expect(res.body.items.some((item) => item.id === bru.interpolate("{{privatePictureId}}"))).to.equal(false);
+  });
+}

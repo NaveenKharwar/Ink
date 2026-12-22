@@ -7,7 +7,7 @@ import { pieces } from "../lib/api";
 import { bufferKey } from "../lib/buffer";
 import { buffer, sync } from "../lib/localSave";
 import { onSaved } from "../lib/savedEvents";
-import { allAddress, PICTURES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
+import { allAddress, FILES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
 import { deviceTimeZone, groupBySeason, resolveSeasonSet, seasonText } from "../lib/seasons";
 import { supabase } from "../lib/supabase";
 import { NARROW_PAPER, READER_GAP, desktopLayout, sheetRoom } from "../lib/beside";
@@ -18,6 +18,7 @@ import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
 import { PicturesPage } from "./PicturesPage";
+import { usePdfThumbnailCache } from "./pdfThumbnails";
 import { NotHere } from "./NotHere";
 import { PieceView } from "./PieceView";
 import { Profile } from "./Profile";
@@ -27,7 +28,6 @@ import { Sidebar } from "./Sidebar";
 import { ProductTour } from "../onboarding/ProductTour";
 import { tourFor, type Stop } from "../onboarding/tourState";
 import { useDesktopLayout } from "./useDesktopLayout";
-import { clearPictureCountCache, usePictureCount } from "../lib/pictures";
 import { clearLibraryCache, useLibrary } from "./useLibrary";
 import { clearNoticedCache } from "./useNoticed";
 import { usePieceDates } from "./usePieceDates";
@@ -113,6 +113,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // Desktop or phone, from the app's one breakpoint (lib/layout.ts).
   const wide = useWide();
   const [view, setView] = useState<View>(viewFromAddress);
+  const pdfThumbnails = usePdfThumbnailCache(userId);
   const progress = useMemo(() => tourFor(userId), [userId]);
   const [invited, setInvited] = useState(() => invite && progress.invited());
   // The first desktop landing reveals the menu without saving an open preference.
@@ -244,7 +245,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     return onSaved(openPieceId, () => setSavedPieceId(openPieceId));
   }, [openPieceId]);
   useDocumentTitle(
-    pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Pictures", profile: "Profile", unknown: "Not here" }[view.kind]
+    pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Files", profile: "Profile", unknown: "Not here" }[view.kind]
   );
   // How the desktop screen is shared (menu, page, reading paper, panel) and which older pieces are
   // being read: all of it in one place, see useDesktopLayout.
@@ -272,7 +273,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
   const library = useLibrary(userId);
-  const pictureCount = usePictureCount(userId);
   const pieceDates = usePieceDates(openPieceId, library.items);
   // Moving to another screen adds a step to the history; narrowing All writing again replaces the
   // step, so Back leaves the list instead of undoing each choice.
@@ -296,7 +296,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   };
   const narrowAll = (next: { season: string | null; filter: PieceStatus | null; style: PieceStyle | null }) =>
     go(allAddress(next), { kind: "all", ...next }, view.kind === "all");
-  const openPictures = () => go(PICTURES, { kind: "pictures" });
+  const openPictures = () => go(FILES, { kind: "pictures" });
   // Back to writing returns to where Profile was opened from (a blank page if opened directly).
   const beforeProfile = useRef<{ address: string; view: View } | null>(null);
   const openProfile = () => {
@@ -364,7 +364,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // The desktop menu can stay open, so moving to another piece or screen fetches it too.
   const menuShown = wide ? menuVisible : pos === "menu";
   const { refresh } = library;
-  const { refresh: refreshPictures } = pictureCount;
   const didMountRefresh = useRef(false);
   useEffect(() => {
     if (!didMountRefresh.current) {
@@ -372,8 +371,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       return;
     }
     if (menuShown || view.kind === "all" || view.kind === "profile" || searchOpen) refresh();
-    if (menuShown) refreshPictures();
-  }, [menuShown, view, searchOpen, refresh, refreshPictures]);
+  }, [menuShown, view, searchOpen, refresh]);
 
   // Send what is still on the device before the token goes away (never wait more than 2s).
   const signOut = async () => {
@@ -388,7 +386,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     // The next writer must not land on this one's piece or onboarding draft.
     clearLibraryCache(userId);
     clearNoticedCache(userId);
-    clearPictureCountCache(userId);
     clearAllOnboardingDrafts();
     clearOAuthReturnPath();
     window.history.replaceState(null, "", "/");
@@ -526,7 +523,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     activeSeason: menuSeason,
     activeFilter,
     counts,
-    pictureCount: pictureCount.count,
     loaded: library.items !== null,
     failed: library.failed,
     onRetry: library.refresh,
@@ -558,6 +554,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       />
     ) : view.kind === "pictures" ? (
       <PicturesPage
+        userId={userId}
+        pdfThumbnails={pdfThumbnails}
         wide={wide}
         showMenuButton={!wide || !menuVisible}
         onMenu={onMenu}
@@ -672,9 +670,11 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const effectiveMenuVisible = wide && !inFocus && menuVisible;
 
   const onPointerDown = (e: PointerEvent) => {
+    if (!e.currentTarget.contains(e.target as Node)) { swipeStart.current = null; return; }
     swipeStart.current = useTrack && !inFocus && e.pointerType === "touch" && !typingInPage() && !searchOpen ? e.clientX : null;
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (!e.currentTarget.contains(e.target as Node)) { swipeStart.current = null; return; }
     if (swipeStart.current == null) return;
     const dx = e.clientX - swipeStart.current;
     swipeStart.current = null;
@@ -695,6 +695,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       onPointerUp={onPointerUp}
     >
       <div
+        inert={searchOpen}
         className={
           useTrack
             ? "absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
@@ -833,7 +834,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
 
       {wide && !inFocus && (
         <div
-          inert={!effectiveMenuVisible}
+          inert={searchOpen || !effectiveMenuVisible}
           className={`fixed top-3 bottom-3 left-0 z-30 flex rounded-r-panel shadow-[var(--shadow-side-l)] ${SLIDE} ${
             effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}
@@ -843,7 +844,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       )}
       {wide && (
         <div
-          inert={!desktopPanelShown}
+          inert={searchOpen || !desktopPanelShown}
           className={`fixed right-0 z-30 flex ${
             inFocus
               ? "top-0 bottom-0"

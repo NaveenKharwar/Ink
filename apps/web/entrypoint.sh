@@ -40,12 +40,18 @@ json_escape() {
 supabase_url=$(json_escape "$SUPABASE_URL")
 supabase_anon_key=$(json_escape "$SUPABASE_ANON_KEY")
 ink_version=$(json_escape "${INK_VERSION:-development}")
+palm_counts_enabled=false
+if [ "${PALM_EXPERIMENT_COUNTS_ENABLED:-false}" = "true" ]; then palm_counts_enabled=true; fi
+study_space_enabled=false
+if [ "${STUDY_SPACE_ENABLED:-false}" = "true" ]; then study_space_enabled=true; fi
 
 cat > /srv/config.js <<EOF
 window.__INK_CONFIG__ = Object.freeze({
   supabaseUrl: "$supabase_url",
   supabaseAnonKey: "$supabase_anon_key",
-  version: "$ink_version"
+  version: "$ink_version",
+  palmCountsEnabled: $palm_counts_enabled,
+  studySpaceEnabled: $study_space_enabled
 });
 EOF
 

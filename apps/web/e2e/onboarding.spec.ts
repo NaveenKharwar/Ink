@@ -146,6 +146,17 @@ test.describe("local writer journeys", () => {
     await input.fill(code.slice(0, 3) + "-" + code.slice(3));
     await page.locator("#notebook-pen-name").fill("Mira");
     await checkSharedLayout();
+    const steps = page.getByRole("navigation", { name: "Notebook opening steps" }).getByRole("button");
+    await expect(steps).toHaveCount(3);
+    const targets = await steps.evaluateAll(buttons => buttons.map(button => {
+      const { left, right, width, height } = button.getBoundingClientRect();
+      return { left, right, width, height };
+    }));
+    for (const [index, target] of targets.entries()) {
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      if (index > 0) expect(target.left).toBeGreaterThanOrEqual(targets[index - 1].right);
+    }
     expect(attempts).toBe(2);
     await button(page, "Choose colours").click();
     await page.goBack();
@@ -184,7 +195,7 @@ test.describe("local writer journeys", () => {
     await button(page, /Take a quick tour/).click();
     await expect(folio(page, 1)).toBeFocused();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("link", { name: "Pictures" })).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Files" })).toBeInViewport();
     await page.reload();
     await expect(folio(page, 2)).toBeFocused();
     await page.keyboard.press("ArrowLeft");
@@ -274,8 +285,8 @@ test.describe("local writer journeys", () => {
     expect(await page.evaluate(() => localStorage.getItem("ink-scheme"))).toBe("paper");
     await button(page, /Take a quick tour/).click();
     await button(page, "Next").click();
-    await page.getByRole("link", { name: "Pictures" }).click();
-    await expect(page).toHaveURL(/pictures/);
+    await page.getByRole("link", { name: "Files" }).click();
+    await expect(page).toHaveURL(/files/);
     await button(page, "Next").click();
     await button(page, "Next").click();
     await expect(folio(page, 4)).toBeVisible();

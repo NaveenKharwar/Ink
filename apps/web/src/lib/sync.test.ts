@@ -204,3 +204,28 @@ test("a rate-limited draft stays on the device and syncs after reopening", async
   assert.equal(textOf(server.doc), "A quiet page");
   assert.equal(await buffer.get(key), undefined);
 });
+
+test("a failed device write stays pending and a retry acknowledges only the version it writes", async () => {
+  const { createPieceSaveBuffer } = await import("../writing/pieceSaveBuffer.js");
+  let writes = 0;
+  let complete: (() => void) | undefined;
+  const local = createPieceSaveBuffer(() => {
+    writes++;
+    if (writes === 1) return Promise.reject(new Error("Quota exceeded"));
+    if (writes === 2) return new Promise<void>((resolve) => { complete = resolve; });
+    return Promise.resolve();
+  });
+
+  local.change();
+  assert.equal(await local.persist(), false);
+  assert.equal(writes, 1);
+  const retry = local.persist();
+  await Promise.resolve();
+  local.change();
+  assert.equal(local.persist(), retry);
+  complete?.();
+  assert.equal(await retry, true);
+  assert.equal(writes, 3);
+  await local.persist();
+  assert.equal(writes, 3);
+});

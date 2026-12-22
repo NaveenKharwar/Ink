@@ -13,6 +13,7 @@ const SAVE_LONG = {
   saving: "Saving…",
   saved: "Saved just now",
   device: "Saved on this device",
+  unsafe: "This device couldn’t save your latest changes. Keep this page open while Ink retries.",
   refused: "Ink couldn’t save this piece. It’s kept on this device."
 } as const;
 

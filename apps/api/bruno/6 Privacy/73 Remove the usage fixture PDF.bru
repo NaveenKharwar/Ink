@@ -1,0 +1,25 @@
+meta {
+  name: Remove the usage fixture PDF
+  type: http
+  seq: 73
+}
+
+delete {
+  url: {{baseUrl}}/api/files/pdfs/e0f420c9-d09c-4971-92a9-701f66f81c46
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Remove the usage fixture PDF", () => {
+    expect(res.status).to.equal(204);
+  });
+}

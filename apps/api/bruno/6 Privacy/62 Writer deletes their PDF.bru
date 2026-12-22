@@ -1,0 +1,25 @@
+meta {
+  name: Writer deletes their PDF
+  type: http
+  seq: 62
+}
+
+delete {
+  url: {{baseUrl}}/api/files/pdfs/{{privatePictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Writer deletes their PDF", () => {
+    expect(res.status).to.equal(204);
+  });
+}

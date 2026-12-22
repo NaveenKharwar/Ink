@@ -3,6 +3,13 @@ import type { ReactNode } from "react";
 
 type P = { size?: number };
 
+export const EraserIcon = ({ size = 16 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 20H9l-5-5a2 2 0 0 1 0-2.8l8.2-8.2a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20" />
+    <path d="M7.5 8.5l8 8" />
+  </svg>
+);
+
 export const MenuIcon = ({ size = 20 }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
     <path d="M4 7h16M4 12h16M4 17h16" />
@@ -80,6 +87,12 @@ export const PictureIcon = ({ size = 18 }: P) => (
     <rect x="3.5" y="5" width="17" height="14" rx="2" />
     <circle cx="9" cy="10" r="1.6" />
     <path d="M4 17l5-4.5 3.5 3 3-2.5L20 17" />
+  </svg>
+);
+
+export const FolderIcon = ({ size = 18 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3.5 7a2 2 0 0 1 2-2H9l2 2h7.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />
   </svg>
 );
 
@@ -209,5 +222,35 @@ export const ListIcon = ({ size = 15 }: P) => (
 export const DownloadIcon = ({ size = 15 }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 4v11m0 0-4-4m4 4 4-4M4 19h16" />
+  </svg>
+);
+
+export const PenNibIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 21l-5-6.5L9 4h6l2 10.5L12 21z" />
+    <path d="M12 21v-8" />
+    <circle cx="12" cy="11.5" r="1.4" />
+    <path d="M9 4h6" />
+  </svg>
+);
+
+export const FingerIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 12V5a2 2 0 0 1 4 0v7m0-2a2 2 0 0 1 4 0v2m0-1a2 2 0 0 1 4 0v5c0 3-2 5-5 5h-4c-2 0-3-1-4-3l-3-4a2 2 0 0 1 3-2l1 1" />
+  </svg>
+);
+
+export const HighlighterIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14.5 4.5l5 5-7.5 7.5H8.5l-1-1v-3.5l7-8z" />
+    <path d="M7.5 16l-3 3.5h5" />
+    <path d="M12.5 7l5 5" />
+  </svg>
+);
+
+export const UndoIcon = ({ size = 20 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 14L4 9l5-5" />
+    <path d="M4 9h9.5a6 6 0 0 1 0 12H11" />
   </svg>
 );

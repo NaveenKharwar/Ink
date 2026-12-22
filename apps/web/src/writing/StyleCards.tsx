@@ -95,12 +95,18 @@ export function StyleCards({ shown, wide, scrollArea, onPick, selected, onSelect
       const bottom = Math.min(editor.getBoundingClientRect().bottom, window.innerHeight);
       setRoom(Math.max(0, Math.floor(bottom - top)));
     };
-    const observer = new ResizeObserver(measure);
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(schedule);
     observer.observe(el);
     if (el.parentElement) observer.observe(el.parentElement);
     measure();
     window.addEventListener("resize", measure);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };

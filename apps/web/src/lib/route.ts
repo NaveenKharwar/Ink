@@ -1,5 +1,5 @@
 // Where the writer is: a blank page at `/`, one piece at `/p/<id>`, All writing at `/all`,
-// their Pictures at `/pictures` (one picture open at `/pictures?id=<id>`), or their Profile at `/profile`.
+// their Files at `/files` (one picture open at `/files?id=<id>`), or their Profile at `/profile`.
 // The address holds only random ids, season names, "draft" or "finished" and style names, never any writing.
 import type { PieceStatus, PieceStyle } from "@ink/schemas";
 
@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "/index.html") return { kind: "new" };
   if (/^\/all\/?$/.test(pathname)) return { kind: "all" };
-  if (/^\/pictures\/?$/.test(pathname)) return { kind: "pictures" };
+  if (/^\/(?:files|pictures)\/?$/.test(pathname)) return { kind: "pictures" };
   if (/^\/profile\/?$/.test(pathname)) return { kind: "profile" };
   const match = /^\/p\/([^/]+)\/?$/.exec(pathname);
   if (!match) return { kind: "unknown" };
@@ -31,7 +31,7 @@ export const ALL_WRITING = "/all";
 
 export const PROFILE = "/profile";
 
-export const PICTURES = "/pictures";
+export const FILES = "/files";
 
 // What All writing is narrowed to, kept in the address so Back, refresh and links keep it:
 // `/all?season=2025-winter`, `/all?filter=draft`, either with `&style=notes`. A season and
@@ -65,13 +65,13 @@ export function allAddress({ season = null, filter = null, style = null }: Parti
   return query ? `${ALL_WRITING}?${query}` : ALL_WRITING;
 }
 
-// One picture open on the Pictures page, in the query like the filters: `/pictures?id=<id>`.
+// One picture open on the Pictures page, in the query like the filters: `/files?id=<id>`.
 export function parsePictureQuery(search: string): string | null {
   const id = new URLSearchParams(search).get("id");
   return id && UUID.test(id) ? id.toLowerCase() : null;
 }
 
-export const pictureAddress = (id: string) => `${PICTURES}?id=${id}`;
+export const pictureAddress = (id: string) => `${FILES}?id=${id}`;
 
 // Search open over any page: `search` is added to that page's address (no words, ever: what the
 // writer types stays out of the address, history and logs), so a phone's Back closes it.
@@ -85,3 +85,10 @@ export function withSearch(search: string, open: boolean): string {
   return rest ? `?${rest}&search` : "?search";
 }
 
+
+export function parsePdfQuery(search: string): string | null {
+  const id = new URLSearchParams(search).get("pdf");
+  return id && UUID.test(id) ? id.toLowerCase() : null;
+}
+
+export const pdfAddress = (id: string) => `${FILES}?pdf=${id}`;

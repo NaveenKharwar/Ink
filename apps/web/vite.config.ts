@@ -1,21 +1,46 @@
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 
-export default defineConfig(({ mode }) => {
-  // The shared .env at the repo root also holds server secrets, so only the two
-  // public Supabase values are passed to the browser, one by one.
-  const env = loadEnv(mode, rootDir, "");
+// The published Excalidraw 0.18.1 package omits its license file.
+function excalidrawLicense(): Plugin {
+  const notice = readFileSync(new URL("./licenses/excalidraw-0.18.1.txt", import.meta.url), "utf8").trimEnd();
+  const heading = "## @excalidraw/excalidraw - 0.18.1 (MIT)";
   return {
-    plugins: [react(), tailwindcss()],
+    name: "ink-excalidraw-license",
+    apply: "build",
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const asset = bundle["licenses.md"];
+        if (asset?.type !== "asset" || typeof asset.source !== "string" || !asset.source.includes(heading)) {
+          this.error("Excalidraw license entry missing or version changed.");
+        }
+        if (!asset.source.includes(notice)) asset.source = asset.source.replace(heading, `${heading}\n\n${notice}`);
+        if (!asset.source.includes(notice)) this.error("Excalidraw license notice missing.");
+      },
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  // The shared .env also holds server secrets; expose public values one by one.
+  const env = loadEnv(mode, rootDir, "");
+  let localSupabase = false;
+  try { localSupabase = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(env.SUPABASE_URL).hostname); } catch {}
+  const palmCountsEnabled = env.PALM_EXPERIMENT_COUNTS_ENABLED === "true" || (env.PALM_EXPERIMENT_COUNTS_ENABLED !== "false" && mode === "development" && localSupabase);
+  return {
+    plugins: [react(), tailwindcss(), excalidrawLicense()],
     // Lists every bundled library with its license, served as /licenses.md.
     build: { license: { fileName: "licenses.md" } },
     define: {
       __SUPABASE_URL__: JSON.stringify(env.SUPABASE_URL ?? ""),
-      __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? "")
+      __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? ""),
+      __PALM_COUNTS_ENABLED__: JSON.stringify(palmCountsEnabled)
     },
     server: {
       proxy: { "/api": `http://localhost:${env.PORT || 3001}` }

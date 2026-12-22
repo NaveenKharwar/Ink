@@ -1,0 +1,29 @@
+meta {
+  name: Second writer saves a picture through Files
+  type: http
+  seq: 56
+}
+
+put {
+  url: {{baseUrl}}/api/files/pictures/{{pictureId}}
+  body: file
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+body:file {
+  file: @file(4 Pictures/sample.jpg) @contentType(image/jpeg)
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Second writer saves a picture through Files", () => {
+    expect(res.status).to.equal(204);
+  });
+}

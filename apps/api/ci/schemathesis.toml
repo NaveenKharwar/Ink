@@ -43,3 +43,29 @@ parameters."body.token" = { dictionary = "deletion_check" }
 [[operations]]
 include-name = "POST /api/account/deletion"
 parameters."body.token" = { dictionary = "deletion_confirm" }
+
+[[operations]]
+include-name = "GET /api/documents/{id}"
+parameters."path.id" = "${CONTRACT_ID}"
+
+[[operations]]
+include-name = "DELETE /api/documents/{id}"
+parameters."path.id" = "${CONTRACT_DELETE_ID}"
+
+[[operations]]
+include-name = "PUT /api/documents/{id}"
+parameters."query.name" = "Contract.pdf"
+
+[[operations]]
+include-path-regex = "^/api/files/(pictures|pdfs)/\\{id\\}(/uses)?$"
+include-method = "GET"
+parameters."path.id" = "${CONTRACT_ID}"
+
+[[operations]]
+include-path-regex = "^/api/files/(pictures|pdfs)/\\{id\\}$"
+include-method = "DELETE"
+parameters."path.id" = "${CONTRACT_DELETE_ID}"
+
+[[operations]]
+include-name = "PUT /api/files/pdfs/{id}"
+parameters."query.name" = "Contract.pdf"

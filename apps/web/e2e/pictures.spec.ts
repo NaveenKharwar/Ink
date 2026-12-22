@@ -4,11 +4,11 @@ import { expect, signIn, test } from "./watch";
 
 const SAMPLE = fileURLToPath(new URL("../../api/bruno/4 Pictures/sample.jpg", import.meta.url));
 
-test("a writer drops a cover picture, sees it on the Pictures page and deletes it", async ({ page }) => {
+test("a writer drops a cover picture, sees it on the Files page and deletes it", async ({ page }) => {
   await signIn(page);
   await page.goto("/pictures");
-  // "0 pictures", or "4 pictures · 1.3 MB" once there are some.
-  const summary = page.getByText(/^\d+ pictures?\b/);
+  // "0 files", or "4 files · 1.3 MB" once there are some.
+  const summary = page.getByText(/^\d+ files?\b/);
   const count = async () => Number((await summary.textContent())?.match(/^\d+/)?.[0] ?? -1);
   await expect(summary).toBeVisible();
   // The page is the writer's own; it needs no line saying the pictures are private.
@@ -19,9 +19,9 @@ test("a writer drops a cover picture, sees it on the Pictures page and deletes i
   // Listen before choosing the file: the uploads can finish before the crop dialog shows.
   const uploads: string[] = [];
   page.on("response", (r) => {
-    if (r.request().method() === "PUT" && r.url().includes("/api/pictures/")) uploads.push(`${r.status()} ${r.url().includes("size=small") ? "small copy" : "picture"}`);
+    if (r.request().method() === "PUT" && r.url().includes("/api/files/pictures/")) uploads.push(`${r.status()} ${r.url().includes("size=small") ? "small copy" : "picture"}`);
   });
-  const smallCopy = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/pictures\/[0-9a-f-]{36}\?size=small$/.test(r.url()));
+  const smallCopy = page.waitForResponse((r) => r.request().method() === "PUT" && /\/api\/files\/pictures\/[0-9a-f-]{36}\?size=small$/.test(r.url()));
   await page.getByRole("button", { name: "Add a cover" }).click();
   const picker = page.getByRole("dialog", { name: "Choose a cover" });
   await expect(picker).toBeVisible();
@@ -37,7 +37,7 @@ test("a writer drops a cover picture, sees it on the Pictures page and deletes i
     return transfer;
   });
   await dropArea.dispatchEvent("drop", { dataTransfer: nonPicture });
-  await expect(picker.getByRole("status")).toContainText("Ink can't open this file as a picture.");
+  await expect(picker.getByRole("status")).toContainText("Ink can't open this format.");
 
   const picture = await page.evaluateHandle((bytes) => {
     const transfer = new DataTransfer();

@@ -12,8 +12,8 @@ export type PictureProblem = "offline" | "not-a-picture" | "full" | "failed";
 // Plain words, what happened and what to do; never red (see Messages in the design system).
 export const PICTURE_MESSAGES: Record<PictureProblem, string> = {
   offline: "Pictures need a connection. Try again when you're online.",
-  "not-a-picture": "Ink can't open this file as a picture. Try a photo or an image.",
-  full: "Your pictures have used all their space. Delete some on the Pictures page to add more.",
+  "not-a-picture": "Ink can't open this format. Try a JPEG, PNG, WebP, or a photo your phone can display.",
+  full: "Your pictures have used all their space. Delete some on the Files page to add more.",
   failed: "Ink couldn't add this picture. Try again in a moment."
 };
 
@@ -32,14 +32,14 @@ export class PictureError extends Error {
 
 type Prepared = { full: Blob; small: Blob; preview: string };
 
-function draw(bitmap: ImageBitmap, max: number): HTMLCanvasElement {
+function draw(bitmap: { width: number; height: number }, source: CanvasImageSource, max: number): HTMLCanvasElement {
   const size = fitWithin(bitmap.width, bitmap.height, max);
   const canvas = document.createElement("canvas");
   canvas.width = size.width;
   canvas.height = size.height;
   const context = canvas.getContext("2d");
   if (!context) throw new PictureError("failed");
-  context.drawImage(bitmap, 0, 0, size.width, size.height);
+  context.drawImage(source, 0, 0, size.width, size.height);
   return canvas;
 }
 
@@ -63,21 +63,38 @@ async function compress(canvas: HTMLCanvasElement): Promise<Blob> {
  * never leave the device.
  */
 export async function preparePicture(file: Blob): Promise<Prepared> {
-  let bitmap: ImageBitmap;
+  let source: CanvasImageSource;
+  let dimensions: { width: number; height: number };
+  let release = () => {};
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    if (typeof createImageBitmap !== "function") throw new Error("Bitmap decoder unavailable");
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    source = bitmap;
+    dimensions = bitmap;
+    release = () => bitmap.close();
   } catch {
-    throw new PictureError("not-a-picture");
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    try {
+      image.src = url;
+      await image.decode();
+      source = image;
+      dimensions = { width: image.naturalWidth, height: image.naturalHeight };
+    } catch {
+      URL.revokeObjectURL(url);
+      throw new PictureError("not-a-picture");
+    }
+    release = () => URL.revokeObjectURL(url);
   }
   try {
-    const full = await compress(draw(bitmap, PICTURE_MAX_SIDE));
-    const small = await compress(draw(bitmap, SMALL_SIDE));
-    const tiny = draw(bitmap, PREVIEW_SIDE);
+    const full = await compress(draw(dimensions, source, PICTURE_MAX_SIDE));
+    const small = await compress(draw(dimensions, source, SMALL_SIDE));
+    const tiny = draw(dimensions, source, PREVIEW_SIDE);
     const webp = tiny.toDataURL("image/webp", 0.5);
     const preview = webp.startsWith("data:image/webp") ? webp : tiny.toDataURL("image/jpeg", 0.5);
     return { full, small, preview };
   } finally {
-    bitmap.close();
+    release();
   }
 }
 
@@ -173,14 +190,16 @@ export function usePicture(id: string | null, size: PictureSize = "full"): strin
 }
 
 /** Opens the device's photos and gives back the chosen files (empty if the writer cancels). */
-export function choosePictures(): Promise<File[]> {
+export function choosePictures(accept = "image/*"): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/*";
+    input.accept = accept;
     input.multiple = true;
-    input.addEventListener("change", () => resolve([...(input.files ?? [])]), { once: true });
-    input.addEventListener("cancel", () => resolve([]), { once: true });
+    input.style.display = "none";
+    document.body.append(input);
+    input.addEventListener("change", () => { const files = [...(input.files ?? [])]; input.remove(); resolve(files); }, { once: true });
+    input.addEventListener("cancel", () => { input.remove(); resolve([]); }, { once: true });
     input.click();
   });
 }
@@ -191,8 +210,10 @@ export function choosePicture(): Promise<File | null> {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
-    input.addEventListener("cancel", () => resolve(null), { once: true });
+    input.style.display = "none";
+    document.body.append(input);
+    input.addEventListener("change", () => { const file = input.files?.[0] ?? null; input.remove(); resolve(file); }, { once: true });
+    input.addEventListener("cancel", () => { input.remove(); resolve(null); }, { once: true });
     input.click();
   });
 }
@@ -210,40 +231,6 @@ export function forgetPicture(id: string) {
   }
 }
 
-/** The writer's pictures (the Pictures page, the picker), newest first. */
-const PICTURE_COUNT_EVENT = "ink:picture-count";
-
-function pictureCountKey(userId: string) {
-  return `ink:picture-count:${userId}`;
-}
-
-function readPictureCount(userId: string): number | null {
-  try {
-    const raw = sessionStorage.getItem(pictureCountKey(userId));
-    if (raw === null) return null;
-    const n = Number(raw);
-    return Number.isInteger(n) && n >= 0 ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-function writePictureCount(userId: string, count: number) {
-  try {
-    sessionStorage.setItem(pictureCountKey(userId), String(count));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-export function clearPictureCountCache(userId: string) {
-  try {
-    sessionStorage.removeItem(pictureCountKey(userId));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
 export function usePictureList() {
   const [items, setItems] = useState<PictureSummary[] | null>(null);
   const [totalBytes, setTotalBytes] = useState(0);
@@ -257,7 +244,6 @@ export function usePictureList() {
       setItems(list.items);
       setTotalBytes(list.totalBytes);
       setFailed(false);
-      window.dispatchEvent(new CustomEvent<number>(PICTURE_COUNT_EVENT, { detail: list.items.length }));
     } catch {
       setFailed(true);
     }
@@ -266,45 +252,6 @@ export function usePictureList() {
     void refresh();
   }, [refresh]);
   return { items, totalBytes, failed, refresh };
-}
-
-export function usePictureCount(userId: string) {
-  const [count, setCount] = useState<number | null>(() => readPictureCount(userId));
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    setCount(readPictureCount(userId));
-  }, [userId]);
-
-  useEffect(() => {
-    const onEvent = (e: Event) => {
-      const next = (e as CustomEvent<number>).detail;
-      if (typeof next === "number") {
-        setCount(next);
-        writePictureCount(userId, next);
-      }
-    };
-    window.addEventListener(PICTURE_COUNT_EVENT, onEvent);
-    return () => window.removeEventListener(PICTURE_COUNT_EVENT, onEvent);
-  }, [userId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    pictures.list().then(
-      (list) => {
-        if (cancelled) return;
-        setCount(list.items.length);
-        writePictureCount(userId, list.items.length);
-      },
-      () => undefined
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, tick]);
-
-  const refresh = useCallback(() => setTick((n) => n + 1), []);
-  return { count, refresh };
 }
 
 /** "412 KB", "3.2 MB". */

@@ -127,6 +127,7 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
           set("style", merged.meta.style);
           set("search_text", searchText(merged.meta.title, merged.text, isLoose(merged.meta.language)));
           set("picture_ids", merged.pictureIds, "::uuid[]");
+          set("document_ids", merged.documentIds, "::uuid[]");
           // Writing in a finished piece reopens it: the writer has no control for that.
           sets.push("status = 'draft'");
         }

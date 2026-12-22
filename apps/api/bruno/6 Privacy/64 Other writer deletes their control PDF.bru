@@ -1,0 +1,25 @@
+meta {
+  name: Other writer deletes their control PDF
+  type: http
+  seq: 64
+}
+
+delete {
+  url: {{baseUrl}}/api/files/pdfs/{{pictureId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("Other writer deletes their control PDF", () => {
+    expect(res.status).to.equal(204);
+  });
+}
