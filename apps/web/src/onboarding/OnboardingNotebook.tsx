@@ -70,6 +70,13 @@ const STEP_LABELS: Record<OnboardingStep, string> = {
   2: "Rediscovery"
 };
 
+export type StarterImportState = {
+  phase: "importing" | "done" | "error";
+  percent: number;
+  label: string;
+  error: string | null;
+};
+
 type Props = {
   step: OnboardingStep;
   onStepChange: (step: OnboardingStep) => void;
@@ -77,6 +84,12 @@ type Props = {
   onPenNameChange: (value: string) => void;
   scheme: Scheme;
   onSchemeChange: (scheme: Scheme) => void;
+  includeStarter: boolean;
+  onIncludeStarterChange: (include: boolean) => void;
+  importState: StarterImportState | null;
+  onRetryImport: () => void;
+  onSkipImportAndStart: () => void;
+  onStartApp: () => void;
   onComplete: () => void;
   onSkipToWriting: () => void;
   submitting: boolean;
@@ -90,6 +103,12 @@ export function OnboardingNotebook({
   onPenNameChange,
   scheme,
   onSchemeChange,
+  includeStarter,
+  onIncludeStarterChange,
+  importState,
+  onRetryImport,
+  onSkipImportAndStart,
+  onStartApp,
   onComplete,
   onSkipToWriting,
   submitting,
@@ -119,14 +138,16 @@ export function OnboardingNotebook({
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [step]);
+  }, [step, importState?.phase]);
+
+  const busy = submitting || importState?.phase === "importing";
 
   const goBack = () => {
-    if (!submitting && step > 0) onStepChange((step - 1) as OnboardingStep);
+    if (!busy && !importState && step > 0) onStepChange((step - 1) as OnboardingStep);
   };
 
   const goNext = () => {
-    if (submitting) return;
+    if (busy || importState) return;
     if (step < 2) onStepChange((step + 1) as OnboardingStep);
     else onComplete();
   };
@@ -145,7 +166,7 @@ export function OnboardingNotebook({
               <button
                 key={index}
                 type="button"
-                disabled={submitting}
+                disabled={submitting || importState !== null}
                 onClick={() => onStepChange(index)}
                 aria-current={current ? "step" : undefined}
                 aria-label={`Step ${index + 1} of 3: ${STEP_LABELS[index]}`}
@@ -177,8 +198,44 @@ export function OnboardingNotebook({
         >
           {/* Left narrative leaf */}
           <div className="mx-auto flex w-full max-w-[540px] grow shrink-0 flex-col px-6 py-5 wide:mx-0 wide:max-w-none wide:px-11 wide:py-10">
-            <div key={`leaf-${step}`} className="ink-step-enter my-auto">
-              {step === 0 && (
+            <div key={importState ? `import-${importState.phase}` : `leaf-${step}`} className="ink-step-enter my-auto">
+              {importState ? (
+                <>
+                  <h1
+                    ref={headingRef}
+                    tabIndex={-1}
+                    className={`m-0 w-fit rounded-sm font-display text-[28px] leading-[1.18] font-normal tracking-[-0.02em] text-ink [text-wrap:balance] wide:text-[38px] wide:leading-[1.18] ${focusRing}`}
+                  >
+                    {importState.phase === "done"
+                      ? "Your notebook is ready."
+                      : importState.phase === "error"
+                        ? "Couldn’t finish setup."
+                        : "Setting up your notebook."}
+                  </h1>
+                  <p className="ink-notebook-body mt-3 mb-0 max-w-[38ch] text-[15.5px] leading-[1.6] text-ink-muted [text-wrap:pretty] wide:mt-4 wide:max-w-[42ch] wide:leading-[1.65]" aria-live="polite">
+                    {importState.error ?? importState.label}
+                  </p>
+
+                  <div className="mt-7 wide:mt-9">
+                    <div
+                      role="progressbar"
+                      aria-label="Importing starter content"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={importState.percent}
+                      className="h-2 w-full overflow-hidden rounded-full bg-line"
+                    >
+                      <div
+                        className="h-full rounded-full bg-accent transition-[width] duration-300 motion-reduce:transition-none"
+                        style={{ width: `${Math.max(0, Math.min(100, importState.percent))}%` }}
+                      />
+                    </div>
+                    <p className="mt-2.5 mb-0 text-[13px] text-ink-muted tabular-nums">
+                      {importState.percent}%
+                    </p>
+                  </div>
+                </>
+              ) : step === 0 && (
                 <>
                   <h1
                     ref={headingRef}
@@ -228,7 +285,7 @@ export function OnboardingNotebook({
                 </>
               )}
 
-              {step === 1 && (
+              {!importState && step === 1 && (
                 <>
                   <h1
                     ref={headingRef}
@@ -282,7 +339,7 @@ export function OnboardingNotebook({
                 </>
               )}
 
-              {step === 2 && (
+              {!importState && step === 2 && (
                 <>
                   <h1
                     ref={headingRef}
@@ -310,6 +367,25 @@ export function OnboardingNotebook({
                     </div>
                     <PageCornerMiniature hovered={cornerHovered} />
                   </div>
+
+                  <label className="relative -mx-3 mt-5 flex min-h-[48px] cursor-pointer items-start gap-3 rounded-md px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent motion-reduce:transition-none wide:mt-7">
+                    <input
+                      id="onboarding-starter-content"
+                      type="checkbox"
+                      checked={includeStarter}
+                      disabled={submitting}
+                      onChange={(e) => onIncludeStarterChange(e.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 cursor-pointer accent-accent"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[14.5px] leading-[20px] font-medium text-ink">
+                        Start with a poem, story, and guide note
+                      </span>
+                      <span className="mt-0.5 block text-[13px] leading-[18px] text-ink-muted">
+                        Adds three removable pieces and a cover image so you can explore Ink right away.
+                      </span>
+                    </span>
+                  </label>
                 </>
               )}
             </div>
@@ -339,40 +415,77 @@ export function OnboardingNotebook({
 
               {/* Step footer actions */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line pt-3.5 wide:mt-8 wide:pt-5">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={step === 0 ? onSkipToWriting : goBack}
-                  className={`touch-44 -ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-[14px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none ${focusRing}`}
-                >
-                  {step > 0 && (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M15 6l-6 6 6 6" />
-                    </svg>
-                  )}
-                  <span>{step === 0 ? "Skip to writing" : "Back"}</span>
-                </button>
-
-                <Button
-                  look="main"
-                  disabled={submitting}
-                  aria-busy={submitting || undefined}
-                  onClick={goNext}
-                  className="ml-auto shrink-0 whitespace-nowrap px-6 text-[14.5px]"
-                >
-                  {submitting ? (
+                {importState ? (
+                  importState.phase === "error" ? (
                     <>
-                      <span className="sr-only">Open your first page</span>
-                      <Loader size={16} label="Opening your first page" tone="current" />
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={onSkipImportAndStart}
+                        className={`touch-44 -ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-[14px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none ${focusRing}`}
+                      >
+                        <span>Skip samples and start</span>
+                      </button>
+                      <Button
+                        look="main"
+                        disabled={submitting}
+                        onClick={onRetryImport}
+                        className="ml-auto shrink-0 whitespace-nowrap px-6 text-[14.5px]"
+                      >
+                        Try again
+                      </Button>
                     </>
-                  ) : step === 0 ? (
-                    "Choose colours"
-                  ) : step === 1 ? (
-                    "Meet Echoes"
+                  ) : importState.phase === "done" ? (
+                    <Button
+                      look="main"
+                      onClick={onStartApp}
+                      className="ml-auto shrink-0 whitespace-nowrap px-6 text-[14.5px]"
+                    >
+                      Start
+                    </Button>
                   ) : (
-                    "Open your first page"
-                  )}
-                </Button>
+                    <div className="ml-auto flex items-center gap-2 text-[13.5px] text-ink-muted">
+                      <Loader size={16} label="Importing starter content" tone="current" />
+                    </div>
+                  )
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={step === 0 ? onSkipToWriting : goBack}
+                      className={`touch-44 -ml-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-[14px] text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none ${focusRing}`}
+                    >
+                      {step > 0 && (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M15 6l-6 6 6 6" />
+                        </svg>
+                      )}
+                      <span>{step === 0 ? "Skip to writing" : "Back"}</span>
+                    </button>
+
+                    <Button
+                      look="main"
+                      disabled={submitting}
+                      aria-busy={submitting || undefined}
+                      onClick={goNext}
+                      className="ml-auto shrink-0 whitespace-nowrap px-6 text-[14.5px]"
+                    >
+                      {submitting ? (
+                        <>
+                          <span className="sr-only">Open your first page</span>
+                          <Loader size={16} label="Opening your first page" tone="current" />
+                        </>
+                      ) : step === 0 ? (
+                        "Choose colours"
+                      ) : step === 1 ? (
+                        "Meet Echoes"
+                      ) : (
+                        "Open your first page"
+                      )}
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -401,7 +514,7 @@ export function OnboardingNotebook({
                 </div>
               )}
 
-              {step === 1 && (
+              {!importState && step === 1 && (
                 <div key="plate-step-1" className="ink-step-enter absolute inset-0">
                   {(["paper", "night", "saffron"] as const).map((key) => {
                     const active = scheme === key;

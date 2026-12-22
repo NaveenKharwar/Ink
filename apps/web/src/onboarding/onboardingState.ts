@@ -5,6 +5,7 @@ export type OnboardingStep = 0 | 1 | 2;
 type OnboardingDraft = {
   step: OnboardingStep;
   penName: string;
+  includeStarter: boolean;
 };
 
 const KEY_PREFIX = "ink:onboarding:";
@@ -23,15 +24,16 @@ export function readOnboardingDraft(
   fallbackPenName: string,
   storage: Pick<Storage, "getItem"> | null = safeSessionStorage()
 ): OnboardingDraft {
-  const fallback: OnboardingDraft = { step: 0, penName: fallbackPenName.slice(0, PEN_NAME_LIMIT) };
+  const fallback: OnboardingDraft = { step: 0, penName: fallbackPenName.slice(0, PEN_NAME_LIMIT), includeStarter: true };
   if (!storage || !userId) return fallback;
   try {
     const raw = storage.getItem(onboardingStorageKey(userId));
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { step?: unknown; penName?: unknown };
+    const parsed = JSON.parse(raw) as { step?: unknown; penName?: unknown; includeStarter?: unknown };
     const step: OnboardingStep = parsed.step === 1 || parsed.step === 2 ? parsed.step : 0;
     const penName = typeof parsed.penName === "string" ? parsed.penName.slice(0, PEN_NAME_LIMIT) : fallback.penName;
-    return { step, penName };
+    const includeStarter = typeof parsed.includeStarter === "boolean" ? parsed.includeStarter : true;
+    return { step, penName, includeStarter };
   } catch {
     return fallback;
   }
@@ -46,7 +48,11 @@ export function writeOnboardingDraft(
   try {
     storage.setItem(
       onboardingStorageKey(userId),
-      JSON.stringify({ step: draft.step, penName: draft.penName.slice(0, PEN_NAME_LIMIT) })
+      JSON.stringify({
+        step: draft.step,
+        penName: draft.penName.slice(0, PEN_NAME_LIMIT),
+        includeStarter: draft.includeStarter
+      })
     );
   } catch {
     // Storage unavailable; onboarding still works in memory.
