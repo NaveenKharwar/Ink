@@ -1,4 +1,8 @@
 {
+  "0.12.0": [
+    "New accounts can start with a sample poem, short story, and welcome note so the notebook feels lived in from the first visit. You can turn this off during onboarding.",
+    "Echoes now requires stronger word overlap when falling back to shared words, and shows a quiet notice whenever it uses shared-word matching."
+  ],
   "0.11.1": [
     "Self-hosted setups can turn Study Space on or off with a single configuration setting."
   ],
