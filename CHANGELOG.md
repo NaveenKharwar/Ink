@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/NaveenKharwar/Ink/compare/v0.10.1...v0.11.0) (2026-12-22)
+
+
+### Features
+
+* **study:** add PDF attachments and rough sheets ([#149](https://github.com/NaveenKharwar/Ink/issues/149)) ([35346a9](https://github.com/NaveenKharwar/Ink/commit/35346a9dd36c6e5e8c1ff198fc727f6fe5028413))
+
 ## [0.10.1](https://github.com/NaveenKharwar/Ink/compare/v0.10.0...v0.10.1) (2026-12-18)
 
 
