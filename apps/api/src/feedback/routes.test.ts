@@ -438,10 +438,13 @@ test("HTML injection is escaped and email header injection is rejected", async (
 });
 
 test("active in-flight deduplication entries are never evicted while delivery is pending", async () => {
-  let releaseSend!: () => void;
+  let markStarted!: () => void;
+  const sendStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+  let releaseSend: (() => void) | undefined;
   const sent: Mail[] = [];
   const slowMailer: Mailer = {
     async send(mail) {
+      markStarted();
       await new Promise<void>((resolve) => { releaseSend = resolve; });
       sent.push(mail);
     }
@@ -452,7 +455,7 @@ test("active in-flight deduplication entries are never evicted while delivery is
     const distinctPayload = { kind: "feedback", topic: "bug", message: "Distinct feedback while full.", allowContact: false };
 
     const first = app.inject({ method: "POST", url: "/api/feedback", headers: as(ASHA), payload: firstPayload });
-    await new Promise((r) => setTimeout(r, 15));
+    await sendStarted;
     assert.equal(guard.stats().inFlightSize, 1);
 
     // Distinct request while in-flight map is at capacity fails with 503 instead of evicting the active pending entry.
@@ -463,7 +466,7 @@ test("active in-flight deduplication entries are never evicted while delivery is
     // Concurrent duplicate of the active pending entry still coalesces cleanly.
     const duplicate = app.inject({ method: "POST", url: "/api/feedback", headers: as(ASHA), payload: firstPayload });
     await new Promise((r) => setTimeout(r, 15));
-    releaseSend();
+    releaseSend?.();
 
     const [r1, r2] = await Promise.all([first, duplicate]);
     assert.equal(r1.statusCode, 204);
@@ -471,6 +474,7 @@ test("active in-flight deduplication entries are never evicted while delivery is
     assert.equal(sent.length, 1);
     assert.equal(guard.stats().inFlightSize, 0);
   } finally {
+    releaseSend?.();
     await app.close();
   }
 });
