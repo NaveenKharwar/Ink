@@ -1,4 +1,7 @@
 {
+  "0.11.1": [
+    "Self-hosted setups can turn Study Space on or off with a single configuration setting."
+  ],
   "0.11.0": [
     "Keep pictures and PDFs together in Files. Open a preview or see which notes use a file.",
     "In the Study Space preview, mark up a PDF or sketch on a rough sheet inside a note.",
