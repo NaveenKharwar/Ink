@@ -179,10 +179,13 @@ test("unexpected payload fields are rejected on both feedback and research", asy
 });
 
 test("concurrent duplicate submissions coalesce into a single email delivery", async () => {
-  let releaseSend!: () => void;
+  let markStarted!: () => void;
+  const sendStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+  let releaseSend: (() => void) | undefined;
   const sent: Mail[] = [];
   const slowMailer: Mailer = {
     async send(mail) {
+      markStarted();
       await new Promise<void>((resolve) => { releaseSend = resolve; });
       sent.push(mail);
     }
@@ -192,14 +195,14 @@ test("concurrent duplicate submissions coalesce into a single email delivery", a
     const payload = { kind: "feedback", topic: "general", message: "Double click test message.", allowContact: false };
     const first = app.inject({ method: "POST", url: "/api/feedback", headers: as(ASHA), payload });
     const second = app.inject({ method: "POST", url: "/api/feedback", headers: as(ASHA), payload });
-    // Wait a tick so both requests reach the route handler before releasing the mailer.
-    await new Promise((r) => setTimeout(r, 15));
-    releaseSend();
+    await sendStarted;
+    releaseSend?.();
     const [r1, r2] = await Promise.all([first, second]);
     assert.equal(r1.statusCode, 204);
     assert.equal(r2.statusCode, 204);
     assert.equal(sent.length, 1);
   } finally {
+    releaseSend?.();
     await app.close();
   }
 });
