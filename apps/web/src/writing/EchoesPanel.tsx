@@ -221,6 +221,11 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, t
       </div>
       <FadeScroll className={touring ? "min-h-16 grow" : "grow"}>
         {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
+        {!keptOut && found.ready && found.usingWords && !found.failed && (
+          <p role="status" aria-live="polite" className="m-0 border-b border-line px-6 py-3 text-[12.5px] leading-[1.45] text-ink-muted">
+            Matching by shared words for now. If this stays like this, tell us through Help improve Ink in Profile.
+          </p>
+        )}
         {!keptOut && found.loading && <EchoesSkeleton />}
         {!keptOut && found.failed && (
           <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">

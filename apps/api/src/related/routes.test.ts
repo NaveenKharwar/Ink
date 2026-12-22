@@ -33,6 +33,26 @@ test("pieces that share words are related, the closest first", () => {
   assert.equal(out.forgotten.length, 0);
 });
 
+test("without vectors, related ignores glue words and requires at least two shared content words", () => {
+  const current = piece(
+    A,
+    "Every monsoon evening Harish hung a lantern along the wooden jetty beside the dark harbour until the ferry returned across the rising tide",
+    "2026-09-29T00:00:00Z"
+  );
+  const unrelatedGuide = piece(
+    B,
+    "Welcome in. Pick Paper, Night, or Saffron in Profile. All writing groups your archive by season including Now, Spring, and Monsoon. Open Profile anytime to download every piece across your devices until you decide to leave.",
+    "2026-09-28T00:00:00Z"
+  );
+  const closeHarbour = piece(
+    C,
+    "Rain hammers hard on the carriage glass while the harbour lantern turns through salt mist above the dark monsoon sea and wooden jetty. Down on the pier fishing boats rock side by side in the rising tide under the coconut trees.",
+    "2026-09-27T00:00:00Z"
+  );
+  const out = rankRelated(current, [unrelatedGuide, closeHarbour], NOW);
+  assert.deepEqual(out.related.map((n) => n.id), [C]);
+});
+
 test("old pieces close enough are forgotten, closest first, at most two, and never also related", () => {
   const current = piece(A, "The kettle knew my name", "2026-09-29T00:00:00Z");
   const old = (id: string, text: string, date: string, similarity: number) => ({ ...piece(id, text, date), similarity });
@@ -419,7 +439,7 @@ test("memoryRelatedRepo excludes Hinglish symmetrically, skips Forgotten rest fo
   const app = await buildApp({ repo: pieces, related: repo, pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() }, verify });
   const resHl = await app.inject({ method: "GET", url: `/api/pieces/${HL_CUR}/related`, headers: { authorization: "Bearer token" } });
   assert.equal(resHl.statusCode, 200);
-  assert.deepEqual(resHl.json(), { related: [], forgotten: [], loose: [], looked: true, keptOut: false });
+  assert.deepEqual(resHl.json(), { related: [], forgotten: [], loose: [], looked: true, keptOut: false, usingWords: false });
 
   // Now opening an English piece still receives OLD_EN in Forgotten and NULL_CAND, never HL_CUR or HL_CAND.
   const enFound = await repo.candidates(ASHA, EN_CUR);

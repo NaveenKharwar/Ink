@@ -43,7 +43,14 @@ const searchResult = piece
   .extend({ firstLine: markedLine, match: markedLine.nullable(), titleMatch: markedLine.nullable() });
 const searchBody = z.object({ items: z.array(searchResult), close: z.array(searchResult) });
 const relatedNote = piece.pick({ id: true, title: true, language: true, style: true, createdAt: true, updatedAt: true }).extend({ lines: z.array(z.string()) });
-const relatedBody = z.object({ related: z.array(relatedNote), forgotten: z.array(relatedNote), loose: z.array(relatedNote), looked: z.boolean(), keptOut: z.boolean() });
+const relatedBody = z.object({
+  related: z.array(relatedNote),
+  forgotten: z.array(relatedNote),
+  loose: z.array(relatedNote),
+  looked: z.boolean(),
+  keptOut: z.boolean(),
+  usingWords: z.boolean().optional()
+});
 const noticedBody = z.object({ noticed: z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("returns"), note: relatedNote }),
   z.object({ kind: z.literal("repeats"), note: relatedNote, dates: z.array(z.string()) }),

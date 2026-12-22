@@ -179,6 +179,10 @@ test.describe("local writer journeys", () => {
     await expect(page.locator("#notebook-pen-name")).toHaveValue("Mira");
     await button(page, "Choose colours").click();
     await button(page, "Meet Echoes").click();
+    const starterCheckbox = page.getByRole("checkbox", { name: /Start with a poem, story, and guide note/ });
+    await expect(starterCheckbox).toBeChecked();
+    await starterCheckbox.uncheck();
+    await expect(starterCheckbox).not.toBeChecked();
     await button(page, "Open your first page").click();
     await expect(button(page, "Open menu")).toBeInViewport();
     await page.goForward();
@@ -218,6 +222,26 @@ test.describe("local writer journeys", () => {
     await openMenu(page);
     await expect(button(page, /Take a quick tour/)).toHaveCount(0);
     expect(await page.evaluate((id) => localStorage.getItem("ink:tour:" + id), user.id)).toBe("completed");
+    expect(problems).toEqual([]);
+  });
+
+  test("starter content imports with progress bar and opens All writing on Start", async ({ page, problems }) => {
+    const user = { email: randomUUID() + "@ci.test", password: randomUUID(), email_confirm: true };
+    const { id } = await fixture("users", user);
+    await password(page, user.email, user.password);
+    await button(page, "Choose colours").click();
+    await button(page, "Meet Echoes").click();
+    const starterCheckbox = page.getByRole("checkbox", { name: /Start with a poem, story, and guide note/ });
+    await expect(starterCheckbox).toBeChecked();
+    await button(page, "Open your first page").click();
+    await expect(page.getByRole("progressbar", { name: "Importing starter content" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your notebook is ready." })).toBeVisible({ timeout: 20000 });
+    await button(page, "Start").click();
+    await expect(page).toHaveURL(/\/all$/);
+    await expect(page.getByText("Last Train Past the Harbour")).toBeVisible();
+    await expect(page.getByText("The Ferryman’s Lantern")).toBeVisible();
+    await expect(page.getByText("Welcome to Ink")).toBeVisible();
+    expect(await page.evaluate((writer) => localStorage.getItem("ink:panel-open:" + writer), id)).toBe("1");
     expect(problems).toEqual([]);
   });
 
