@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { CloseIcon } from "../writing/icons";
 import { stops, type Stop } from "./tourState";
@@ -43,6 +43,8 @@ export function ProductTour({ step, wide, panel, onStep, onEnd }: Props) {
   const index = stops.indexOf(step);
   const note = notes[step];
   const card = useRef<HTMLDivElement>(null);
+  const keyState = useRef({ index, step, onStep, onEnd });
+  keyState.current = { index, step, onStep, onEnd };
   const [rect, setRect] = useState<DOMRect | null>(null);
   const target = step === "echoes" && panel && !wide ? "panel" : step;
 
@@ -115,29 +117,30 @@ export function ProductTour({ step, wide, panel, onStep, onEnd }: Props) {
     };
   }, [target, wide]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey ||
         event.ctrlKey || event.metaKey || event.shiftKey || !window.getSelection()?.isCollapsed) return;
       const origin = event.target;
       if (!(origin instanceof HTMLElement) || origin.isContentEditable || origin.closest("input, textarea, select, [role=listbox], [role=menu]")) return;
       if (document.querySelector('[aria-modal=true], [role=listbox], [role=menu]')) return;
+      const { index: currentIndex, step: currentStep, onStep: goStep, onEnd: endTour } = keyState.current;
       const inTour = card.current?.contains(origin);
       if (event.key === "Escape") {
         if (!inTour && origin.closest("[data-mobile-drawer], [data-tour=panel]")) return;
         event.preventDefault();
-        onEnd(false);
+        endTour(false);
       } else if (inTour || origin === document.body) {
-        const next = stops[index + (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0)];
-        if (next && next !== step) {
+        const next = stops[currentIndex + (event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0)];
+        if (next && next !== currentStep) {
           event.preventDefault();
-          onStep(next);
+          goStep(next);
         }
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [index, step, onStep, onEnd]);
+  }, []);
 
   return (
     <>
