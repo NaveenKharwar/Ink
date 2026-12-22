@@ -21,7 +21,7 @@ export function registerRelatedRoutes(app: FastifyInstance, repo: RelatedRepo, l
     const found = await repo.candidates(request.userId, params.data.id);
     if (!found) return notFound(reply);
     const { ranked, trace } = rankWithPicks(found.current, found.others, new Date());
-    const response: RelatedResponse = { ...ranked, keptOut: found.keptOut };
+    const response: RelatedResponse = { ...ranked, keptOut: found.keptOut, usingWords: trace.withoutVector > 0 };
     // For debugging why a piece was shown: piece ids and scores only, never any writing.
     request.log.info({ related: { piece: params.data.id, keptOut: found.keptOut, ...trace } }, "Related looked");
     await repo.markShown(request.userId, params.data.id, response.forgotten.map((note) => note.id));

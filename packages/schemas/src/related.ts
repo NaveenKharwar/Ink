@@ -10,4 +10,12 @@ export type RelatedNote = Pick<Piece, "id" | "title" | "language" | "style" | "c
 // a long while, and short loose lines. `looked` is false while the page is too short to compare,
 // so the panel can tell a new page from a piece with nothing close to it. `keptOut` is true when the
 // writer kept this piece out of Ink's memory: nothing is looked at beside it, and the panel says so.
-export type RelatedResponse = { related: RelatedNote[]; forgotten: RelatedNote[]; loose: RelatedNote[]; looked: boolean; keptOut: boolean };
+export type RelatedResponse = {
+  related: RelatedNote[];
+  forgotten: RelatedNote[];
+  loose: RelatedNote[];
+  looked: boolean;
+  keptOut: boolean;
+  /** True when one or more compared pieces have no vector yet and Echoes fell back to shared words. */
+  usingWords?: boolean;
+};

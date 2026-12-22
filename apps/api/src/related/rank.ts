@@ -37,7 +37,16 @@ export const LOOSE_MAX_CHARS = 160;
 export const MIN_WORDS = 3;
 
 const DAY = 24 * 60 * 60 * 1000;
-const COMMON = new Set(["that", "this", "with", "from", "have", "were", "they", "them", "then", "than", "what", "when", "will", "your", "into", "just", "like", "there", "their", "about", "which", "would", "could"]);
+const COMMON = new Set([
+  "that", "this", "these", "those", "with", "from", "have", "been", "being", "were", "they", "them", "then", "than",
+  "what", "when", "where", "which", "while", "will", "your", "ours", "into", "onto", "upon", "just", "like", "there",
+  "their", "about", "above", "across", "after", "again", "against", "along", "also", "although", "always", "among",
+  "another", "around", "away", "back", "because", "before", "behind", "below", "beneath", "beside", "between", "beyond",
+  "both", "could", "does", "done", "down", "during", "each", "even", "ever", "every", "here", "inside", "made", "make",
+  "many", "more", "most", "much", "near", "never", "once", "only", "other", "others", "outside", "over", "same",
+  "should", "since", "single", "some", "still", "such", "though", "through", "toward", "towards", "twice", "under",
+  "until", "very", "within", "without", "would"
+]);
 
 function wordsOf(text: string): Set<string> {
   const out = new Set<string>();
@@ -136,8 +145,9 @@ export function rankWithPicks(current: Candidate, others: Candidate[], now: Date
     .slice(0, LOOSE_LIMIT);
   const looseIds = new Set(loose.map(({ piece }) => piece.id));
 
+  const minRelatedOverlap = mine.size >= 8 ? 2 : 1;
   const related = rest
-    .filter(({ piece, overlap, similarity }) => (similarity === null ? overlap > 0 : similarity >= MIN_SIMILARITY) && !looseIds.has(piece.id))
+    .filter(({ piece, overlap, similarity }) => (similarity === null ? overlap >= minRelatedOverlap : similarity >= MIN_SIMILARITY) && !looseIds.has(piece.id))
     .sort((a, b) => b.score - a.score || b.piece.updatedAt.localeCompare(a.piece.updatedAt))
     .slice(0, RELATED_LIMIT);
 
