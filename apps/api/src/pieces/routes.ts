@@ -1,12 +1,14 @@
 import {
   fromBase64,
   listPiecesQuery,
+  restorePieceVersionInput,
   searchQuery,
   syncPieceInput,
   toBase64,
   updatePieceInput,
   type LibraryResponse,
   type ListPiecesResponse,
+  type PieceVersionsResponse,
   type SearchResponse,
   type SyncPieceOutput
 } from "@ink/schemas";
@@ -21,6 +23,7 @@ import type { PiecesRepo } from "./repo.js";
 import { tooMany, type RateLimits } from "../rate-limit.js";
 
 const idParams = z.object({ id: z.string().uuid() });
+const versionParams = z.object({ id: z.string().uuid(), versionId: z.string().uuid() });
 const uuid = z.string().uuid();
 const PG_TIMESTAMP = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)?$/;
 
@@ -198,5 +201,56 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     if (!params.success) return notFound(reply);
     if (!(await repo.remove(request.userId, params.data.id))) return notFound(reply);
     return reply.code(204).send();
+  });
+
+  app.get("/api/pieces/:id/versions", async (request, reply) => {
+    const params = idParams.safeParse(request.params);
+    if (!params.success) return notFound(reply);
+    const items = await repo.listVersions(request.userId, params.data.id);
+    if (!items) return notFound(reply);
+    const response: PieceVersionsResponse = { items };
+    return response;
+  });
+
+  app.post("/api/pieces/:id/versions", async (request, reply) => {
+    const params = idParams.safeParse(request.params);
+    if (!params.success) return notFound(reply);
+    const ok = await repo.snapshotVersion(request.userId, params.data.id);
+    if (!ok) return notFound(reply);
+    return reply.code(204).send();
+  });
+
+  app.post("/api/pieces/:id/versions/:versionId/restore", async (request, reply) => {
+    const params = versionParams.safeParse(request.params);
+    if (!params.success) return notFound(reply);
+    const body = restorePieceVersionInput.safeParse(request.body ?? {});
+    if (!body.success) return invalid(reply, body.error);
+
+    let stateVector: Uint8Array = new Uint8Array([0]);
+    if (body.data.stateVector) {
+      try {
+        stateVector = fromBase64(body.data.stateVector);
+      } catch {
+        return reply.code(400).send({ error: "invalid_request", message: "The state vector is not valid." });
+      }
+    }
+
+    let outcome;
+    try {
+      outcome = await repo.restoreVersion(request.userId, params.data.id, params.data.versionId, stateVector);
+    } catch (err) {
+      if (err instanceof InvalidUpdateError) {
+        return reply.code(400).send({ error: "invalid_request", message: "The state vector is not valid." });
+      }
+      if (err instanceof InvalidStoredDocumentError) {
+        request.log.error({ pieceId: params.data.id }, "Stored piece could not be read");
+        return reply.code(409).send({ error: "stored_document_unreadable", message: "This piece could not be opened. The stored copy is unchanged." });
+      }
+      throw err;
+    }
+    if (!outcome) return notFound(reply);
+    void embeddings.enqueue(params.data.id);
+    const response: SyncPieceOutput = { update: toBase64(outcome.update), stateVector: toBase64(outcome.stateVector), piece: outcome.piece };
+    return response;
   });
 }

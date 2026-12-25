@@ -1,8 +1,25 @@
-import type { Piece, PieceSummary, UpdatePieceInput } from "@ink/schemas";
+import {
+  versionStudyBlock,
+  type Piece,
+  type PieceSummary,
+  type PieceVersion,
+  type UpdatePieceInput,
+  type VersionReason,
+  type VersionStudyBlock
+} from "@ink/schemas";
 import type pg from "pg";
 import type { SearchWords } from "./fold.js";
 import { isLoose, searchText } from "./fold.js";
-import { mergeYdoc } from "./merge.js";
+import { applyRestoredVersion, mergeYdoc } from "./merge.js";
+import {
+  extractDocPictureIds,
+  extractStudyBlocksFromBytes,
+  hasVersionableContent,
+  selectVersionsToPrune,
+  shouldSnapshotOnSync,
+  versionContentHash,
+  VERSION_CAP
+} from "./versions.js";
 
 export type PiecePatch = UpdatePieceInput;
 export type SyncRequest = { update: Uint8Array | null; stateVector: Uint8Array };
@@ -19,6 +36,15 @@ export interface PiecesRepo {
   list(userId: string, options: { limit: number; after?: { updatedAt: string; id: string } }): Promise<ListPage>;
   get(userId: string, id: string): Promise<Piece | null>;
   update(userId: string, id: string, patch: PiecePatch): Promise<Piece | null>;
+  /** Saved earlier versions of the writer's piece, newest first. Null when not found or not theirs. */
+  listVersions(userId: string, pieceId: string): Promise<PieceVersion[] | null>;
+  /** Saves a pre_restore safety snapshot of the writer's live piece. False when not found or not theirs. */
+  snapshotVersion(userId: string, pieceId: string): Promise<boolean>;
+  /**
+   * Snapshots the live piece first, then applies a saved version's words and title as a
+   * forward Yjs update so all devices converge cleanly. Null when piece or version is not found.
+   */
+  restoreVersion(userId: string, pieceId: string, versionId: string, clientVector?: Uint8Array): Promise<SyncOutcome | null>;
   /** Every piece of the writer's, newest first; `text` may be cut short (lists show two lines). */
   library(userId: string): Promise<PieceSummary[]>;
   /** The writer's pieces holding every searched word, best first (see fold.ts). */
@@ -79,6 +105,89 @@ const PATCH_COLUMNS = {
   includeInMemory: "include_in_memory"
 } as const satisfies Record<keyof PiecePatch, string>;
 
+type VersionRow = {
+  id: string;
+  title: string | null;
+  content: Piece["content"];
+  text: string;
+  study_blocks: VersionStudyBlock[] | null;
+  reason: VersionReason;
+  created_at: Date;
+};
+
+function toVersion(row: VersionRow): PieceVersion {
+  const parsedBlocks = versionStudyBlock.array().safeParse(row.study_blocks);
+  return {
+    id: row.id,
+    title: row.title,
+    content: row.content ?? { type: "doc" },
+    text: row.text,
+    studyBlocks: parsedBlocks.success ? parsedBlocks.data : [],
+    reason: row.reason,
+    createdAt: row.created_at.toISOString()
+  };
+}
+
+async function saveVersionSnapshot(
+  client: pg.PoolClient,
+  input: {
+    pieceId: string;
+    userId: string;
+    title: string | null;
+    content: Piece["content"];
+    text: string;
+    studyBlocks: VersionStudyBlock[];
+    contentHash: string;
+    reason: VersionReason;
+    now: Date;
+    skipDuplicateCheck?: boolean;
+  }
+): Promise<void> {
+  if (!input.skipDuplicateCheck) {
+    const { rows: latest } = await client.query<{ content_hash: string }>(
+      `select content_hash from piece_versions
+       where piece_id = $1 and user_id = $2
+       order by created_at desc, id desc
+       limit 1`,
+      [input.pieceId, input.userId]
+    );
+    if (latest[0]?.content_hash === input.contentHash) return;
+  }
+
+  await client.query(
+    `insert into piece_versions (piece_id, user_id, title, content, text, study_blocks, content_hash, reason)
+     values ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)`,
+    [
+      input.pieceId,
+      input.userId,
+      input.title,
+      JSON.stringify(input.content),
+      input.text,
+      JSON.stringify(input.studyBlocks),
+      input.contentHash,
+      input.reason
+    ]
+  );
+
+  const { rows: existing } = await client.query<{ id: string; reason: VersionReason; created_at: Date }>(
+    `select id, reason, created_at from piece_versions
+     where piece_id = $1 and user_id = $2
+     order by created_at desc, id desc`,
+    [input.pieceId, input.userId]
+  );
+  const pruneIds = selectVersionsToPrune(
+    existing.map((r) => ({ id: r.id, reason: r.reason, createdAt: r.created_at })),
+    input.now,
+    VERSION_CAP
+  );
+  if (pruneIds.length > 0) {
+    await client.query(
+      "delete from piece_versions where piece_id = $1 and user_id = $2 and id = any($3::uuid[])",
+      [input.pieceId, input.userId, pruneIds]
+    );
+  }
+}
+
 export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
   return {
     async sync(userId, id, request) {
@@ -101,15 +210,69 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
             [id, userId]
           );
         }
-        const { rows } = await client.query<{ ydoc: Buffer }>(
-          "select ydoc from pieces where id = $1 and user_id = $2 for update",
+        const { rows } = await client.query<{
+          ydoc: Buffer;
+          title: string | null;
+          content: Piece["content"];
+          text: string;
+          created_at: Date;
+          updated_at: Date;
+          db_now: Date;
+        }>(
+          "select ydoc, title, content, text, created_at, updated_at, now() as db_now from pieces where id = $1 and user_id = $2 for update",
           [id, userId]
         );
         if (!rows[0]) {
           await client.query("rollback");
           return null;
         }
-        const merged = mergeYdoc(rows[0].ydoc, request.update, request.stateVector);
+        const previous = rows[0];
+        const merged = mergeYdoc(previous.ydoc, request.update, request.stateVector);
+
+        if (request.update && previous.ydoc.length > 0) {
+          const prevContent = previous.content ?? { type: "doc" };
+          const prevBlocks = extractStudyBlocksFromBytes(previous.ydoc);
+          const nextBlocks = extractStudyBlocksFromBytes(merged.state);
+          if (hasVersionableContent(previous.title, previous.text, prevContent, prevBlocks)) {
+            const { rows: latestRows } = await client.query<{ content_hash: string; text: string; created_at: Date }>(
+              `select content_hash, text, created_at from piece_versions
+               where piece_id = $1 and user_id = $2
+               order by created_at desc, id desc
+               limit 1`,
+              [id, userId]
+            );
+            const latest = latestRows[0]
+              ? { contentHash: latestRows[0].content_hash, text: latestRows[0].text, createdAt: latestRows[0].created_at }
+              : null;
+            const decision = shouldSnapshotOnSync({
+              previous: {
+                title: previous.title,
+                text: previous.text,
+                content: prevContent,
+                studyBlocks: prevBlocks,
+                createdAt: previous.created_at,
+                updatedAt: previous.updated_at
+              },
+              next: { title: merged.meta.title, text: merged.text, content: merged.content, studyBlocks: nextBlocks },
+              latest,
+              now: previous.db_now
+            });
+            if (decision) {
+              await saveVersionSnapshot(client, {
+                pieceId: id,
+                userId,
+                title: previous.title,
+                content: prevContent,
+                text: previous.text,
+                studyBlocks: prevBlocks,
+                contentHash: decision.contentHash,
+                reason: decision.reason,
+                now: previous.db_now,
+                skipDuplicateCheck: true
+              });
+            }
+          }
+        }
 
         const values: unknown[] = [id, userId];
         const sets: string[] = [];
@@ -251,13 +414,229 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
         sets.push(`${column} = $${values.length}`);
       }
       // None of these change the writing, so "last edited" stays put and Forgotten does not start over.
-      const { rows } = await db.query<PieceRow>(
-        `update pieces set ${sets.join(", ")}
-         where id = $1 and user_id = $2
-         returning ${COLUMNS}`,
-        values
+      const client = await db.connect();
+      try {
+        await client.query("begin");
+        const { rows } = await client.query<PieceRow & { ydoc: Buffer; db_now: Date }>(
+          `update pieces set ${sets.join(", ")}
+           where id = $1 and user_id = $2
+           returning ${COLUMNS}, ydoc, now() as db_now`,
+          values
+        );
+        const row = rows[0];
+        if (!row) {
+          await client.query("rollback");
+          return null;
+        }
+        const content = row.content ?? { type: "doc" };
+        const finishedBlocks = patch.status === "finished" ? extractStudyBlocksFromBytes(row.ydoc) : [];
+        if (patch.status === "finished" && hasVersionableContent(row.title, row.text, content, finishedBlocks)) {
+          await saveVersionSnapshot(client, {
+            pieceId: id,
+            userId,
+            title: row.title,
+            content,
+            text: row.text,
+            studyBlocks: finishedBlocks,
+            contentHash: versionContentHash(row.title, content, finishedBlocks),
+            reason: "finished",
+            now: row.db_now
+          });
+        }
+        await client.query("commit");
+        return toPiece(row);
+      } catch (err) {
+        await client.query("rollback").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+
+    async listVersions(userId, pieceId) {
+      const { rowCount } = await db.query("select 1 from pieces where id = $1 and user_id = $2", [pieceId, userId]);
+      if (!rowCount) return null;
+      const { rows } = await db.query<VersionRow>(
+        `select id, title, content, text, study_blocks, reason, created_at
+         from piece_versions
+         where piece_id = $1 and user_id = $2
+         order by created_at desc, id desc
+         limit $3`,
+        [pieceId, userId, VERSION_CAP]
       );
-      return rows[0] ? toPiece(rows[0]) : null;
+      return rows.map(toVersion);
+    },
+
+    async snapshotVersion(userId, pieceId) {
+      const client = await db.connect();
+      try {
+        await client.query("begin");
+        const { rows } = await client.query<{
+          ydoc: Buffer;
+          title: string | null;
+          content: Piece["content"];
+          text: string;
+          db_now: Date;
+        }>(
+          "select ydoc, title, content, text, now() as db_now from pieces where id = $1 and user_id = $2 for update",
+          [pieceId, userId]
+        );
+        const current = rows[0];
+        if (!current) {
+          await client.query("rollback");
+          return false;
+        }
+        const content = current.content ?? { type: "doc" };
+        const studyBlocks = extractStudyBlocksFromBytes(current.ydoc);
+        if (hasVersionableContent(current.title, current.text, content, studyBlocks)) {
+          await saveVersionSnapshot(client, {
+            pieceId,
+            userId,
+            title: current.title,
+            content,
+            text: current.text,
+            studyBlocks,
+            contentHash: versionContentHash(current.title, content, studyBlocks),
+            reason: "pre_restore",
+            now: current.db_now
+          });
+        }
+        await client.query("commit");
+        return true;
+      } catch (err) {
+        await client.query("rollback").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+
+    async restoreVersion(userId, pieceId, versionId, clientVector = new Uint8Array([0])) {
+      const client = await db.connect();
+      try {
+        await client.query("begin");
+        const { rows: pieceRows } = await client.query<{
+          ydoc: Buffer;
+          title: string | null;
+          content: Piece["content"];
+          text: string;
+          db_now: Date;
+        }>(
+          "select ydoc, title, content, text, now() as db_now from pieces where id = $1 and user_id = $2 for update",
+          [pieceId, userId]
+        );
+        const current = pieceRows[0];
+        if (!current) {
+          await client.query("rollback");
+          return null;
+        }
+        const { rows: versionRows } = await client.query<{
+          id: string;
+          title: string | null;
+          content: Piece["content"];
+          study_blocks: VersionStudyBlock[] | null;
+        }>(
+          `select id, title, content, study_blocks from piece_versions
+           where id = $1 and piece_id = $2 and user_id = $3`,
+          [versionId, pieceId, userId]
+        );
+        const target = versionRows[0];
+        if (!target) {
+          await client.query("rollback");
+          return null;
+        }
+
+        const currentContent = current.content ?? { type: "doc" };
+        const currentStudyBlocks = extractStudyBlocksFromBytes(current.ydoc);
+        if (hasVersionableContent(current.title, current.text, currentContent, currentStudyBlocks)) {
+          await saveVersionSnapshot(client, {
+            pieceId,
+            userId,
+            title: current.title,
+            content: currentContent,
+            text: current.text,
+            studyBlocks: currentStudyBlocks,
+            contentHash: versionContentHash(current.title, currentContent, currentStudyBlocks),
+            reason: "pre_restore",
+            now: current.db_now
+          });
+        }
+
+        const targetContent = target.content ?? { type: "doc" };
+        const candidatePictureIds = extractDocPictureIds(targetContent);
+        const allowedPictures = new Set<string>();
+        if (candidatePictureIds.length > 0) {
+          const { rows: picRows } = await client.query<{ id: string }>(
+            "select id from pictures where user_id = $1 and id = any($2::uuid[])",
+            [userId, candidatePictureIds]
+          );
+          for (const pic of picRows) allowedPictures.add(pic.id);
+        }
+
+        const targetStudyBlocks = Array.isArray(target.study_blocks) ? target.study_blocks : [];
+        const candidateDocIds = targetStudyBlocks
+          .filter((b) => b.kind === "pdf" && b.documentId)
+          .map((b) => b.documentId!);
+        const allowedDocs = new Set<string>();
+        const docMeta = new Map<string, { id: string; name: string; bytes: number }>();
+        if (candidateDocIds.length > 0) {
+          const { rows: docRows } = await client.query<{ id: string; name: string; bytes: number }>(
+            "select id, name, bytes from documents where user_id = $1 and id = any($2::uuid[])",
+            [userId, candidateDocIds]
+          );
+          for (const row of docRows) {
+            allowedDocs.add(row.id);
+            docMeta.set(row.id, { id: row.id, name: row.name, bytes: Number(row.bytes) });
+          }
+        }
+
+        const merged = applyRestoredVersion(
+          current.ydoc,
+          targetContent,
+          target.title,
+          allowedPictures,
+          clientVector,
+          targetStudyBlocks,
+          allowedDocs,
+          docMeta
+        );
+        const { rows: out } = await client.query<PieceRow>(
+          `update pieces
+           set ydoc = $3,
+               content = $4::jsonb,
+               text = $5,
+               title = $6,
+               language = $7,
+               style = $8,
+               search_text = $9,
+               picture_ids = $10::uuid[],
+               document_ids = $11::uuid[],
+               status = 'draft',
+               updated_at = now()
+           where id = $1 and user_id = $2
+           returning ${SUMMARY_COLUMNS}`,
+          [
+            pieceId,
+            userId,
+            Buffer.from(merged.state),
+            JSON.stringify(merged.content),
+            merged.text,
+            merged.meta.title,
+            merged.meta.language,
+            merged.meta.style,
+            searchText(merged.meta.title, merged.text, isLoose(merged.meta.language)),
+            merged.pictureIds,
+            merged.documentIds
+          ]
+        );
+        await client.query("commit");
+        return { piece: toSummary(out[0]!), update: merged.diff, stateVector: merged.stateVector };
+      } catch (err) {
+        await client.query("rollback").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
     }
   };
 }

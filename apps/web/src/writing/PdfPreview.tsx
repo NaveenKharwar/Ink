@@ -12,7 +12,7 @@ function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, viewport: Retur
   return page.render({ canvas, viewport, transform: [scale, 0, 0, scale, 0, 0] });
 }
 
-export async function createPdfThumbnail(file: Blob, signal: AbortSignal) {
+export async function createPdfThumbnail(file: Blob, signal: AbortSignal, maxSize = 320) {
   const [{ getDocument }, data] = await Promise.all([loadPdfRuntime(), file.arrayBuffer()]);
   signal.throwIfAborted();
   const loading = getDocument({ data, enableXfa: false });
@@ -24,8 +24,12 @@ export async function createPdfThumbnail(file: Blob, signal: AbortSignal) {
     const page = await pdf.getPage(1);
     signal.throwIfAborted();
     const viewport = page.getViewport({ scale: 1 });
+    const rawScale = maxSize / Math.max(viewport.width, viewport.height);
+    const maxDimScale = Math.min(8192 / Math.max(viewport.width, 1), 8192 / Math.max(viewport.height, 1));
+    const maxAreaScale = Math.sqrt(8_000_000 / Math.max(viewport.width * viewport.height, 1));
+    const scale = Math.min(rawScale, maxDimScale, maxAreaScale);
     const canvas = document.createElement("canvas");
-    await drawPage(page, canvas, page.getViewport({ scale: 320 / Math.max(viewport.width, viewport.height) })).promise;
+    await drawPage(page, canvas, page.getViewport({ scale })).promise;
     signal.throwIfAborted();
     return canvas.toDataURL("image/webp", 0.85);
   } finally {

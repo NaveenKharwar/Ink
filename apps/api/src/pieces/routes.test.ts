@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { fromBase64, toBase64, type Piece } from "@ink/schemas";
+import { fromBase64, toBase64, type Piece, type PieceVersion } from "@ink/schemas";
 import * as Y from "yjs";
 import { buildApp } from "../app.js";
 import { memoryPicturesRepo } from "../pictures/repo.js";
@@ -17,7 +17,8 @@ import type { EmbeddingProvider } from "../embeddings/provider.js";
 import type { EmbeddingQueue } from "../embeddings/queue.js";
 import { memoryMeaningRepo } from "../search/meaning.js";
 import { isLoose, searchText, searchWords } from "./fold.js";
-import { mergeYdoc } from "./merge.js";
+import { applyRestoredVersion, mergeYdoc } from "./merge.js";
+import { hasVersionableContent, versionContentHash } from "./versions.js";
 import type { PiecesRepo } from "./repo.js";
 import { decodeCursor, encodeCursor } from "./routes.js";
 
@@ -34,11 +35,29 @@ type Row = Omit<Piece, "content" | "text"> & { userId: string; ydoc: Uint8Array;
 
 function memoryRepo(): PiecesRepo {
   const rows = new Map<string, Row>();
+  const versions = new Map<string, Array<PieceVersion & { userId: string; contentHash: string }>>();
   const deleted = new Set<string>();
   let clock = Date.parse("2026-09-27T10:00:00.000Z");
   const tick = () => new Date((clock += 1000)).toISOString();
   const strip = ({ userId: _u, ydoc: _y, ...piece }: Row): Piece => piece;
   const summary = ({ content: _content, ...rest }: Piece) => rest;
+  const saveSnapshot = (row: Row, reason: PieceVersion["reason"]) => {
+    if (!hasVersionableContent(row.title, row.text, row.content)) return;
+    const contentHash = versionContentHash(row.title, row.content);
+    const list = versions.get(row.id) ?? [];
+    if (list[0]?.contentHash === contentHash) return;
+    list.unshift({
+      id: randomUUID(),
+      userId: row.userId,
+      title: row.title,
+      content: structuredClone(row.content),
+      text: row.text,
+      reason,
+      createdAt: tick(),
+      contentHash
+    });
+    versions.set(row.id, list.slice(0, 30));
+  };
 
   return {
     async sync(userId, id, request) {
@@ -107,6 +126,7 @@ function memoryRepo(): PiecesRepo {
       const row = rows.get(id);
       if (!row || row.userId !== userId) return false;
       rows.delete(id);
+      versions.delete(id);
       deleted.add(id);
       return true;
     },
@@ -116,7 +136,38 @@ function memoryRepo(): PiecesRepo {
       // Flags only: the title is part of the document and changes by syncing.
       const next: Row = { ...row, ...patch, updatedAt: row.updatedAt };
       rows.set(id, next);
+      if (patch.status === "finished") saveSnapshot(next, "finished");
       return strip(next);
+    },
+    async listVersions(userId, pieceId) {
+      const row = rows.get(pieceId);
+      if (!row || row.userId !== userId) return null;
+      return (versions.get(pieceId) ?? [])
+        .filter((v) => v.userId === userId)
+        .map(({ userId: _u, contentHash: _h, ...v }) => v);
+    },
+    async snapshotVersion(userId, pieceId) {
+      const row = rows.get(pieceId);
+      if (!row || row.userId !== userId) return false;
+      saveSnapshot(row, "pre_restore");
+      return true;
+    },
+    async restoreVersion(userId, pieceId, versionId, clientVector = new Uint8Array([0])) {
+      const row = rows.get(pieceId);
+      if (!row || row.userId !== userId) return null;
+      const target = (versions.get(pieceId) ?? []).find((v) => v.id === versionId && v.userId === userId);
+      if (!target) return null;
+      saveSnapshot(row, "pre_restore");
+      const merged = applyRestoredVersion(row.ydoc, target.content, target.title, new Set(), clientVector);
+      Object.assign(row, {
+        ydoc: merged.state,
+        content: merged.content,
+        text: merged.text,
+        status: "draft",
+        ...merged.meta,
+        updatedAt: tick()
+      });
+      return { piece: summary(strip(row)), update: merged.diff, stateVector: merged.stateVector };
     }
   };
 }
@@ -536,7 +587,9 @@ test("the docs page and its OpenAPI document load when docs are on", async () =>
     "/api/feedback", "/api/files", "/api/files/pdfs", "/api/files/pdfs/{id}",
     "/api/files/pdfs/{id}/uses", "/api/files/pictures", "/api/files/pictures/{id}", "/api/files/pictures/{id}/uses", "/api/library", "/api/noticed", "/api/pictures", "/api/pictures/{id}", "/api/pictures/{id}/uses",
     "/api/pieces", "/api/pieces/{id}", "/api/pieces/{id}/related",
-    "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync", "/api/search", "/api/session", "/health"
+    "/api/pieces/{id}/related/{otherId}/dismissed", "/api/pieces/{id}/sync",
+    "/api/pieces/{id}/versions", "/api/pieces/{id}/versions/{versionId}/restore",
+    "/api/search", "/api/session", "/health"
   ]);
   assert.ok(doc.paths["/api/pieces/{id}/sync"].post.requestBody.content["application/json"].schema.properties.stateVector);
 });
@@ -918,6 +971,119 @@ test("the sync route rejects an unsupported scene without overwriting the saved 
     } finally {
       fresh.ydoc.destroy();
     }
+  } finally {
+    writer.ydoc.destroy();
+    await fixture.app.close();
+  }
+});
+
+test("piece versions list and restore stay private per writer and restore via forward Yjs update", async () => {
+  const embedded: string[] = [];
+  const queue: EmbeddingQueue = { enqueue: async (id) => { embedded.push(id); }, stop: async () => undefined };
+  const fixture = await setup(memoryRepo(), fakeEmbeddingProvider(), queue);
+  const writer = device();
+  const id = randomUUID();
+  try {
+    writer.setMeta({ title: "First draft", language: "en" });
+    writer.write(["A cup beside the window."]);
+    const initial = await syncFrom(fixture, ASHA, id, writer, null);
+    assert.equal(initial.res.statusCode, 200);
+
+    // Mark finished snapshots the first draft.
+    const mark = await fixture.app.inject({
+      method: "PATCH",
+      url: `/api/pieces/${id}`,
+      headers: fixture.as(ASHA),
+      payload: { status: "finished" }
+    });
+    assert.equal(mark.statusCode, 200);
+
+    // Edit the draft on the device and sync again.
+    writer.setMeta({ title: "Rewritten draft" });
+    writer.append(" Afternoon rain.");
+    const edited = await syncFrom(fixture, ASHA, id, writer, initial.known);
+    assert.equal(edited.res.statusCode, 200);
+
+    // Unauthenticated and bad token are rejected with 401.
+    assert.equal((await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions` })).statusCode, 401);
+    assert.equal((await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: { authorization: "Bearer nope" } })).statusCode, 401);
+
+    // Another writer gets 404 for listing or snapshotting versions.
+    assert.equal((await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: fixture.as(RAVI) })).statusCode, 404);
+    assert.equal((await fixture.app.inject({ method: "POST", url: `/api/pieces/${id}/versions`, headers: fixture.as(RAVI) })).statusCode, 404);
+    assert.equal((await fixture.app.inject({ method: "POST", url: `/api/pieces/${id}/versions` })).statusCode, 401);
+    assert.equal((await fixture.app.inject({ method: "GET", url: "/api/pieces/not-a-uuid/versions", headers: fixture.as(ASHA) })).statusCode, 404);
+
+    // Owner can explicitly save a pre_restore safety snapshot (e.g. before single-part restore).
+    const snapRes = await fixture.app.inject({ method: "POST", url: `/api/pieces/${id}/versions`, headers: fixture.as(ASHA) });
+    assert.equal(snapRes.statusCode, 204);
+
+    // Owner sees both the finished version and the pre_restore snapshot.
+    const listRes = await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: fixture.as(ASHA) });
+    assert.equal(listRes.statusCode, 200);
+    const versions = listRes.json().items as PieceVersion[];
+    assert.equal(versions.length, 2);
+    const finishedVer = versions.find((v) => v.reason === "finished")!;
+    assert.equal(finishedVer.title, "First draft");
+    assert.equal(finishedVer.text, "A cup beside the window.");
+
+    // Another writer cannot restore Asha's version.
+    assert.equal(
+      (await fixture.app.inject({
+        method: "POST",
+        url: `/api/pieces/${id}/versions/${versions[0]!.id}/restore`,
+        headers: fixture.as(RAVI),
+        payload: {}
+      })).statusCode,
+      404
+    );
+
+    // Invalid base64 or malformed Yjs stateVector bytes return 400 (never 500).
+    assert.equal(
+      (await fixture.app.inject({
+        method: "POST",
+        url: `/api/pieces/${id}/versions/${versions[0]!.id}/restore`,
+        headers: fixture.as(ASHA),
+        payload: { stateVector: "not base64!!!" }
+      })).statusCode,
+      400
+    );
+    assert.equal(
+      (await fixture.app.inject({
+        method: "POST",
+        url: `/api/pieces/${id}/versions/${versions[0]!.id}/restore`,
+        headers: fixture.as(ASHA),
+        payload: { stateVector: "////" }
+      })).statusCode,
+      400
+    );
+
+    // Owner restores the earlier version; current draft is snapshotted first and forward Yjs diff merges cleanly.
+    const restoreRes = await fixture.app.inject({
+      method: "POST",
+      url: `/api/pieces/${id}/versions/${finishedVer.id}/restore`,
+      headers: fixture.as(ASHA),
+      payload: { stateVector: toBase64(Y.encodeStateVector(writer.ydoc)) }
+    });
+    assert.equal(restoreRes.statusCode, 200);
+    const restored = restoreRes.json();
+    assert.equal(restored.piece.title, "First draft");
+    assert.equal(restored.piece.text, "A cup beside the window.");
+    assert.equal(restored.piece.status, "draft");
+    assert.ok(embedded.includes(id));
+
+    // Applying the returned delta onto the open device converges to the restored version.
+    Y.applyUpdate(writer.ydoc, fromBase64(restored.update));
+    assert.equal(writer.text(), "A cup beside the window.");
+    assert.equal(writer.ydoc.getMap("meta").get("title"), "First draft");
+    assert.equal(writer.ydoc.getMap("meta").get("language"), "en");
+
+    // Pre-restore snapshot saved the rewritten draft so nothing was lost.
+    const afterList = (await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: fixture.as(ASHA) })).json().items as PieceVersion[];
+    assert.equal(afterList.length, 2);
+    assert.equal(afterList[0]!.reason, "pre_restore");
+    assert.equal(afterList[0]!.title, "Rewritten draft");
+    assert.equal(afterList[0]!.text, "A cup beside the window. Afternoon rain.");
   } finally {
     writer.ydoc.destroy();
     await fixture.app.close();

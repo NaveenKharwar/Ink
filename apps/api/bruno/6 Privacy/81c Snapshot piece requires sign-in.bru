@@ -1,0 +1,14 @@
+meta {
+  name: Snapshot piece requires sign-in
+  type: http
+  seq: 81c
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}

@@ -1,0 +1,33 @@
+meta {
+  name: First writer creates a versioned piece
+  type: http
+  seq: 74
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/sync
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "update": "AQS0vJvvDAAHAQdkZWZhdWx0AwlwYXJhZ3JhcGgHALS8m+8MAAYEALS8m+8MASFGaXJzdCB2ZXJzaW9uIHNhdmVkIG9uIHRoZSBzZXJ2ZXIoAQRtZXRhBXRpdGxlAXcOVmVyc2lvbmVkIG5vdGUA",
+    "stateVector": "AA=="
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("first writer creates a piece for version privacy checks", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.piece.text).to.equal("First version saved on the server");
+  });
+}

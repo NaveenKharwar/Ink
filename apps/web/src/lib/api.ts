@@ -8,6 +8,7 @@ import type {
   PendingDeletionResponse,
   NoticedResponse,
   Piece,
+  PieceVersionsResponse,
   RelatedResponse,
   PictureListResponse,
   PictureUsesResponse,
@@ -103,6 +104,16 @@ export const pieces = {
   },
   library: () => request<LibraryResponse>("/api/library"),
   get: (id: string) => request<Piece>(`/api/pieces/${encodeURIComponent(id)}`),
+  versions: (id: string, signal?: AbortSignal) =>
+    request<PieceVersionsResponse>(`/api/pieces/${encodeURIComponent(id)}/versions`, { signal, quiet: true }),
+  snapshotVersion: async (id: string) => {
+    await send(`/api/pieces/${encodeURIComponent(id)}/versions`, { method: "POST" });
+  },
+  restoreVersion: (id: string, versionId: string, stateVector?: string) =>
+    request<SyncPieceOutput>(`/api/pieces/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`, {
+      method: "POST",
+      body: JSON.stringify(stateVector ? { stateVector } : {})
+    }),
   // What Echoes shows beside a piece. "Not related" hides a piece beside this one for good.
   related: (id: string, signal?: AbortSignal) => request<RelatedResponse>(`/api/pieces/${encodeURIComponent(id)}/related`, { signal }),
   dismiss: async (id: string, otherId: string) => {

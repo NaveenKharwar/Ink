@@ -1,0 +1,34 @@
+meta {
+  name: First writer lists piece versions
+  type: http
+  seq: 76
+}
+
+get {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+script:post-response {
+  if (res.body && Array.isArray(res.body.items) && res.body.items.length > 0) {
+    bru.setVar("versionId", res.body.items[0].id);
+  }
+}
+
+tests {
+  test("first writer sees saved versions (positive control)", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array");
+    expect(res.body.items.length).to.be.greaterThan(0);
+    expect(res.body.items[0].text).to.equal("First version saved on the server");
+  });
+}

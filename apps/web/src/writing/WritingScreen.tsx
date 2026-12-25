@@ -17,6 +17,8 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
+import { clearHistoryPdfPreviews, HistoryScreen } from "./HistoryScreen";
+import { clearRoughSheetThumbnails } from "./RoughSheetThumbnail";
 import { PicturesPage } from "./PicturesPage";
 import { usePdfThumbnailCache } from "./pdfThumbnails";
 import { NotHere } from "./NotHere";
@@ -34,6 +36,7 @@ import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
 import { useVisibleArea } from "../lib/visibleArea";
+import { type PieceBridge } from "../lib/versionDiff";
 
 type PhonePos = "menu" | "page" | "panel" | "reader";
 
@@ -240,9 +243,23 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   }, [inFocus, focusPos, focusPanelOpen, searchOpen, tour]);
   const echoesPieceId = pieceMissing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
+  const [saveTick, setSaveTick] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [hasHistory, setHasHistory] = useState(false);
+  const [pieceBridge, setPieceBridge] = useState<PieceBridge | null>(null);
+  useEffect(() => {
+    setHistoryOpen(false);
+    setHasHistory(false);
+  }, [openPieceId, view.kind]);
+  useEffect(() => {
+    if (tour) setHistoryOpen(false);
+  }, [tour]);
   useEffect(() => {
     if (!openPieceId) return;
-    return onSaved(openPieceId, () => setSavedPieceId(openPieceId));
+    return onSaved(openPieceId, () => {
+      setSavedPieceId(openPieceId);
+      setSaveTick((n) => n + 1);
+    });
   }, [openPieceId]);
   useDocumentTitle(
     pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Files", profile: "Profile", unknown: "Not here" }[view.kind]
@@ -386,6 +403,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     // The next writer must not land on this one's piece or onboarding draft.
     clearLibraryCache(userId);
     clearNoticedCache(userId);
+    clearHistoryPdfPreviews();
+    clearRoughSheetThumbnails();
     clearAllOnboardingDrafts();
     clearOAuthReturnPath();
     window.history.replaceState(null, "", "/");
@@ -471,6 +490,26 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // a season, marks that season). A new page that is not saved yet marks Write instead, and so
   // does nothing else; until the library has loaded a piece is not known to be new, so nothing is marked.
   const pieceSaved = openPieceId !== null && library.items ? library.items.some((i) => i.id === openPieceId) : null;
+  const pieceAvailable = view.kind === "piece" && pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId);
+  // Show the History button whenever the piece has at least one saved version (including Finished).
+  useEffect(() => {
+    if (!pieceAvailable || !openPieceId || tour) {
+      setHasHistory(false);
+      return;
+    }
+    const controller = new AbortController();
+    pieces
+      .versions(openPieceId, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setHasHistory(res.items.length > 0);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setHasHistory(false);
+      });
+    return () => controller.abort();
+  }, [pieceAvailable, openPieceId, tour, saveTick]);
   const menuSeason =
     view.kind === "all"
       ? view.season
@@ -606,7 +645,37 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           library.refresh();
         }}
       />
-    ) : (
+    ) : (() => {
+      const pieceExists = pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId);
+      const rightPanelOpen = inFocus
+        ? (focusReader ? !!focusLayout?.panelVisible : focusPos === "panel")
+        : wide
+          ? shell.panelVisible
+          : pos === "panel";
+      const openPanel = () => {
+        if (inFocus) {
+          if (focusReader) {
+            const fits = desktopLayout({ viewport, menuPreferred: false, panelOpen: true, reading: tabs.length > 0, readerAway: false, flush: true }).panelVisible;
+            setFocusPanelOpen(true);
+            if (!fits) setFocusPos("panel");
+          } else {
+            setFocusPos("panel");
+          }
+        } else if (!wide) setPos("panel");
+        else if (shell.panelSteppedAside) shell.showPanel();
+        else setPanelOpen(true);
+      };
+      const closePanel = () => {
+        if (inFocus) {
+          if (focusReader) setFocusPanelOpen(false);
+          else setFocusPos("page");
+        } else if (!wide) setPos("page");
+        else {
+          shell.panelClosed();
+          setPanelOpen(false);
+        }
+      };
+      return (
       <PieceView
         key={view.target.id}
         touring={!!tour}
@@ -622,27 +691,18 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         season={pieceSeason(view.target.id)}
         dates={pieceDates}
         showMenuButton={!wide || !menuVisible}
-        panelOpen={inFocus ? (focusReader ? !!focusLayout?.panelVisible : focusPos === "panel") : wide ? shell.panelVisible : pos === "panel"}
+        panelOpen={rightPanelOpen}
         onPanelToggle={() => {
-          if (inFocus) {
-            if (focusReader) {
-              if (focusLayout?.panelVisible) {
-                setFocusPanelOpen(false);
-              } else {
-                const fits = desktopLayout({ viewport, menuPreferred: false, panelOpen: true, reading: tabs.length > 0, readerAway: false, flush: true }).panelVisible;
-                setFocusPanelOpen(true);
-                if (!fits) setFocusPos("panel");
-              }
-            } else {
-              setFocusPos((p) => (p === "page" ? "panel" : "page"));
-            }
-          } else if (!wide) setPos(pos === "panel" ? "page" : "panel");
-          else if (shell.panelSteppedAside) shell.showPanel();
-          else {
-            if (panelOpen) shell.panelClosed();
-            setPanelOpen(!panelOpen);
-          }
+          if (rightPanelOpen) closePanel();
+          else openPanel();
         }}
+        historyOpen={historyOpen}
+        onHistoryToggle={
+          pieceExists && hasHistory && !tour
+            ? () => setHistoryOpen((open) => !open)
+            : undefined
+        }
+        onBridgeChange={setPieceBridge}
         onMenu={onMenu}
         inFocus={inFocus}
         onFocusChange={(focus) => {
@@ -651,7 +711,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           requestAnimationFrame(() => pageMain.current?.querySelector<HTMLElement>('[data-tour="focus"]:not([inert] *)')?.focus({ preventScroll: true }));
         }}
       />
-    );
+      );
+    })();
 
   const search = searchOpen && (
     <SearchDialog wide={wide} recent={recent} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
@@ -695,7 +756,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       onPointerUp={onPointerUp}
     >
       <div
-        inert={searchOpen}
+        inert={searchOpen || historyOpen}
         className={
           useTrack
             ? "absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
@@ -813,6 +874,14 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                 onOpenBeside={openBeside}
                 userId={userId}
                 onDeleted={deleted}
+                onOpenHistory={
+                  hasHistory && !tour
+                    ? () => {
+                        setPos("page");
+                        setHistoryOpen(true);
+                      }
+                    : undefined
+                }
               />
             </div>
             {readerShown && (
@@ -834,7 +903,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
 
       {wide && !inFocus && (
         <div
-          inert={searchOpen || !effectiveMenuVisible}
+          inert={searchOpen || historyOpen || !effectiveMenuVisible}
           className={`fixed top-3 bottom-3 left-0 z-30 flex rounded-r-panel shadow-[var(--shadow-side-l)] ${SLIDE} ${
             effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}
@@ -844,7 +913,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       )}
       {wide && (
         <div
-          inert={searchOpen || !desktopPanelShown}
+          inert={searchOpen || historyOpen || !desktopPanelShown}
           className={`fixed right-0 z-30 flex ${
             inFocus
               ? "top-0 bottom-0"
@@ -857,7 +926,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             key={echoesPieceId ?? "none"}
             touring={!!tour}
             fullHeight={inFocus}
-            shown={desktopPanelShown}
+            shown={desktopPanelShown && !historyOpen}
             chosen={desktopPanelShown && !reading ? lastRead : null}
             pieceId={echoesPieceId}
             exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
@@ -881,6 +950,26 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             onDeleted={deleted}
           />
         </div>
+      )}
+
+      {historyOpen && echoesPieceId && !tour && (
+        <HistoryScreen
+          pieceId={echoesPieceId}
+          userId={userId}
+          pdfThumbnails={pdfThumbnails}
+          exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
+          wide={wide}
+          saveTick={saveTick}
+          pieceBridge={pieceBridge}
+          onQuietNote={setNote}
+          onExit={() => {
+            setHistoryOpen(false);
+            requestAnimationFrame(() => {
+              const target = document.querySelector<HTMLElement>('button[aria-label="History"]') ?? document.querySelector<HTMLElement>('[data-tour="echoes"]');
+              target?.focus({ preventScroll: true });
+            });
+          }}
+        />
       )}
 
       {tour && !searchOpen && (

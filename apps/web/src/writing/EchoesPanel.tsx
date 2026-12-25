@@ -4,7 +4,7 @@ import { pieces } from "../lib/api";
 import { KEPT_OUT_BODY, MEMORY_LABEL, memoryHint } from "../lib/keepOut";
 import { noteLabel, seasonColorVar } from "../lib/related";
 import { deviceTimeZone, type SeasonSet } from "../lib/seasons";
-import { ChevronIcon, CloseIcon } from "./icons";
+import { ChevronIcon, CloseIcon, HistoryIcon } from "./icons";
 import { DeletePiece } from "./DeletePiece";
 import { RelatedNoteView } from "./RelatedNoteView";
 import { useDismissals, useRelated } from "./useRelated";
@@ -38,6 +38,8 @@ type Props = {
   userId: string;
   /** The writer deleted this piece from the foot of the panel. */
   onDeleted: () => void;
+  /** Phone only: opens the flat History sheet from the piece actions foot so the narrow TopBar stays uncrowded. */
+  onOpenHistory?: () => void;
 };
 
 const focus = "focus-ring";
@@ -52,7 +54,7 @@ const linkClass =
 // nothing close is not shown at all. Below a divider the foot holds the piece's
 // own options: a switch for whether Ink remembers it, then, set apart, Delete. A kept-out piece has no
 // notes, and the panel says so.
-export function EchoesPanel({ phone = false, fullHeight = false, shown = true, touring = false, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted }: Props) {
+export function EchoesPanel({ phone = false, fullHeight = false, shown = true, touring = false, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted, onOpenHistory }: Props) {
   const found = useRelated(pieceId, exists, shown);
   const dismissals = useDismissals(pieceId);
   const [selected, setSelected] = useState<string | null>(null);
@@ -279,12 +281,20 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, t
               <span aria-live="polite" className="block text-[12px] leading-4 text-ink-muted">{memoryHint(keptOut)}</span>
             </MenuRow>
           )}
-          {found.onServer && (
-            <>
-              {(found.known || keptOut) && <MenuDivider />}
-              <DeletePiece pieceId={pieceId} userId={userId} onDeleted={onDeleted} />
-            </>
-          )}
+              {phone && onOpenHistory && exists && (
+                <>
+                  {(found.known || keptOut) && <MenuDivider />}
+                  <MenuRow tone="muted" icon={<HistoryIcon size={16} />} onClick={onOpenHistory}>
+                    <span className="block text-ink">Version history</span>
+                  </MenuRow>
+                </>
+              )}
+              {found.onServer && (
+                <>
+                  {(found.known || keptOut || (phone && onOpenHistory && exists)) && <MenuDivider />}
+                  <DeletePiece pieceId={pieceId} userId={userId} onDeleted={onDeleted} />
+                </>
+              )}
         </MenuFoot>
       )}
     </aside>

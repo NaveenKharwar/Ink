@@ -1,6 +1,6 @@
 import type { PieceLanguage, PieceStyle } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
-import { CloudIcon, FocusIcon, MenuIcon } from "./icons";
+import { CloudIcon, FocusIcon, HistoryIcon, MenuIcon } from "./icons";
 import { ConnectionsButton } from "./ConnectionsButton";
 import { Dropdown } from "./Dropdown";
 import { STYLES } from "./StyleCards";
@@ -38,6 +38,10 @@ type Props = {
   panelOpen: boolean;
   /** Opens the panel, or closes it if it is open. */
   onPanelToggle: () => void;
+  /** Piece history tab is open in the right panel (desktop icon state). */
+  historyOpen?: boolean;
+  /** Opens or toggles the History tab on desktop when the piece exists on the server. */
+  onHistoryToggle?: () => void;
   /** ☰: always on phone; on desktop while the menu is closed. */
   showMenuButton: boolean;
   onMenu: () => void;
@@ -64,6 +68,8 @@ export function TopBar({
   save,
   panelOpen,
   onPanelToggle,
+  historyOpen = false,
+  onHistoryToggle,
   showMenuButton,
   onMenu,
   note,
@@ -127,6 +133,22 @@ export function TopBar({
             align="end"
             display={<span className="font-medium">{SHORT[language]}</span>}
           />
+        )}
+        {wide && onHistoryToggle && (
+          <button
+            type="button"
+            onClick={onHistoryToggle}
+            aria-label="History"
+            aria-pressed={historyOpen}
+            title={historyOpen ? "Hide history" : "History"}
+            className={`${iconButton} touch-44 h-9 w-9 border ${
+              historyOpen
+                ? "border-accent/30 bg-accent-soft text-accent"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <HistoryIcon />
+          </button>
         )}
         <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} />
         {onFocus && (

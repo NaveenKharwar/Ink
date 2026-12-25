@@ -9,6 +9,10 @@ type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: str
 const thumbnails = new Map<string, Promise<Thumbnail>>();
 const limit = 24;
 
+export function clearRoughSheetThumbnails() {
+  thumbnails.clear();
+}
+
 function loadThumbnail(key: string, scene: string, maxSize: number): Promise<Thumbnail> {
   const existing = thumbnails.get(key);
   if (existing) {

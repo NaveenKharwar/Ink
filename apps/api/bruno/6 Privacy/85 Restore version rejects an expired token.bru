@@ -1,0 +1,32 @@
+meta {
+  name: Restore version rejects an expired token
+  type: http
+  seq: 85
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions/{{versionId}}/restore
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{process.env.EXPIRED_TOKEN}}
+}
+
+body:json {
+  {
+    "stateVector": "AA=="
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("restore version rejects an expired token", () => {
+    expect(bru.interpolate("{{process.env.EXPIRED_TOKEN}}").split(".")).to.have.length(3);
+    expect(res.status).to.equal(401);
+  });
+}

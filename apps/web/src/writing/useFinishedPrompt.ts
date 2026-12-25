@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type * as Y from "yjs";
 import { pieces } from "../lib/api";
 import { spotFor } from "../lib/finishedPrompt";
+import { announceSaved } from "../lib/savedEvents";
 import { REMOTE, type SaveState } from "./usePieceSave";
 
 /**
@@ -31,6 +32,7 @@ export function useFinishedPrompt(pieceId: string, ydoc: Y.Doc, options: { finis
       return;
     }
     setFinished(next);
+    if (next) announceSaved(pieceId);
   }, [pieceId, finished]);
 
   const saved = options.save === "saved" || options.save === "idle";

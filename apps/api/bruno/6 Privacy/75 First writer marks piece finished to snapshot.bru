@@ -1,0 +1,32 @@
+meta {
+  name: First writer marks piece finished to snapshot
+  type: http
+  seq: 75
+}
+
+patch {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "status": "finished"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("marking finished creates a saved version", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.status).to.equal("finished");
+  });
+}

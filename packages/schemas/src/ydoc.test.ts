@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import { docToPlainText } from "./text.js";
 import { fromBase64, toBase64 } from "./bytes.js";
-import { removePictureFromYdoc, ydocPictureIds, ydocToEditorDoc, ydocToMeta } from "./ydoc.js";
+import { applyBlockToYdoc, applyEditorDocToYdoc, filterEditorDocPictures, removePictureFromYdoc, ydocPictureIds, ydocToEditorDoc, ydocToMeta } from "./ydoc.js";
 
 // Builds a document the way the editor's Yjs binding stores it.
 function build() {
@@ -147,4 +147,74 @@ test("a removal made elsewhere merges into a device's copy", () => {
   removePictureFromYdoc(server, COVER);
   Y.applyUpdate(device, Y.encodeStateAsUpdate(server, Y.encodeStateVector(device)));
   assert.deepEqual(ydocPictureIds(device), [INLINE]);
+});
+
+test("applying a restored document round-trips formatting, preserves piece settings and converges across devices", () => {
+  const original = build();
+  const snapshot = ydocToEditorDoc(original);
+
+  const deviceA = new Y.Doc();
+  const metaA = deviceA.getMap("meta");
+  metaA.set("title", "Newer title");
+  metaA.set("style", "story");
+  metaA.set("language", "hi");
+  metaA.set("cover", { id: COVER, crop: CROP });
+  const p = new Y.XmlElement("paragraph");
+  deviceA.getXmlFragment("default").push([p]);
+  p.push([new Y.XmlText("Completely different newer words")]);
+
+  const deviceB = new Y.Doc();
+  Y.applyUpdate(deviceB, Y.encodeStateAsUpdate(deviceA));
+
+  // Server applies the older snapshot as a forward update onto deviceA's state.
+  const server = new Y.Doc();
+  Y.applyUpdate(server, Y.encodeStateAsUpdate(deviceA));
+  applyEditorDocToYdoc(server, snapshot, "Monsoon");
+
+  // Both devices merge the forward update cleanly.
+  const delta = Y.encodeStateAsUpdate(server, Y.encodeStateVector(deviceB));
+  Y.applyUpdate(deviceB, delta);
+
+  assert.deepEqual(ydocToEditorDoc(deviceB), snapshot);
+  assert.deepEqual(ydocToMeta(deviceB), { title: "Monsoon", language: "hi", style: "story" });
+  assert.deepEqual(deviceB.getMap("meta").get("cover"), { id: COVER, crop: CROP });
+});
+
+test("filtering pictures removes deleted picture nodes while keeping surviving ones and text", () => {
+  const doc = ydocToEditorDoc(withPictures());
+  const filtered = filterEditorDocPictures(doc, new Set([COVER]));
+  const serialized = JSON.stringify(filtered);
+  assert.ok(!serialized.includes(INLINE));
+  assert.ok(serialized.includes(COVER));
+  assert.ok(docToPlainText(filtered).startsWith("Night trains"));
+});
+
+test("applying a single block replaces or inserts only that stanza and keeps others intact", () => {
+  const ydoc = new Y.Doc();
+  applyEditorDocToYdoc(ydoc, {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "First stanza" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Edited second stanza" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Third stanza" }] }
+    ]
+  });
+
+  assert.equal(
+    applyBlockToYdoc(ydoc, { type: "paragraph", content: [{ type: "text", text: "Original second stanza" }] }, 1, "replace"),
+    true
+  );
+  assert.equal(
+    docToPlainText(ydocToEditorDoc(ydoc)),
+    "First stanza\n\nOriginal second stanza\n\nThird stanza"
+  );
+
+  assert.equal(
+    applyBlockToYdoc(ydoc, { type: "paragraph", content: [{ type: "text", text: "Inserted stanza" }] }, 2, "insert"),
+    true
+  );
+  assert.equal(
+    docToPlainText(ydocToEditorDoc(ydoc)),
+    "First stanza\n\nOriginal second stanza\n\nInserted stanza\n\nThird stanza"
+  );
 });

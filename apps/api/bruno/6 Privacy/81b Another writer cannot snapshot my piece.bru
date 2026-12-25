@@ -1,0 +1,18 @@
+meta {
+  name: Another writer cannot snapshot my piece
+  type: http
+  seq: 81b
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 404
+}

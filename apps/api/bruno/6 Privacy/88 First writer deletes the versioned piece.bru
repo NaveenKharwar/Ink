@@ -1,0 +1,25 @@
+meta {
+  name: First writer deletes the versioned piece
+  type: http
+  seq: 88
+}
+
+delete {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+tests {
+  test("deleting the versioned piece succeeds", () => {
+    expect(res.status).to.equal(204);
+  });
+}
