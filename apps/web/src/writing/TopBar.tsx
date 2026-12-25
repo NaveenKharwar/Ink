@@ -109,22 +109,6 @@ export function TopBar({
             </span>
           </>
         )}
-        {wide && onHistoryToggle && (
-          <button
-            type="button"
-            onClick={onHistoryToggle}
-            aria-label="History"
-            aria-pressed={historyOpen}
-            title={historyOpen ? "Hide history" : "History"}
-            className={`${iconButton} touch-44 h-9 w-9 border ${
-              historyOpen
-                ? "border-accent/30 bg-accent-soft text-accent"
-                : "border-transparent text-ink-muted hover:text-ink"
-            }`}
-          >
-            <HistoryIcon />
-          </button>
-        )}
         {style && (
           <Dropdown
             label="Writing style"
@@ -149,6 +133,22 @@ export function TopBar({
             align="end"
             display={<span className="font-medium">{SHORT[language]}</span>}
           />
+        )}
+        {wide && onHistoryToggle && (
+          <button
+            type="button"
+            onClick={onHistoryToggle}
+            aria-label="History"
+            aria-pressed={historyOpen}
+            title={historyOpen ? "Hide history" : "History"}
+            className={`${iconButton} touch-44 h-9 w-9 border ${
+              historyOpen
+                ? "border-accent/30 bg-accent-soft text-accent"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
+          >
+            <HistoryIcon />
+          </button>
         )}
         <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} />
         {onFocus && (
