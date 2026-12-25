@@ -168,7 +168,9 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(viewer).toBeVisible();
   await viewer.getByRole("button", { name: "Delete PDF", exact: true }).click();
   await viewer.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(viewer).toBeHidden();
   await expect(savedFile).toHaveCount(0);
+  await expect(page).toHaveURL(/\/files$/);
   await page.goto(noteUrl);
   await expect(page.getByText("Study source.pdf. This PDF was deleted or is unavailable.")).toBeVisible();
 });
