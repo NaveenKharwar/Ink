@@ -115,8 +115,12 @@ export function TopBar({
             onClick={onHistoryToggle}
             aria-label="History"
             aria-pressed={historyOpen}
-            title="History"
-            className={`${iconButton} touch-44 h-9 w-9 ${historyOpen ? "bg-accent-soft text-accent" : "text-ink-muted hover:text-ink"}`}
+            title={historyOpen ? "Hide history" : "History"}
+            className={`${iconButton} touch-44 h-9 w-9 border ${
+              historyOpen
+                ? "border-accent/30 bg-accent-soft text-accent"
+                : "border-transparent text-ink-muted hover:text-ink"
+            }`}
           >
             <HistoryIcon />
           </button>

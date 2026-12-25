@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EditorDoc } from "@ink/schemas";
-import { diffVersionBlocks, diffWords, findLiveBlockTarget, formatVersionTime } from "./versionDiff";
+import { buildFullPaperDiff, diffVersionBlocks, diffWords, findLiveBlockTarget, formatVersionTime } from "./versionDiff";
 
 const doc = (...paragraphs: string[]): EditorDoc => ({
   type: "doc",
@@ -74,4 +74,23 @@ test("diffVersionBlocks stays bounded on very large documents", () => {
   assert.equal(diff.blocks.length, 2);
   assert.equal(diff.blocks[0]!.oldText, "Paragraph 50");
   assert.equal(diff.blocks[1]!.oldText, "Paragraph 550");
+});
+
+test("buildFullPaperDiff preserves unchanged context alongside added, modified and removed blocks", () => {
+  const older = { title: "Morning", content: doc("First paragraph", "Second paragraph old", "Removed paragraph") };
+  const newer = { title: "Evening", content: doc("Added intro", "First paragraph", "Second paragraph new") };
+
+  const full = buildFullPaperDiff(older, newer);
+  assert.equal(full.title.status, "changed");
+  assert.equal(full.changeCount, 4);
+  assert.deepEqual(
+    full.blocks.map((b) => b.status),
+    ["added", "same", "modified", "removed"]
+  );
+  assert.equal(full.blocks[1]!.status === "same" ? full.blocks[1]!.text : "", "First paragraph");
+
+  const identical = buildFullPaperDiff(newer, newer);
+  assert.equal(identical.changeCount, 0);
+  assert.equal(identical.title.status, "same");
+  assert.equal(identical.blocks.every((b) => b.status === "same"), true);
 });

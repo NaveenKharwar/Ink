@@ -17,6 +17,7 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
+import { HistoryScreen } from "./HistoryScreen";
 import { PicturesPage } from "./PicturesPage";
 import { usePdfThumbnailCache } from "./pdfThumbnails";
 import { NotHere } from "./NotHere";
@@ -34,7 +35,7 @@ import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
 import { useVisibleArea } from "../lib/visibleArea";
-import type { PieceBridge } from "../lib/versionDiff";
+import { buildFullPaperDiff, type PieceBridge } from "../lib/versionDiff";
 
 type PhonePos = "menu" | "page" | "panel" | "reader";
 
@@ -242,13 +243,15 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const echoesPieceId = pieceMissing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
   const [saveTick, setSaveTick] = useState(0);
-  const [panelTab, setPanelTab] = useState<"echoes" | "history">("echoes");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [hasHistory, setHasHistory] = useState(false);
   const [pieceBridge, setPieceBridge] = useState<PieceBridge | null>(null);
   useEffect(() => {
-    setPanelTab("echoes");
+    setHistoryOpen(false);
+    setHasHistory(false);
   }, [openPieceId, view.kind]);
   useEffect(() => {
-    if (tour) setPanelTab("echoes");
+    if (tour) setHistoryOpen(false);
   }, [tour]);
   useEffect(() => {
     if (!openPieceId) return;
@@ -484,6 +487,35 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // a season, marks that season). A new page that is not saved yet marks Write instead, and so
   // does nothing else; until the library has loaded a piece is not known to be new, so nothing is marked.
   const pieceSaved = openPieceId !== null && library.items ? library.items.some((i) => i.id === openPieceId) : null;
+  const pieceAvailable = view.kind === "piece" && pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId);
+  // Hide the History button/row when the piece has no saved versions that differ from the live draft.
+  useEffect(() => {
+    if (!pieceAvailable || !openPieceId || tour) {
+      setHasHistory(false);
+      return;
+    }
+    const controller = new AbortController();
+    pieces
+      .versions(openPieceId, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const live = pieceBridge?.snapshot() ?? null;
+        const anyDiff = res.items.some(
+          (v) =>
+            !live ||
+            buildFullPaperDiff(
+              { title: v.title, content: v.content },
+              { title: live.title, content: live.content }
+            ).changeCount > 0
+        );
+        setHasHistory(anyDiff);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setHasHistory(false);
+      });
+    return () => controller.abort();
+  }, [pieceAvailable, openPieceId, tour, saveTick, pieceBridge]);
   const menuSeason =
     view.kind === "all"
       ? view.season
@@ -665,29 +697,15 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         season={pieceSeason(view.target.id)}
         dates={pieceDates}
         showMenuButton={!wide || !menuVisible}
-        panelOpen={rightPanelOpen && panelTab === "echoes"}
+        panelOpen={rightPanelOpen}
         onPanelToggle={() => {
-          if (rightPanelOpen && panelTab === "history") {
-            setPanelTab("echoes");
-            return;
-          }
           if (rightPanelOpen) closePanel();
-          else {
-            setPanelTab("echoes");
-            openPanel();
-          }
+          else openPanel();
         }}
-        historyOpen={rightPanelOpen && panelTab === "history"}
+        historyOpen={historyOpen}
         onHistoryToggle={
-          pieceExists && !tour
-            ? () => {
-                if (rightPanelOpen && panelTab === "history") {
-                  closePanel();
-                } else {
-                  setPanelTab("history");
-                  openPanel();
-                }
-              }
+          pieceExists && hasHistory && !tour
+            ? () => setHistoryOpen((open) => !open)
             : undefined
         }
         onBridgeChange={setPieceBridge}
@@ -744,7 +762,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       onPointerUp={onPointerUp}
     >
       <div
-        inert={searchOpen}
+        inert={searchOpen || historyOpen}
         className={
           useTrack
             ? "absolute top-0 left-0 flex h-full transition-transform duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
@@ -862,11 +880,14 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                 onOpenBeside={openBeside}
                 userId={userId}
                 onDeleted={deleted}
-                tab={panelTab}
-                onTabChange={setPanelTab}
-                pieceBridge={pieceBridge}
-                onQuietNote={setNote}
-                saveTick={saveTick}
+                onOpenHistory={
+                  hasHistory && !tour
+                    ? () => {
+                        setPos("page");
+                        setHistoryOpen(true);
+                      }
+                    : undefined
+                }
               />
             </div>
             {readerShown && (
@@ -888,7 +909,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
 
       {wide && !inFocus && (
         <div
-          inert={searchOpen || !effectiveMenuVisible}
+          inert={searchOpen || historyOpen || !effectiveMenuVisible}
           className={`fixed top-3 bottom-3 left-0 z-30 flex rounded-r-panel shadow-[var(--shadow-side-l)] ${SLIDE} ${
             effectiveMenuVisible ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[calc(var(--sheet-width)+12px)] opacity-0"
           }`}
@@ -898,7 +919,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       )}
       {wide && (
         <div
-          inert={searchOpen || !desktopPanelShown}
+          inert={searchOpen || historyOpen || !desktopPanelShown}
           className={`fixed right-0 z-30 flex ${
             inFocus
               ? "top-0 bottom-0"
@@ -911,7 +932,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             key={echoesPieceId ?? "none"}
             touring={!!tour}
             fullHeight={inFocus}
-            shown={desktopPanelShown}
+            shown={desktopPanelShown && !historyOpen}
             chosen={desktopPanelShown && !reading ? lastRead : null}
             pieceId={echoesPieceId}
             exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
@@ -933,13 +954,26 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             onOpenBeside={openBeside}
             userId={userId}
             onDeleted={deleted}
-            tab={panelTab}
-            onTabChange={setPanelTab}
-            pieceBridge={pieceBridge}
-            onQuietNote={setNote}
-            saveTick={saveTick}
           />
         </div>
+      )}
+
+      {historyOpen && echoesPieceId && !tour && (
+        <HistoryScreen
+          pieceId={echoesPieceId}
+          exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
+          wide={wide}
+          saveTick={saveTick}
+          pieceBridge={pieceBridge}
+          onQuietNote={setNote}
+          onExit={() => {
+            setHistoryOpen(false);
+            requestAnimationFrame(() => {
+              const target = document.querySelector<HTMLElement>('button[aria-label="History"]') ?? document.querySelector<HTMLElement>('[data-tour="echoes"]');
+              target?.focus({ preventScroll: true });
+            });
+          }}
+        />
       )}
 
       {tour && !searchOpen && (

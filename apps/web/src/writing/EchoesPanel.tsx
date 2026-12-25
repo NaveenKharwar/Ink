@@ -4,12 +4,10 @@ import { pieces } from "../lib/api";
 import { KEPT_OUT_BODY, MEMORY_LABEL, memoryHint } from "../lib/keepOut";
 import { noteLabel, seasonColorVar } from "../lib/related";
 import { deviceTimeZone, type SeasonSet } from "../lib/seasons";
-import { ChevronIcon, CloseIcon } from "./icons";
+import { ChevronIcon, CloseIcon, HistoryIcon } from "./icons";
 import { DeletePiece } from "./DeletePiece";
-import { PieceHistory } from "./PieceHistory";
 import { RelatedNoteView } from "./RelatedNoteView";
 import { useDismissals, useRelated } from "./useRelated";
-import type { PieceBridge } from "../lib/versionDiff";
 import { FadeScroll } from "../ui/FadeScroll";
 import { MenuDivider, MenuFoot, MenuRow, MenuSwitch } from "../ui/MenuRow";
 import { EchoesSkeleton } from "../ui/Skeleton";
@@ -40,12 +38,8 @@ type Props = {
   userId: string;
   /** The writer deleted this piece from the foot of the panel. */
   onDeleted: () => void;
-  /** Active view inside the right sheet: Echoes or piece History. */
-  tab?: "echoes" | "history";
-  onTabChange?: (tab: "echoes" | "history") => void;
-  pieceBridge?: PieceBridge | null;
-  onQuietNote?: (text: string) => void;
-  saveTick?: number;
+  /** Phone only: opens the flat History sheet from the piece actions foot so the narrow TopBar stays uncrowded. */
+  onOpenHistory?: () => void;
 };
 
 const focus = "focus-ring";
@@ -60,7 +54,7 @@ const linkClass =
 // nothing close is not shown at all. Below a divider the foot holds the piece's
 // own options: a switch for whether Ink remembers it, then, set apart, Delete. A kept-out piece has no
 // notes, and the panel says so.
-export function EchoesPanel({ phone = false, fullHeight = false, shown = true, touring = false, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted, tab = "echoes", onTabChange, pieceBridge = null, onQuietNote, saveTick = 0 }: Props) {
+export function EchoesPanel({ phone = false, fullHeight = false, shown = true, touring = false, chosen = null, pieceId, dates = null, exists, seasonSet, reading = [], onClose, onOpenBeside, userId, onDeleted, onOpenHistory }: Props) {
   const found = useRelated(pieceId, exists, shown);
   const dismissals = useDismissals(pieceId);
   const [selected, setSelected] = useState<string | null>(null);
@@ -192,9 +186,6 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, t
     );
   };
 
-  const showTabs = Boolean(pieceId && exists && onTabChange && !touring);
-  const activeTab = showTabs ? tab : "echoes";
-
   // Also true on a new page that is not saved yet (nothing asked, nothing loading): never a bare panel.
   const empty = !keptOut && !found.loading && !found.failed && sections.length === 0;
 
@@ -218,49 +209,9 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, t
       }`}
     >
       <div className={`flex shrink-0 items-center justify-between border-b border-line pr-3 pl-6 ${phone ? "h-[52px]" : "h-14"}`}>
-        {showTabs ? (
-          <>
-            <h2 id="echoes-heading" className="sr-only">
-              {activeTab === "history" ? "History" : "Echoes"}
-            </h2>
-            <div role="tablist" aria-label="Panel view" className="flex h-full items-stretch gap-5">
-              {(["echoes", "history"] as const).map((item) => {
-                const on = activeTab === item;
-                return (
-                  <button
-                    key={item}
-                    id={`panel-tab-${item}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    aria-controls="panel-tabpanel"
-                    tabIndex={on ? 0 : -1}
-                    onClick={() => onTabChange?.(item)}
-                    onKeyDown={(e) => {
-                      let next: "echoes" | "history" | null = null;
-                      if (e.key === "ArrowLeft" || e.key === "ArrowRight") next = item === "echoes" ? "history" : "echoes";
-                      else if (e.key === "Home") next = "echoes";
-                      else if (e.key === "End") next = "history";
-                      if (!next) return;
-                      e.preventDefault();
-                      onTabChange?.(next);
-                      e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`#panel-tab-${next}`)?.focus();
-                    }}
-                    className={`flex cursor-pointer items-center border-0 border-b-2 bg-transparent p-0 font-display text-[16px] leading-[22px] font-medium transition-colors duration-150 motion-reduce:transition-none ${
-                      on ? "border-ink text-ink" : "border-transparent text-ink-muted hover:text-ink"
-                    } ${focus}`}
-                  >
-                    {item === "echoes" ? "Echoes" : "History"}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        ) : (
-          <h2 id="echoes-heading" className="m-0 font-display text-[17px] leading-[22px] font-medium text-ink">
-            Echoes
-          </h2>
-        )}
+        <h2 id="echoes-heading" className="m-0 font-display text-[17px] leading-[22px] font-medium text-ink">
+          Echoes
+        </h2>
         <button
           type="button"
           onClick={onClose}
@@ -270,104 +221,82 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, t
           <CloseIcon />
         </button>
       </div>
-      <div
-        role={showTabs ? "tabpanel" : undefined}
-        id={showTabs ? "panel-tabpanel" : undefined}
-        aria-labelledby={showTabs ? `panel-tab-${activeTab}` : undefined}
-        className="flex min-h-0 grow flex-col"
-      >
-      {activeTab === "history" && pieceId ? (
-        <>
-          <FadeScroll className="grow">
-            <PieceHistory
-              pieceId={pieceId}
-              exists={exists}
-              shown={shown}
-              saveTick={saveTick}
-              pieceBridge={pieceBridge}
-              onQuietNote={(text) => onQuietNote?.(text)}
-              onRestored={phone ? onClose : undefined}
-            />
-          </FadeScroll>
-          <MenuFoot className="px-5 py-3">
-            <p className="m-0 text-[12px] leading-4 text-ink-muted">
-              Tap a change to bring back one part, or the clock icon for a whole version.
-            </p>
-          </MenuFoot>
-        </>
-      ) : (
-        <>
-          <FadeScroll className={touring ? "min-h-16 grow" : "grow"}>
-            {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
-            {!keptOut && found.ready && found.usingWords && !found.failed && (
-              <p role="status" aria-live="polite" className="m-0 border-b border-line px-6 py-3 text-[12.5px] leading-[1.45] text-ink-muted">
-                Matching by shared words for now. If this stays like this, tell us through Help improve Ink in Profile.
-              </p>
-            )}
-            {!keptOut && found.loading && <EchoesSkeleton />}
-            {!keptOut && found.failed && (
-              <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
-                Couldn’t load echoes right now.{" "}
-                <button type="button" onClick={found.retry} className={linkClass}>
-                  Try again
-                </button>
-              </p>
-            )}
-            {empty && (
-              <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
-                {found.looked ? "Nothing close to this yet." : "Nothing yet. Once you have written a few lines, related writing appears here."}
-              </p>
-            )}
-            {(keptOut ? [] : sections).map((section, index) => {
-              const visible = section.notes.filter(alive).length;
-              const shown = section.notes.slice(0, section.limit);
-              const more = section.notes.length - shown.length;
-              return (
-                <section key={section.key} aria-label={section.title}>
-                  {bar(section.title, visible, section.tint, section.key, index === 0)}
-                  {!folded[section.key] && (
-                    <div className="flex flex-col gap-3 px-6 pt-2 pb-5">
-                      {shown.map(note)}
-                      {more > 0 && (
-                        <div className="pt-1">
-                          <button type="button" onClick={() => setShowAll(true)} className={linkClass}>
-                            Show {more} more
-                          </button>
-                        </div>
-                      )}
+      <FadeScroll className={touring ? "min-h-16 grow" : "grow"}>
+        {keptOut && <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">{KEPT_OUT_BODY}</p>}
+        {!keptOut && found.ready && found.usingWords && !found.failed && (
+          <p role="status" aria-live="polite" className="m-0 border-b border-line px-6 py-3 text-[12.5px] leading-[1.45] text-ink-muted">
+            Matching by shared words for now. If this stays like this, tell us through Help improve Ink in Profile.
+          </p>
+        )}
+        {!keptOut && found.loading && <EchoesSkeleton />}
+        {!keptOut && found.failed && (
+          <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
+            Couldn’t load echoes right now.{" "}
+            <button type="button" onClick={found.retry} className={linkClass}>
+              Try again
+            </button>
+          </p>
+        )}
+        {empty && (
+          <p className="m-0 px-6 py-5 leading-[1.5] text-ink-muted">
+            {found.looked ? "Nothing close to this yet." : "Nothing yet. Once you have written a few lines, related writing appears here."}
+          </p>
+        )}
+        {(keptOut ? [] : sections).map((section, index) => {
+          const visible = section.notes.filter(alive).length;
+          const shown = section.notes.slice(0, section.limit);
+          const more = section.notes.length - shown.length;
+          return (
+            <section key={section.key} aria-label={section.title}>
+              {bar(section.title, visible, section.tint, section.key, index === 0)}
+              {!folded[section.key] && (
+                <div className="flex flex-col gap-3 px-6 pt-2 pb-5">
+                  {shown.map(note)}
+                  {more > 0 && (
+                    <div className="pt-1">
+                      <button type="button" onClick={() => setShowAll(true)} className={linkClass}>
+                        Show {more} more
+                      </button>
                     </div>
                   )}
-                </section>
-              );
-            })}
-            {touring && !exists && (
-              <p className="m-0 border-t border-line px-6 py-4 text-[13px] text-ink-muted">
-                After you save a piece, turn off “{MEMORY_LABEL}” here to keep it out of Echoes and meaning search.
-              </p>
-            )}
-          </FadeScroll>
-          {pieceId && (found.known || keptOut || found.onServer) && (
-            <MenuFoot className="px-3 pb-3 pt-2">
-              {phone && dates && <p className="m-0 px-3 pb-2 pt-1 text-[12px] leading-4 text-ink-muted">{dates}</p>}
-              {/* Settings first (switches, each with one line of what it does), then any actions, and
-                  Delete last, set apart. A new option is another row in the right group. */}
-              {(found.known || keptOut) && (
-                <MenuRow tall tone="muted" role="switch" aria-checked={!keptOut} onClick={() => void changeKeepOut()} trailing={<MenuSwitch on={!keptOut} />}>
-                  <span className="block text-ink">{MEMORY_LABEL}</span>
-                  <span aria-live="polite" className="block text-[12px] leading-4 text-ink-muted">{memoryHint(keptOut)}</span>
-                </MenuRow>
+                </div>
+              )}
+            </section>
+          );
+        })}
+        {touring && !exists && (
+          <p className="m-0 border-t border-line px-6 py-4 text-[13px] text-ink-muted">
+            After you save a piece, turn off “{MEMORY_LABEL}” here to keep it out of Echoes and meaning search.
+          </p>
+        )}
+      </FadeScroll>
+      {pieceId && (found.known || keptOut || found.onServer) && (
+        <MenuFoot className="px-3 pb-3 pt-2">
+          {phone && dates && <p className="m-0 px-3 pb-2 pt-1 text-[12px] leading-4 text-ink-muted">{dates}</p>}
+          {/* Settings first (switches, each with one line of what it does), then any actions, and
+              Delete last, set apart. A new option is another row in the right group. */}
+          {(found.known || keptOut) && (
+            <MenuRow tall tone="muted" role="switch" aria-checked={!keptOut} onClick={() => void changeKeepOut()} trailing={<MenuSwitch on={!keptOut} />}>
+              <span className="block text-ink">{MEMORY_LABEL}</span>
+              <span aria-live="polite" className="block text-[12px] leading-4 text-ink-muted">{memoryHint(keptOut)}</span>
+            </MenuRow>
+          )}
+              {phone && onOpenHistory && exists && (
+                <>
+                  {(found.known || keptOut) && <MenuDivider />}
+                  <MenuRow tone="muted" icon={<HistoryIcon size={16} />} onClick={onOpenHistory}>
+                    <span className="block text-ink">Version history</span>
+                  </MenuRow>
+                </>
               )}
               {found.onServer && (
                 <>
-                  {(found.known || keptOut) && <MenuDivider />}
+                  {(found.known || keptOut || (phone && onOpenHistory && exists)) && <MenuDivider />}
                   <DeletePiece pieceId={pieceId} userId={userId} onDeleted={onDeleted} />
                 </>
               )}
-            </MenuFoot>
-          )}
-        </>
+        </MenuFoot>
       )}
-      </div>
     </aside>
   );
 }

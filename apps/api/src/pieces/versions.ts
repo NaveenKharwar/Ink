@@ -75,7 +75,7 @@ export function approximateChangeSize(a: string, b: string): number {
 export type SyncSnapshotDecision = { reason: Extract<VersionReason, "session" | "checkpoint" | "large_delete">; contentHash: string };
 
 export function shouldSnapshotOnSync(params: {
-  previous: { title: string | null; text: string; content: EditorDoc; updatedAt: Date };
+  previous: { title: string | null; text: string; content: EditorDoc; updatedAt: Date; createdAt?: Date };
   next: { title: string | null; text: string; content: EditorDoc };
   latest: { contentHash: string; text: string; createdAt: Date } | null;
   now: Date;
@@ -102,7 +102,13 @@ export function shouldSnapshotOnSync(params: {
     return { reason: "large_delete", contentHash: prevHash };
   }
 
-  if (sinceSnapshotMs >= VERSION_GAP_MS) {
+  const sinceBaselineMs = latest
+    ? now.getTime() - latest.createdAt.getTime()
+    : previous.createdAt
+      ? now.getTime() - previous.createdAt.getTime()
+      : Infinity;
+
+  if (sinceBaselineMs >= VERSION_GAP_MS) {
     if (!latest) return { reason: "checkpoint", contentHash: prevHash };
     const delta = approximateChangeSize(previous.text, latest.text);
     const baseline = Math.max(previous.text.length, latest.text.length, 1);

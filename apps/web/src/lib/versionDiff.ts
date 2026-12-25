@@ -1,4 +1,4 @@
-import { docToPlainText, type EditorDoc, type EditorNode } from "@ink/schemas";
+import { docToPlainText, type EditorDoc, type EditorNode, type PieceLanguage, type PieceStyle } from "@ink/schemas";
 
 export type DiffOp = { kind: "eq" | "del" | "add"; text: string };
 
@@ -16,8 +16,36 @@ export type VersionDiffResult = {
   blocks: ChangedBlock[];
 };
 
+export type PaperBlockDiff =
+  | {
+      status: "same";
+      key: string;
+      nodeType: string;
+      level?: number;
+      text: string;
+    }
+  | {
+      status: "modified" | "added" | "removed";
+      key: string;
+      nodeType: string;
+      level?: number;
+      change: ChangedBlock;
+    };
+
+export type FullPaperDiff = {
+  title: {
+    status: "same" | "changed";
+    text: string;
+    change: { oldTitle: string | null; newTitle: string | null; ops: DiffOp[] } | null;
+  };
+  blocks: PaperBlockDiff[];
+  changeCount: number;
+};
+
 export type LivePieceSnapshot = {
   title: string | null;
+  style: PieceStyle;
+  language: PieceLanguage | null;
   content: EditorDoc;
   stateVector: Uint8Array;
 };
@@ -207,6 +235,128 @@ export function diffVersionBlocks(
   }
 
   return { titleChange, blocks };
+}
+
+function blockHeadingLevel(node: EditorNode | undefined): number | undefined {
+  if (!node || node.type !== "heading") return undefined;
+  const lvl = node.attrs?.level;
+  return typeof lvl === "number" ? lvl : 2;
+}
+
+/**
+ * Builds a complete full-paper reading view comparing an earlier snapshot against the live draft.
+ * Preserves unchanged paragraphs in context and marks modified, added, or removed blocks inline.
+ */
+export function buildFullPaperDiff(
+  older: { title: string | null; content: EditorDoc },
+  newer: { title: string | null; content: EditorDoc }
+): FullPaperDiff {
+  const oldTitle = older.title?.trim() || null;
+  const newTitle = newer.title?.trim() || null;
+  const titleChanged = oldTitle !== newTitle;
+  const title = {
+    status: (titleChanged ? "changed" : "same") as "same" | "changed",
+    text: newTitle ?? oldTitle ?? "",
+    change: titleChanged ? { oldTitle, newTitle, ops: diffWords(oldTitle ?? "", newTitle ?? "") } : null
+  };
+
+  const oldBlocks = extractBlocks(older.content);
+  const newBlocks = extractBlocks(newer.content);
+  const out: PaperBlockDiff[] = [];
+  let changeCount = titleChanged ? 1 : 0;
+
+  const pushSame = (b: DocBlock) => {
+    out.push({
+      status: "same",
+      key: `same-${b.index}-${out.length}`,
+      nodeType: b.node.type,
+      level: blockHeadingLevel(b.node),
+      text: b.text
+    });
+  };
+
+  const pushPair = (o: DocBlock | null, nw: DocBlock | null) => {
+    const oldText = o?.text ?? "";
+    const newText = nw?.text ?? "";
+    if (o && nw && oldText === newText) {
+      pushSame(nw);
+      return;
+    }
+    const status: "modified" | "added" | "removed" = o && nw ? "modified" : o ? "removed" : "added";
+    const refNode = nw?.node ?? o?.node;
+    changeCount++;
+    out.push({
+      status,
+      key: `${status}-${o ? o.index : "x"}-${nw ? nw.index : "x"}-${out.length}`,
+      nodeType: refNode?.type ?? "paragraph",
+      level: blockHeadingLevel(refNode),
+      change: {
+        key: `${o ? o.index : "x"}-${nw ? nw.index : "x"}-${out.length}`,
+        olderIndex: o ? o.index : (nw?.index ?? 0),
+        oldNode: o?.node ?? null,
+        oldText,
+        newText,
+        ops: diffWords(oldText, newText)
+      }
+    });
+  };
+
+  let prefix = 0;
+  const minBlocks = Math.min(oldBlocks.length, newBlocks.length);
+  while (prefix < minBlocks && oldBlocks[prefix]!.text === newBlocks[prefix]!.text) {
+    pushSame(newBlocks[prefix]!);
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minBlocks - prefix &&
+    oldBlocks[oldBlocks.length - 1 - suffix]!.text === newBlocks[newBlocks.length - 1 - suffix]!.text
+  ) {
+    suffix++;
+  }
+
+  const midOld = oldBlocks.slice(prefix, oldBlocks.length - suffix);
+  const midNew = newBlocks.slice(prefix, newBlocks.length - suffix);
+  const m = midOld.length;
+  const n = midNew.length;
+
+  if (m > MAX_BLOCK_DIFF || n > MAX_BLOCK_DIFF) {
+    const pairs = Math.max(m, n);
+    for (let k = 0; k < pairs; k++) pushPair(midOld[k] ?? null, midNew[k] ?? null);
+  } else {
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i]![j] = midOld[i]!.text === midNew[j]!.text ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < m || j < n) {
+      if (i < m && j < n && midOld[i]!.text === midNew[j]!.text) {
+        pushSame(midNew[j]!);
+        i++;
+        j++;
+        continue;
+      }
+      const oldRun: DocBlock[] = [];
+      const newRun: DocBlock[] = [];
+      while (i < m || j < n) {
+        if (i < m && j < n && midOld[i]!.text === midNew[j]!.text) break;
+        if (i < m && (j >= n || dp[i + 1]![j]! >= dp[i]![j + 1]!)) oldRun.push(midOld[i++]!);
+        else if (j < n) newRun.push(midNew[j++]!);
+      }
+      const pairs = Math.max(oldRun.length, newRun.length);
+      for (let k = 0; k < pairs; k++) pushPair(oldRun[k] ?? null, newRun[k] ?? null);
+    }
+  }
+
+  for (let k = newBlocks.length - suffix; k < newBlocks.length; k++) {
+    pushSame(newBlocks[k]!);
+  }
+
+  return { title, blocks: out, changeCount };
 }
 
 /** Finds where a single restored block belongs in the writer's live document. */

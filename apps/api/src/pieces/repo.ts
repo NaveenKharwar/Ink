@@ -188,10 +188,11 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
           title: string | null;
           content: Piece["content"];
           text: string;
+          created_at: Date;
           updated_at: Date;
           db_now: Date;
         }>(
-          "select ydoc, title, content, text, updated_at, now() as db_now from pieces where id = $1 and user_id = $2 for update",
+          "select ydoc, title, content, text, created_at, updated_at, now() as db_now from pieces where id = $1 and user_id = $2 for update",
           [id, userId]
         );
         if (!rows[0]) {
@@ -215,7 +216,13 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
               ? { contentHash: latestRows[0].content_hash, text: latestRows[0].text, createdAt: latestRows[0].created_at }
               : null;
             const decision = shouldSnapshotOnSync({
-              previous: { title: previous.title, text: previous.text, content: prevContent, updatedAt: previous.updated_at },
+              previous: {
+                title: previous.title,
+                text: previous.text,
+                content: prevContent,
+                createdAt: previous.created_at,
+                updatedAt: previous.updated_at
+              },
               next: { title: merged.meta.title, text: merged.text, content: merged.content },
               latest,
               now: previous.db_now

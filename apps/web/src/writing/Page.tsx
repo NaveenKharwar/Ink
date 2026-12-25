@@ -104,11 +104,16 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   useEffect(() => {
     if (!onBridgeChange) return;
     const bridge: PieceBridge = {
-      snapshot: () => ({
-        title: ydocToMeta(ydoc).title,
-        content: ydocToEditorDoc(ydoc),
-        stateVector: Y.encodeStateVector(ydoc)
-      }),
+      snapshot: () => {
+        const meta = ydocToMeta(ydoc);
+        return {
+          title: meta.title,
+          style: meta.style ?? "poem",
+          language: meta.language,
+          content: ydocToEditorDoc(ydoc),
+          stateVector: Y.encodeStateVector(ydoc)
+        };
+      },
       subscribe: (listener) => {
         const handler = () => listener();
         ydoc.on("update", handler);
@@ -119,7 +124,29 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       restoreBlock: (block) => {
         if (!block.oldNode) return false;
         const target = findLiveBlockTarget(ydocToEditorDoc(ydoc), block);
-        return applyBlockToYdoc(ydoc, block.oldNode, target.index, target.mode);
+        const applied = applyBlockToYdoc(ydoc, block.oldNode, target.index, target.mode);
+        if (applied) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const editorEl = document.querySelector(".ProseMirror");
+              const nodeEl = editorEl?.children[target.index] as HTMLElement | undefined;
+              if (!nodeEl) return;
+              const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              nodeEl.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+              if (!reduced && typeof nodeEl.animate === "function") {
+                nodeEl.animate(
+                  [
+                    { backgroundColor: "color-mix(in srgb, var(--accent) 24%, transparent)" },
+                    { backgroundColor: "color-mix(in srgb, var(--accent) 12%, transparent)", offset: 0.7 },
+                    { backgroundColor: "transparent" }
+                  ],
+                  { duration: 1600, easing: "ease-out" }
+                );
+              }
+            });
+          });
+        }
+        return applied;
       },
       restoreTitle: (nextTitle) => setTitle(nextTitle)
     };

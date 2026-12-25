@@ -82,6 +82,44 @@ test("shouldSnapshotOnSync captures quiet session gaps, large deletes and checkp
     now
   });
   assert.equal(tiny, null);
+
+  // Brand-new piece typed continuously in its first sitting (< 5 minutes old) does not snapshot mid-typing
+  const firstSitting = shouldSnapshotOnSync({
+    previous: {
+      title: "Morning",
+      text: "First paragraph of a brand new draft.",
+      content: doc("First paragraph of a brand new draft."),
+      createdAt: new Date(now.getTime() - 30_000),
+      updatedAt: new Date(now.getTime() - 5_000)
+    },
+    next: {
+      title: "Morning",
+      text: "First paragraph of a brand new draft.\n\nSecond paragraph added seconds later.",
+      content: doc("First paragraph of a brand new draft.\n\nSecond paragraph added seconds later.")
+    },
+    latest: null,
+    now
+  });
+  assert.equal(firstSitting, null);
+
+  // Continuous writing on a brand-new piece DOES checkpoint once it passes 5 minutes since creation
+  const afterFiveMin = shouldSnapshotOnSync({
+    previous: {
+      title: "Morning",
+      text: base,
+      content: doc(base),
+      createdAt: new Date(now.getTime() - 6 * 60_000),
+      updatedAt: new Date(now.getTime() - 15_000)
+    },
+    next: {
+      title: "Morning",
+      text: rewritten,
+      content: doc(rewritten)
+    },
+    latest: null,
+    now
+  });
+  assert.equal(afterFiveMin?.reason, "checkpoint");
 });
 
 test("approximateChangeSize detects in-place rewrites of equal length", () => {

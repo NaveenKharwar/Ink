@@ -554,20 +554,137 @@ body::before {
   color: var(--ink);
 }
 
-/* Piece version history inline changes: quiet pencil-mark styling using scheme tokens. */
+/* Piece version history inline changes: calm editorial diff marks using scheme tokens. */
 .ink-diff-del {
-  color: var(--ink-muted);
+  color: color-mix(in srgb, var(--ink) 72%, var(--danger));
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
   text-decoration: line-through;
-  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--danger) 65%, transparent);
+  text-decoration-thickness: 1.25px;
+  border-radius: 3px;
+  padding: 0.05em 0.2em;
 }
 
 .ink-diff-add {
   color: var(--ink);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  border-radius: 2px;
-  padding: 0 1px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 3px;
+  padding: 0.05em 0.2em;
   text-decoration: none;
+}
+
+.ink-diff-del + .ink-diff-add,
+.ink-diff-add + .ink-diff-del {
+  margin-left: 0.25em;
+}
+
+.ink-rev-added {
+  border-left: 3px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.ink-rev-edited {
+  border-left: 3px solid color-mix(in srgb, var(--line-strong) 90%, transparent);
+}
+
+.ink-rev-removed {
+  border-left: 3px solid color-mix(in srgb, var(--danger) 65%, transparent);
+  background: color-mix(in srgb, var(--danger) 4%, transparent);
+}
+
+/* On Poem paper, align the 3px diff rail directly with the stanza bar (--bar-gap). */
+.ink-editor.style-poem .ink-rev-block {
+  margin-left: calc(-3px - var(--bar-gap));
+  padding-left: var(--bar-gap);
+}
+
+.ink-history-range {
+  position: relative;
+  z-index: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 32px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ink-history-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line-strong) var(--fill, 0%));
+}
+
+.ink-history-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: var(--shadow-control);
+  transition: box-shadow 150ms ease, transform 150ms ease;
+}
+
+.ink-history-range:hover::-webkit-slider-thumb {
+  box-shadow: var(--shadow-control), 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.ink-history-range:active::-webkit-slider-thumb {
+  box-shadow: var(--shadow-control), 0 0 0 7px color-mix(in srgb, var(--accent) 22%, transparent);
+  transform: scale(1.06);
+}
+
+.ink-history-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line-strong) var(--fill, 0%));
+}
+
+.ink-history-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: var(--shadow-control);
+  transition: box-shadow 150ms ease, transform 150ms ease;
+}
+
+.ink-history-range:hover::-moz-range-thumb {
+  box-shadow: var(--shadow-control), 0 0 0 5px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.ink-history-range:active::-moz-range-thumb {
+  box-shadow: var(--shadow-control), 0 0 0 7px color-mix(in srgb, var(--accent) 22%, transparent);
+  transform: scale(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-history-range::-webkit-slider-thumb,
+  .ink-history-range::-moz-range-thumb {
+    transition: none;
+  }
+}
+
+@keyframes ink-history-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ink-history-fade {
+  animation: ink-history-fade 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-history-fade {
+    animation: none;
+  }
 }
 
 /* ---------- Front Cover sign-in (matches Ink's active notebook scheme) ---------- */
