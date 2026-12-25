@@ -34,7 +34,7 @@ export type PaperBlockDiff =
       text: string;
     }
   | {
-      status: "modified" | "added" | "removed";
+      status: "modified" | "added" | "removed" | "moved";
       key: string;
       blockIndex: number;
       nodeType: string;
@@ -383,7 +383,116 @@ export function buildFullPaperDiff(
     pushSame(newBlocks[k]!);
   }
 
+  // Pair removed + added inline pictures with the same pictureId as a single "moved" block.
+  const removedPics = new Map<string, number>();
+  for (let idx = 0; idx < out.length; idx++) {
+    const b = out[idx]!;
+    if (b.status === "removed" && b.nodeType === "picture" && b.pictureId && !removedPics.has(b.pictureId)) {
+      removedPics.set(b.pictureId, idx);
+    }
+  }
+  if (removedPics.size > 0) {
+    const dropIndices = new Set<number>();
+    for (let idx = 0; idx < out.length; idx++) {
+      const b = out[idx]!;
+      if (b.status !== "added" || b.nodeType !== "picture" || !b.pictureId) continue;
+      const oldIdx = removedPics.get(b.pictureId);
+      if (oldIdx === undefined || dropIndices.has(oldIdx)) continue;
+      const removed = out[oldIdx]!;
+      if (removed.status !== "removed") continue;
+      out[idx] = {
+        ...b,
+        status: "moved",
+        change: {
+          ...b.change,
+          olderIndex: removed.change.olderIndex,
+          oldNode: removed.change.oldNode,
+          oldText: removed.change.oldText,
+          newText: b.change.newText,
+          ops: []
+        }
+      };
+      dropIndices.add(oldIdx);
+      removedPics.delete(b.pictureId);
+      changeCount = Math.max(0, changeCount - 1);
+    }
+    if (dropIndices.size > 0) {
+      return { title, blocks: out.filter((_, idx) => !dropIndices.has(idx)), changeCount };
+    }
+  }
+
   return { title, blocks: out, changeCount };
+}
+
+function unchangedBlockAnchors(
+  olderDoc: EditorDoc,
+  newerDoc: EditorDoc
+): { oldAnchors: Array<{ index: number; key: string }>; newAnchors: Array<{ index: number; key: string }> } {
+  const oldBlocks = extractBlocks(olderDoc);
+  const newBlocks = extractBlocks(newerDoc);
+  const pairs: Array<{ oldIdx: number; newIdx: number; text: string }> = [];
+
+  let prefix = 0;
+  const minBlocks = Math.min(oldBlocks.length, newBlocks.length);
+  while (prefix < minBlocks && oldBlocks[prefix]!.text === newBlocks[prefix]!.text) {
+    pairs.push({ oldIdx: oldBlocks[prefix]!.index, newIdx: newBlocks[prefix]!.index, text: oldBlocks[prefix]!.text });
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minBlocks - prefix &&
+    oldBlocks[oldBlocks.length - 1 - suffix]!.text === newBlocks[newBlocks.length - 1 - suffix]!.text
+  ) {
+    suffix++;
+  }
+
+  const midOld = oldBlocks.slice(prefix, oldBlocks.length - suffix);
+  const midNew = newBlocks.slice(prefix, newBlocks.length - suffix);
+  const m = midOld.length;
+  const n = midNew.length;
+  if (m > 0 && n > 0 && m <= MAX_BLOCK_DIFF && n <= MAX_BLOCK_DIFF) {
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i]![j] = midOld[i]!.text === midNew[j]!.text ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (midOld[i]!.text === midNew[j]!.text) {
+        pairs.push({ oldIdx: midOld[i]!.index, newIdx: midNew[j]!.index, text: midOld[i]!.text });
+        i++;
+        j++;
+      } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+  }
+
+  for (let k = suffix; k > 0; k--) {
+    const ob = oldBlocks[oldBlocks.length - k]!;
+    const nb = newBlocks[newBlocks.length - k]!;
+    pairs.push({ oldIdx: ob.index, newIdx: nb.index, text: ob.text });
+  }
+
+  return {
+    oldAnchors: pairs.map((p, idx) => ({ index: p.oldIdx, key: `u${idx}` })),
+    newAnchors: pairs.map((p, idx) => ({ index: p.newIdx, key: `u${idx}` }))
+  };
+}
+
+function anchorKeyForBlockIndex(blockIndex: number | undefined, anchors: Array<{ index: number; key: string }>): string | null {
+  if (blockIndex === undefined) return null;
+  let key = "START";
+  for (const anchor of anchors) {
+    if (anchor.index < blockIndex) key = anchor.key;
+    else break;
+  }
+  return key;
 }
 
 export type StudyBlockDiff = {
@@ -405,10 +514,16 @@ export type StudyBlockDiff = {
 /** Compares attached PDFs and Rough sheets between an older snapshot and the live draft. */
 export function diffStudyBlocks(
   older: VersionStudyBlock[] = [],
-  newer: VersionStudyBlock[] = []
+  newer: VersionStudyBlock[] = [],
+  context?: { olderDoc?: EditorDoc; newerDoc?: EditorDoc }
 ): StudyBlockDiff[] {
   const newById = new Map(newer.map((b) => [b.id, b]));
   const matchedNewIds = new Set<string>();
+  const matchedPairs: Array<{ oldBlock: VersionStudyBlock; next: VersionStudyBlock }> = [];
+  const docAnchors =
+    context?.olderDoc && context?.newerDoc
+      ? unchangedBlockAnchors(context.olderDoc, context.newerDoc)
+      : null;
   const out: StudyBlockDiff[] = [];
 
   for (const oldBlock of older) {
@@ -445,11 +560,7 @@ export function diffStudyBlocks(
       });
     } else {
       matchedNewIds.add(next.id);
-      const posChanged =
-        oldBlock.blockIndex !== undefined && next.blockIndex !== undefined
-          ? oldBlock.blockIndex !== next.blockIndex
-          : JSON.stringify(oldBlock.anchor ?? []) !== JSON.stringify(next.anchor ?? []);
-      const moved = oldBlock.order !== next.order || posChanged;
+      matchedPairs.push({ oldBlock, next });
       out.push({
         id: oldBlock.id,
         kind: next.kind,
@@ -457,7 +568,7 @@ export function diffStudyBlocks(
         documentId: next.documentId ?? oldBlock.documentId,
         bytes: next.bytes ?? oldBlock.bytes,
         scene: oldBlock.scene ?? next.scene,
-        status: moved ? "moved" : "same",
+        status: "same",
         oldBlockIndex: oldBlock.blockIndex,
         newBlockIndex: next.blockIndex,
         oldAnchor: oldBlock.anchor,
@@ -465,6 +576,54 @@ export function diffStudyBlocks(
         oldOrder: oldBlock.order,
         newOrder: next.order
       });
+    }
+  }
+
+  // Determine moved status for matched Study blocks.
+  if (matchedPairs.length > 0) {
+    const pairByOldId = new Map(out.filter((b) => b.status === "same").map((b) => [b.id, b]));
+    // When doc context is supplied, compare relative to unchanged text blocks and shared sibling order
+    // so deleting/inserting unrelated blocks above never flags untouched attachments as Moved.
+    const oldRank = new Map<string, number>();
+    const newRank = new Map<string, number>();
+    if (docAnchors) {
+      const sortOld = [...matchedPairs].sort((a, b) => {
+        const ao = a.oldBlock.order ?? Number.MAX_SAFE_INTEGER;
+        const bo = b.oldBlock.order ?? Number.MAX_SAFE_INTEGER;
+        if (ao !== bo) return ao - bo;
+        return a.oldBlock.id.localeCompare(b.oldBlock.id);
+      });
+      const sortNew = [...matchedPairs].sort((a, b) => {
+        const ao = a.next.order ?? Number.MAX_SAFE_INTEGER;
+        const bo = b.next.order ?? Number.MAX_SAFE_INTEGER;
+        if (ao !== bo) return ao - bo;
+        return a.next.id.localeCompare(b.next.id);
+      });
+      sortOld.forEach((p, idx) => oldRank.set(p.oldBlock.id, idx));
+      sortNew.forEach((p, idx) => newRank.set(p.oldBlock.id, idx));
+    }
+
+    for (const { oldBlock, next } of matchedPairs) {
+      let moved = false;
+      if (docAnchors && oldBlock.blockIndex !== undefined && next.blockIndex !== undefined) {
+        const oldKey = anchorKeyForBlockIndex(oldBlock.blockIndex, docAnchors.oldAnchors);
+        const newKey = anchorKeyForBlockIndex(next.blockIndex, docAnchors.newAnchors);
+        const orderChanged =
+          oldBlock.order !== undefined && next.order !== undefined
+            ? oldRank.get(oldBlock.id) !== newRank.get(oldBlock.id)
+            : false;
+        moved = oldKey !== newKey || orderChanged;
+      } else {
+        const posChanged =
+          oldBlock.blockIndex !== undefined && next.blockIndex !== undefined
+            ? oldBlock.blockIndex !== next.blockIndex
+            : JSON.stringify(oldBlock.anchor ?? []) !== JSON.stringify(next.anchor ?? []);
+        moved = oldBlock.order !== next.order || posChanged;
+      }
+      if (moved) {
+        const target = pairByOldId.get(oldBlock.id);
+        if (target) target.status = "moved";
+      }
     }
   }
   for (const newBlock of newer) {
@@ -508,12 +667,14 @@ export function summarizeVersionDiff(
   let picAdded = false;
   let picRemoved = false;
   let picEdited = false;
+  let picMoved = false;
 
   for (const block of paper.blocks) {
     if (block.status === "same") continue;
     if (block.nodeType === "picture") {
       if (block.status === "added") picAdded = true;
       else if (block.status === "removed") picRemoved = true;
+      else if (block.status === "moved") picMoved = true;
       else picEdited = true;
     } else {
       if (block.status === "added") textAdded = true;
@@ -528,9 +689,13 @@ export function summarizeVersionDiff(
 
   if (picRemoved) push("Removed picture");
   else if (picAdded) push("Added picture");
+  else if (picMoved) push("Moved picture");
   else if (picEdited) push("Changed picture");
 
-  const study = diffStudyBlocks(older.studyBlocks ?? [], newer.studyBlocks ?? []);
+  const study = diffStudyBlocks(older.studyBlocks ?? [], newer.studyBlocks ?? [], {
+    olderDoc: older.content,
+    newerDoc: newer.content
+  });
   for (const item of study) {
     if (item.status === "same") continue;
     const noun = item.kind === "pdf" ? "PDF" : "rough sheet";

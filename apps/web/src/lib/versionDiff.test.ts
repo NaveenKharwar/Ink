@@ -180,3 +180,73 @@ test("summarizeVersionDiff describes writing, picture, PDF, and rough sheet chan
     null
   );
 });
+
+test("buildFullPaperDiff pairs a moved inline picture as a single moved block", () => {
+  const older: EditorDoc = {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "One" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Two" }] },
+      { type: "picture", attrs: { id: "pic-1", alt: "Water" } }
+    ]
+  };
+  const newer: EditorDoc = {
+    type: "doc",
+    content: [
+      { type: "picture", attrs: { id: "pic-1", alt: "Water" } },
+      { type: "paragraph", content: [{ type: "text", text: "One" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Two" }] }
+    ]
+  };
+  const diff = buildFullPaperDiff({ title: null, content: older }, { title: null, content: newer });
+  assert.equal(diff.changeCount, 1);
+  assert.deepEqual(
+    diff.blocks.map((b) => [b.nodeType, b.status]),
+    [
+      ["picture", "moved"],
+      ["paragraph", "same"],
+      ["paragraph", "same"]
+    ]
+  );
+  assert.equal(summarizeVersionDiff({ title: null, content: older }, { title: null, content: newer }), "Moved picture");
+});
+
+test("diffStudyBlocks ignores raw index shifts when unrelated paragraphs or siblings are deleted", () => {
+  const olderDoc = doc("First", "Second", "Deleted third", "Fourth");
+  const newerDoc = doc("First", "Second", "Fourth");
+  // Raw blockIndex shifted from 4 -> 3 because "Deleted third" above was removed,
+  // but the unchanged anchor block before the sheet is still "Fourth".
+  const diff = diffStudyBlocks(
+    [{ id: "sheet-1", kind: "sheet", name: "Rough sheet", blockIndex: 4, order: 0 }],
+    [{ id: "sheet-1", kind: "sheet", name: "Rough sheet", blockIndex: 3, order: 0 }],
+    { olderDoc, newerDoc }
+  );
+  assert.deepEqual(
+    diff.map((d) => [d.id, d.status]),
+    [["sheet-1", "same"]]
+  );
+  assert.equal(
+    summarizeVersionDiff(
+      { title: null, content: olderDoc, studyBlocks: [{ id: "sheet-1", kind: "sheet", name: "Rough sheet", blockIndex: 4, order: 0 }] },
+      { title: null, content: newerDoc, studyBlocks: [{ id: "sheet-1", kind: "sheet", name: "Rough sheet", blockIndex: 3, order: 0 }] }
+    ),
+    "Removed writing"
+  );
+
+  // Deleting a sibling PDF before an untouched Rough sheet does not flag the Rough sheet as moved.
+  const siblingDiff = diffStudyBlocks(
+    [
+      { id: "pdf-1", kind: "pdf", name: "a.pdf", documentId: "d1", blockIndex: 2, order: 0 },
+      { id: "sheet-1", kind: "sheet", name: "Rough sheet", blockIndex: 3, order: 1 }
+    ],
+    [{ id: "sheet-1", kind: "sheet", name: "Rough sheet", blockIndex: 3, order: 0 }],
+    { olderDoc: newerDoc, newerDoc }
+  );
+  assert.deepEqual(
+    siblingDiff.map((d) => [d.id, d.status]),
+    [
+      ["pdf-1", "removed"],
+      ["sheet-1", "same"]
+    ]
+  );
+});

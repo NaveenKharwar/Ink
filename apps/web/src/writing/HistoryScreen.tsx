@@ -1,4 +1,4 @@
-import { fromBase64, toBase64, type PieceVersion, type VersionReason } from "@ink/schemas";
+import { docToPlainText, fromBase64, toBase64, type PieceVersion, type VersionReason } from "@ink/schemas";
 import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { countWords } from "../editor/counts";
@@ -396,19 +396,9 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     return pieceBridge?.snapshot() ?? null;
   }, [pieceBridge, liveTick]);
 
-  // Hide snapshots that are already identical to the live draft so writers only see
-  // versions with actual differences to restore. Safety snapshots remain in the database.
-  const versions = useMemo(() => {
-    if (!live) return rawVersions;
-    return rawVersions.filter(
-      (v) =>
-        buildFullPaperDiff(
-          { title: v.title, content: v.content },
-          { title: live.title, content: live.content }
-        ).changeCount > 0 ||
-        diffStudyBlocks(v.studyBlocks ?? [], live.studyBlocks).some((b) => b.status !== "same")
-    );
-  }, [rawVersions, live]);
+  // Keep every saved version visible in the Timeline so Finished / earlier baselines never vanish
+  // when they match the live draft.
+  const versions = rawVersions;
 
   // Versions arrive newest-first. Chronological scrubber runs oldest (0) -> newest (length - 1).
   const selectedIndex = useMemo(() => {
@@ -504,7 +494,10 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
 
   const studyDiffs = useMemo(() => {
     if (!selected) return [];
-    return diffStudyBlocks(selected.studyBlocks ?? [], live?.studyBlocks ?? []);
+    return diffStudyBlocks(selected.studyBlocks ?? [], live?.studyBlocks ?? [], {
+      olderDoc: selected.content,
+      newerDoc: live?.content
+    });
   }, [selected, live]);
 
   const studyChangeCount = useMemo(
@@ -534,23 +527,12 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     [onQuietNote]
   );
 
-  const saveBeforePartialRestore = useCallback(async () => {
-    if (!pieceBridge) return;
-    try {
-      await pieceBridge.flush();
-      await pieces.snapshotVersion(pieceId);
-    } catch {
-      // Best-effort safety snapshot; do not block restoring a single part while offline.
-    }
-  }, [pieceBridge, pieceId]);
-
   const bringStudyPartBack = useCallback(
     async (block: StudyBlockDiff) => {
       if (!pieceBridge?.restoreStudyBlock) {
         notify("Couldn’t restore that part");
         return;
       }
-      await saveBeforePartialRestore();
       if (pieceBridge.restoreStudyBlock(block)) {
         setPickedKey(null);
         notify(block.kind === "pdf" ? "PDF brought back" : "Rough sheet brought back");
@@ -559,7 +541,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         notify("Couldn’t restore that part");
       }
     },
-    [pieceBridge, saveBeforePartialRestore, notify]
+    [pieceBridge, notify]
   );
 
   const renderStudyCard = useCallback(
@@ -752,6 +734,20 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     [studyDiffs, pieceBridge, renderStudyCard]
   );
 
+  const liveDraftMeta = useMemo(() => {
+    const newest = rawVersions[0];
+    if (!live || !newest) return null;
+    const summary = summarizeVersionDiff(
+      { title: newest.title, content: newest.content, studyBlocks: newest.studyBlocks },
+      { title: live.title, content: live.content, studyBlocks: live.studyBlocks }
+    );
+    if (!summary) return null;
+    return {
+      summary,
+      words: countWords(docToPlainText(live.content))
+    };
+  }, [live, rawVersions]);
+
   const versionMeta = useMemo(
     () =>
       versions.map((v) => {
@@ -792,7 +788,6 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         notify("Couldn’t restore that part");
         return;
       }
-      await saveBeforePartialRestore();
       if (pieceBridge.restoreBlock(block)) {
         setPickedKey(null);
         notify("Part brought back");
@@ -801,19 +796,18 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         notify("Couldn’t restore that part");
       }
     },
-    [pieceBridge, saveBeforePartialRestore, notify]
+    [pieceBridge, notify]
   );
 
   const bringTitleBack = useCallback(
     async (oldTitle: string | null) => {
       if (!pieceBridge) return;
-      await saveBeforePartialRestore();
       pieceBridge.restoreTitle(oldTitle);
       setPickedKey(null);
       notify("Earlier title brought back");
       setReloadNonce((n) => n + 1);
     },
-    [pieceBridge, saveBeforePartialRestore, notify]
+    [pieceBridge, notify]
   );
 
   const restoreWhole = useCallback(async () => {
@@ -951,6 +945,8 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
                         aria-current={active ? "true" : undefined}
                         onClick={() => {
                           selectByIndex(idx);
+                          setCalendarOpen(false);
+                          setPickerDayKey(null);
                         }}
                         className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-xl border-0 px-3 py-2 text-left transition-colors duration-150 motion-reduce:transition-none ${
                           active
@@ -1055,6 +1051,20 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         : block.status === "removed"
           ? "ink-rev-removed"
           : "ink-rev-edited";
+    const statusBadge =
+      block.status === "added"
+        ? "Added"
+        : block.status === "removed"
+          ? "Removed"
+          : block.status === "moved"
+            ? "Moved"
+            : null;
+    const statusColor =
+      block.status === "removed"
+        ? "text-danger"
+        : block.status === "added"
+          ? "text-accent"
+          : "text-ink-muted";
 
     return (
       <div
@@ -1063,6 +1073,11 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
           picked ? "border-l-accent bg-row-hover/80" : "hover:bg-row-hover/55"
         }`}
       >
+        {statusBadge && (
+          <div className="mb-1 flex justify-end">
+            <span className={`font-sans text-[12px] font-medium ${statusColor}`}>{statusBadge}</span>
+          </div>
+        )}
         <button
           type="button"
           aria-expanded={picked}
@@ -1083,7 +1098,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         </button>
         {picked && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-line/70 pt-2">
-            {change.oldNode && change.oldText && (
+            {block.status !== "moved" && change.oldNode && change.oldText && (
               <button
                 type="button"
                 onClick={() => void bringPartBack(change)}
@@ -1373,6 +1388,20 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             </div>
             <FadeScroll className="relative -mx-1 min-h-0 px-1">
               <ul className="m-0 list-none border-l border-line p-0">
+                {liveDraftMeta && (
+                  <li className="-ml-px box-border flex w-full flex-col gap-0.5 border-l-2 border-transparent py-2.5 pr-3 pl-4 text-left">
+                    <span className="flex items-center gap-1.5 truncate text-[13.5px] leading-5 font-medium text-ink">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                      Current draft
+                    </span>
+                    <span className="truncate text-[12px] leading-4 text-ink/80">
+                      {liveDraftMeta.summary}
+                    </span>
+                    <span className="truncate text-[11.5px] leading-4 text-ink-muted">
+                      {liveDraftMeta.words} {liveDraftMeta.words === 1 ? "word" : "words"}
+                    </span>
+                  </li>
+                )}
                 {versionMeta.map(({ version, time, words, summary, reason }, index) => {
                   const active = index === selectedIndex;
                   return (

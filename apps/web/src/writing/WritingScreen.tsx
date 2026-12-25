@@ -36,7 +36,7 @@ import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
 import { useVisibleArea } from "../lib/visibleArea";
-import { buildFullPaperDiff, diffStudyBlocks, type PieceBridge } from "../lib/versionDiff";
+import { type PieceBridge } from "../lib/versionDiff";
 
 type PhonePos = "menu" | "page" | "panel" | "reader";
 
@@ -491,7 +491,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // does nothing else; until the library has loaded a piece is not known to be new, so nothing is marked.
   const pieceSaved = openPieceId !== null && library.items ? library.items.some((i) => i.id === openPieceId) : null;
   const pieceAvailable = view.kind === "piece" && pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId);
-  // Hide the History button/row when the piece has no saved versions that differ from the live draft.
+  // Show the History button whenever the piece has at least one saved version (including Finished).
   useEffect(() => {
     if (!pieceAvailable || !openPieceId || tour) {
       setHasHistory(false);
@@ -502,24 +502,14 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       .versions(openPieceId, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
-        const live = pieceBridge?.snapshot() ?? null;
-        const anyDiff = res.items.some(
-          (v) =>
-            !live ||
-            buildFullPaperDiff(
-              { title: v.title, content: v.content },
-              { title: live.title, content: live.content }
-            ).changeCount > 0 ||
-            diffStudyBlocks(v.studyBlocks ?? [], live.studyBlocks).some((b) => b.status !== "same")
-        );
-        setHasHistory(anyDiff);
+        setHasHistory(res.items.length > 0);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setHasHistory(false);
       });
     return () => controller.abort();
-  }, [pieceAvailable, openPieceId, tour, saveTick, pieceBridge]);
+  }, [pieceAvailable, openPieceId, tour, saveTick]);
   const menuSeason =
     view.kind === "all"
       ? view.season

@@ -559,8 +559,9 @@ body::before {
   color: color-mix(in srgb, var(--ink) 72%, var(--danger));
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--danger) 65%, transparent);
-  text-decoration-thickness: 1.25px;
+  text-decoration-line: line-through;
+  text-decoration-color: color-mix(in srgb, var(--danger) 75%, transparent);
+  text-decoration-thickness: 1.5px;
   border-radius: 3px;
   padding: 0.05em 0.2em;
 }

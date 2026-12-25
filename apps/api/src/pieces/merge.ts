@@ -144,7 +144,16 @@ export function applyRestoredVersion(
           }
           return block.anchor;
         };
-        for (const block of studyBlocks) {
+        const orderedStudyBlocks = [...studyBlocks].sort((a, b) => {
+          const ai = a.blockIndex ?? Number.MAX_SAFE_INTEGER;
+          const bi = b.blockIndex ?? Number.MAX_SAFE_INTEGER;
+          if (ai !== bi) return ai - bi;
+          const ao = a.order ?? Number.MAX_SAFE_INTEGER;
+          const bo = b.order ?? Number.MAX_SAFE_INTEGER;
+          if (ao !== bo) return ao - bo;
+          return a.id.localeCompare(b.id);
+        });
+        for (const block of orderedStudyBlocks) {
           const anchor = freshAnchor(block);
           if (block.kind === "pdf") {
             if (!block.documentId || (allowedDocumentIds && !allowedDocumentIds.has(block.documentId))) continue;
