@@ -1,0 +1,34 @@
+meta {
+  name: Export rejects an expired token
+  type: http
+  seq: 76
+}
+
+get {
+  url: {{baseUrl}}/api/export
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{process.env.EXPIRED_TOKEN}}
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("export rejects an expired bearer token without revealing writer data", () => {
+    const body = JSON.stringify(res.body);
+    expect(bru.interpolate("{{process.env.EXPIRED_TOKEN}}").split(".")).to.have.length(3);
+    expect(res.status).to.equal(401);
+    expect(bru.interpolate("{{otherPieceId}}")).to.have.length(36);
+    expect(body).to.not.include(bru.interpolate("{{otherPieceId}}"));
+    expect(body).to.not.include('"items"');
+  });
+}
+
+docs {
+  An expired bearer token cannot export writing. Expect 401 and no writer data.
+}

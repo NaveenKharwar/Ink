@@ -11,7 +11,7 @@ import { memoryAccountRepo } from "../account/repo.js";
 import { memoryMailer } from "../account/mail.js";
 import { memoryExportRepo } from "../export/repo.js";
 import { openApiDocument } from "../docs.js";
-import type { VerifyToken } from "../auth.js";
+import { withLiveSession, type VerifyToken } from "../auth.js";
 import { fakeEmbeddingProvider } from "../embeddings/fake.js";
 import type { EmbeddingProvider } from "../embeddings/provider.js";
 import type { EmbeddingQueue } from "../embeddings/queue.js";
@@ -1087,5 +1087,93 @@ test("piece versions list and restore stay private per writer and restore via fo
   } finally {
     writer.ydoc.destroy();
     await fixture.app.close();
+  }
+});
+
+test("POST /api/pieces/:id/sync rejects missing, malformed, expired, and signed-out bearer tokens without revealing or altering writing", async () => {
+  const repo = memoryRepo();
+  const liveSessions = new Set(["sess-asha"]);
+  const sessionVerify = withLiveSession(
+    async (token) => {
+      if (token === "expired-token") throw new Error("JWTExpired");
+      const match = /^token-([^:]+):(.+)$/.exec(token);
+      if (!match) throw new Error("malformed token");
+      return { userId: match[1]!, sessionId: match[2]! };
+    },
+    async (sessionId) => liveSessions.has(sessionId)
+  );
+  const app = await buildApp({
+    repo,
+    related: memoryRelatedRepo(repo),
+    pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() },
+    verify: sessionVerify
+  });
+
+  const owner = device();
+  const intruder = device();
+  const id = randomUUID();
+  const secretLine = "private-sync-line-asha";
+  try {
+    owner.write([secretLine]);
+    const initial = await app.inject({
+      method: "POST",
+      url: `/api/pieces/${id}/sync`,
+      headers: { authorization: `Bearer token-${ASHA}:sess-asha` },
+      payload: { update: toBase64(Y.encodeStateAsUpdate(owner.ydoc)), stateVector: toBase64(Y.encodeStateVector(owner.ydoc)) }
+    });
+    assert.equal(initial.statusCode, 200);
+
+    intruder.write(["tampered-sync-payload"]);
+    const intruderPayload = { update: toBase64(Y.encodeStateAsUpdate(intruder.ydoc)), stateVector: "AA==" };
+
+    // Missing Authorization header.
+    const missing = await app.inject({ method: "POST", url: `/api/pieces/${id}/sync`, payload: intruderPayload });
+    assert.equal(missing.statusCode, 401);
+    assert.deepEqual(missing.json(), { error: "unauthorized", message: "Sign in to continue." });
+    assert.ok(!missing.body.includes(id) && !missing.body.includes(secretLine));
+
+    // Malformed Authorization headers and invalid tokens.
+    for (const header of ["", "Bearer ", "Basic dXNlcjpwYXNz", `Token token-${ASHA}:sess-asha`, "Bearer not-a-jwt"]) {
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/pieces/${id}/sync`,
+        headers: { authorization: header },
+        payload: intruderPayload
+      });
+      assert.equal(res.statusCode, 401, `expected 401 for header: ${header}`);
+      assert.equal(res.json().error, "unauthorized");
+      assert.ok(!res.body.includes(id) && !res.body.includes(secretLine) && !res.body.includes("update"));
+    }
+
+    // Expired token.
+    const expired = await app.inject({
+      method: "POST",
+      url: `/api/pieces/${id}/sync`,
+      headers: { authorization: "Bearer expired-token" },
+      payload: intruderPayload
+    });
+    assert.equal(expired.statusCode, 401);
+    assert.deepEqual(expired.json(), { error: "unauthorized", message: "Your session has expired. Sign in again." });
+    assert.ok(!expired.body.includes(id) && !expired.body.includes(secretLine));
+
+    // Signed-out token: signature is valid, but session was revoked.
+    liveSessions.delete("sess-asha");
+    const signedOut = await app.inject({
+      method: "POST",
+      url: `/api/pieces/${id}/sync`,
+      headers: { authorization: `Bearer token-${ASHA}:sess-asha` },
+      payload: intruderPayload
+    });
+    assert.equal(signedOut.statusCode, 401);
+    assert.deepEqual(signedOut.json(), { error: "unauthorized", message: "Your session has expired. Sign in again." });
+    assert.ok(!signedOut.body.includes(id) && !signedOut.body.includes(secretLine));
+
+    // Confirm the stored piece is completely unchanged after all unauthorized sync attempts.
+    const stored = await repo.get(ASHA, id);
+    assert.equal(stored?.text, secretLine);
+  } finally {
+    owner.ydoc.destroy();
+    intruder.ydoc.destroy();
+    await app.close();
   }
 });

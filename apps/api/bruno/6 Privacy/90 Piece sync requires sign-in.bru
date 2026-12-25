@@ -1,0 +1,35 @@
+meta {
+  name: Piece sync requires sign-in
+  type: http
+  seq: 90
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/{{otherPieceId}}/sync
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "stateVector": "AA=="
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("piece sync rejects missing credentials without revealing writer data", () => {
+    const body = JSON.stringify(res.body);
+    expect(res.status).to.equal(401);
+    expect(bru.interpolate("{{otherPieceId}}")).to.have.length(36);
+    expect(body).to.not.include(bru.interpolate("{{otherPieceId}}"));
+    expect(body).to.not.include('"update"');
+  });
+}
+
+docs {
+  Syncing a piece without a bearer token must fail with 401 and return no writer data.
+}

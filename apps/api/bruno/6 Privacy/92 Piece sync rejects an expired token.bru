@@ -1,0 +1,40 @@
+meta {
+  name: Piece sync rejects an expired token
+  type: http
+  seq: 92
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/{{otherPieceId}}/sync
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{process.env.EXPIRED_TOKEN}}
+}
+
+body:json {
+  {
+    "stateVector": "AA=="
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("piece sync rejects an expired bearer token without revealing writer data", () => {
+    const body = JSON.stringify(res.body);
+    expect(bru.interpolate("{{process.env.EXPIRED_TOKEN}}").split(".")).to.have.length(3);
+    expect(res.status).to.equal(401);
+    expect(bru.interpolate("{{otherPieceId}}")).to.have.length(36);
+    expect(body).to.not.include(bru.interpolate("{{otherPieceId}}"));
+    expect(body).to.not.include('"update"');
+  });
+}
+
+docs {
+  An expired bearer token cannot sync a piece. Expect 401 and no writer data.
+}
