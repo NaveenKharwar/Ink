@@ -54,7 +54,7 @@ export function scrubErrorEvent(input: ErrorReportInput): ScrubbedErrorEvent {
     timestamp: input.timestamp ?? new Date().toISOString(),
     requestId: input.requestId ?? null,
     method: input.method ? input.method.toUpperCase() : null,
-    route: input.route ? input.route.split("?")[0] ?? null : null,
+    route: input.route ? scrubErrorValue(input.route.split("?")[0] ?? "") : null,
     statusCode: typeof input.statusCode === "number" ? input.statusCode : null,
     errorCode: input.errorCode ?? null,
     errorName: (input.errorName || "Error").slice(0, 100),
@@ -67,17 +67,27 @@ export function scrubErrorEvent(input: ErrorReportInput): ScrubbedErrorEvent {
 
 type ParsedDsn = { endpoint: string; authHeader: string };
 
+const SAFE_DSN_KEY = /^[A-Za-z0-9._-]+$/;
+
+function isLoopbackHost(hostname: string): boolean {
+  const clean = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return clean === "localhost" || clean === "127.0.0.1" || clean === "::1";
+}
+
 /** Parses a self-hosted GlitchTip or Sentry DSN (`https://<key>@<host>/<projectId>`). */
-export function parseErrorDsn(dsn: string): ParsedDsn {
+export function parseErrorDsn(dsn: string, options: { allowInsecureHttp?: boolean } = {}): ParsedDsn {
   const url = new URL(dsn);
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error("ERROR_REPORT_DSN must use http or https");
   }
+  if (url.protocol === "http:" && !options.allowInsecureHttp && !isLoopbackHost(url.hostname)) {
+    throw new Error("ERROR_REPORT_DSN must use https outside local development");
+  }
   const publicKey = url.username;
   const segments = url.pathname.split("/").filter(Boolean);
   const projectId = segments.pop();
-  if (!publicKey || !projectId || !/^\d+$/.test(projectId)) {
-    throw new Error("ERROR_REPORT_DSN must include a key and numeric project id");
+  if (!publicKey || !SAFE_DSN_KEY.test(publicKey) || !projectId || !/^\d+$/.test(projectId)) {
+    throw new Error("ERROR_REPORT_DSN must include a valid key and numeric project id");
   }
   const prefix = segments.length ? `/${segments.join("/")}` : "";
   const endpoint = `${url.protocol}//${url.host}${prefix}/api/${projectId}/envelope/`;
@@ -94,12 +104,13 @@ export function httpErrorReporter(
   options: {
     release?: string;
     environment?: string;
+    allowInsecureHttp?: boolean;
     timeoutMs?: number;
     fetchImpl?: typeof fetch;
     onError?: (message: string) => void;
   } = {}
 ): ErrorReporter {
-  const parsed = parseErrorDsn(dsn);
+  const parsed = parseErrorDsn(dsn, { allowInsecureHttp: options.allowInsecureHttp });
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 3_000;
 

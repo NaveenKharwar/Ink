@@ -14,7 +14,7 @@ import { httpErrorReporter, noErrorReporter } from "./error-sink.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
 import { loadEnv, palmCountsEnabled, resolveOnboardingRolloutAt } from "./env.js";
-import { fileLogStream } from "./logging.js";
+import { fileLogStream, scrubText } from "./logging.js";
 import { pgPiecesRepo } from "./pieces/repo.js";
 import { pgPicturesRepo } from "./pictures/repo.js";
 import { pgRateLimits } from "./rate-limit.js";
@@ -68,10 +68,14 @@ const diagnostics = createDiagnostics({
   queuePending: () => embeddings.pendingCount?.() ?? Promise.resolve(null),
   embedderMetrics: env.EMBEDDER_URL ? () => fetchEmbedderMetrics(env.EMBEDDER_URL!, env.EMBEDDER_SECRET) : undefined
 });
+let reportSinkError = (message: string) => {
+  warnings.push(message);
+};
 const errorReporter = env.ERROR_REPORT_DSN
   ? httpErrorReporter(env.ERROR_REPORT_DSN, {
       environment: env.NODE_ENV,
-      onError: (message) => warnings.push(message)
+      allowInsecureHttp: env.NODE_ENV !== "production",
+      onError: (message) => reportSinkError(message)
     })
   : noErrorReporter;
 const app = await buildApp({
@@ -112,6 +116,7 @@ const app = await buildApp({
     : undefined
 });
 for (const message of warnings) app.log.warn(message);
+reportSinkError = (message) => app.log.warn({ message: scrubText(message) }, "Error reporter failed");
 if (!localDevMail && env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
 
 const alertBacklog = !localDevMail && env.OPERATOR_ALERT_EMAIL && env.RESEND_API_KEY ? backlogAlert(mailer, env.OPERATOR_ALERT_EMAIL) : null;

@@ -31,7 +31,7 @@ export function registerErrorHandling(app: FastifyInstance, diagnostics?: Diagno
     void errorReporter?.capture({
       requestId: request.id,
       method: request.method,
-      route: request.routeOptions.url ?? request.url.split("?")[0],
+      route: request.routeOptions.url ?? "unmatched",
       statusCode: status,
       errorCode: err.code,
       errorName: err.name,

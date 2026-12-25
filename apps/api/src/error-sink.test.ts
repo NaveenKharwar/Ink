@@ -73,3 +73,17 @@ test("parseErrorDsn validates GlitchTip/Sentry DSNs and httpErrorReporter sends 
   await failing.capture({ message: "boom" });
   assert.match(warned, /network down/);
 });
+
+test("error-sink scrubs UUIDs in routes and rejects non-loopback http DSNs or unsafe keys", () => {
+  const scrubbed = scrubErrorEvent({
+    route: "/api/pieces/11111111-1111-4111-8111-111111111111/sync?foo=bar",
+    message: "postgres://ink:supersecret@db.internal:5432/postgres"
+  });
+  assert.equal(scrubbed.route, "/api/pieces/[redacted-id]/sync");
+  assert.ok(!scrubbed.message.includes("supersecret"));
+
+  assert.throws(() => parseErrorDsn("http://abc123@errors.example.com/42"));
+  assert.doesNotThrow(() => parseErrorDsn("http://abc123@127.0.0.1:8000/42"));
+  assert.doesNotThrow(() => parseErrorDsn("http://abc123@errors.internal/42", { allowInsecureHttp: true }));
+  assert.throws(() => parseErrorDsn("https://bad%0d%0akey@errors.example.com/42"));
+});

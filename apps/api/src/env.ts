@@ -98,7 +98,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (result.data.ERROR_REPORT_DSN) {
     try {
-      parseErrorDsn(result.data.ERROR_REPORT_DSN);
+      parseErrorDsn(result.data.ERROR_REPORT_DSN, { allowInsecureHttp: result.data.NODE_ENV !== "production" });
     } catch (err) {
       throw new Error(`Invalid environment. ${(err as Error).message}`);
     }

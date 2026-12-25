@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,6 +22,7 @@ test("fileLogStream rotates log files once maxBytes is reached and bounds retain
     assert.equal(readFileSync(`${logPath}.1`, "utf8"), "line-3-01234567890123456789\n");
     assert.equal(readFileSync(`${logPath}.2`, "utf8"), "line-2-01234567890123456789\n");
     assert.equal(existsSync(`${logPath}.3`), false);
+    assert.equal(statSync(logPath).mode & 0o077, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -36,9 +37,10 @@ test("resolveRequestId accepts safe incoming trace IDs and replaces invalid valu
 });
 
 test("scrubText and requestLog remove credentials, emails, and query strings", () => {
-  const scrubbed = scrubText("Failed for writer@example.com with Bearer secretToken12345 on /api/search?q=rain");
+  const scrubbed = scrubText("Failed for writer@example.com with Bearer secretToken12345 on postgres://admin:pass123@db.local/ink /api/search?q=rain");
   assert.ok(!scrubbed.includes("writer@example.com"));
   assert.ok(!scrubbed.includes("secretToken12345"));
+  assert.ok(!scrubbed.includes("pass123"));
   assert.ok(!scrubbed.includes("rain"));
   assert.deepEqual(requestLog({ method: "GET", url: "/api/search?q=monsoon" }), { method: "GET", url: "/api/search" });
   const opts = loggerOptions(true);

@@ -12,6 +12,7 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/gi;
+const URL_USERINFO_PATTERN = /:\/\/[^@\s/]+@/g;
 const QUERY_PATTERN = /\?[^\s"'<>]+/g;
 
 /** Accepts a safe incoming trace ID header or generates a fresh UUID. */
@@ -21,11 +22,12 @@ export function resolveRequestId(header: string | string[] | undefined): string 
   return randomUUID();
 }
 
-/** Strips emails, bearer/JWT tokens, and query strings from freeform log or error strings. */
+/** Strips emails, bearer/JWT tokens, URL credentials, and query strings from freeform log or error strings. */
 export function scrubText(value: string): string {
   return value
     .replace(BEARER_PATTERN, "Bearer [redacted]")
     .replace(JWT_PATTERN, "[redacted-jwt]")
+    .replace(URL_USERINFO_PATTERN, "://[redacted]@")
     .replace(EMAIL_PATTERN, "[redacted-email]")
     .replace(QUERY_PATTERN, "?[redacted]");
 }
@@ -59,7 +61,7 @@ export function fileLogStream(
   const maxFiles = Math.max(1, opts.maxFiles ?? DEFAULT_LOG_MAX_FILES);
 
   mkdirSync(dirname(path), { recursive: true });
-  let fd = openSync(path, "a");
+  let fd = openSync(path, "a", 0o600);
   let size = existsSync(path) ? statSync(path).size : 0;
 
   function rotate() {
@@ -70,7 +72,7 @@ export function fileLogStream(
       const source = i === 1 ? path : `${path}.${i - 1}`;
       if (existsSync(source)) renameSync(source, target);
     }
-    fd = openSync(path, "a");
+    fd = openSync(path, "a", 0o600);
     size = 0;
   }
 
@@ -98,6 +100,8 @@ const REDACT_PATHS = [
   "*.authorization",
   "*.cookie",
   "*.password",
+  "*.secret",
+  "*.x-metrics-secret",
   "*.token",
   "*.email",
   "*.userId",

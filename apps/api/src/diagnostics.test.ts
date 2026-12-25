@@ -63,7 +63,26 @@ test("GET /api/internal/metrics requires X-Metrics-Secret and returns privacy-sc
     const body = res.json();
     assert.ok(body.routes["GET /health"]?.count >= 1);
     assert.ok(!res.body.includes("11111111-1111-4111-8111-111111111111"));
+
+    // Repeated invalid secrets hit the brute-force throttle (429).
+    for (let i = 0; i < 8; i++) {
+      assert.equal((await app.inject({ method: "GET", url: "/api/internal/metrics", headers: { "x-metrics-secret": "wrong" } })).statusCode, 401);
+    }
+    assert.equal((await app.inject({ method: "GET", url: "/api/internal/metrics", headers: { "x-metrics-secret": "wrong" } })).statusCode, 429);
   } finally {
     await app.close();
   }
+});
+
+test("createDiagnostics bounds route and errorCode map cardinality", async () => {
+  const diagnostics = createDiagnostics();
+  for (let i = 0; i < 200; i++) {
+    diagnostics.recordRequest("GET", `/route-${i}`, 200, 1);
+    diagnostics.recordError(`ERR_${i}`);
+  }
+  const snap = await diagnostics.snapshot();
+  assert.ok(Object.keys(snap.routes).length <= 129);
+  assert.ok(snap.routes.OTHER && snap.routes.OTHER.count > 0);
+  assert.ok(Object.keys(snap.errorCodes).length <= 129);
+  assert.ok((snap.errorCodes.other ?? 0) > 0);
 });

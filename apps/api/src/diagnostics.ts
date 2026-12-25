@@ -2,6 +2,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
 const MAX_SAMPLES_PER_ROUTE = 512;
+const MAX_ROUTE_BUCKETS = 128;
+const MAX_ERROR_CODES = 128;
+const METRICS_WINDOW_MS = 60_000;
+const MAX_METRICS_FAILED_PER_WINDOW = 10;
+const MAX_METRICS_REQUESTS_PER_WINDOW = 60;
 
 type RouteBucket = {
   count: number;
@@ -68,7 +73,8 @@ export function createDiagnostics(options: {
 
   return {
     recordRequest(method, routePattern, statusCode, durationMs) {
-      const key = `${method.toUpperCase()} ${routePattern || "unmatched"}`;
+      const candidate = `${method.toUpperCase()} ${routePattern || "unmatched"}`;
+      const key = routes.has(candidate) || routes.size < MAX_ROUTE_BUCKETS ? candidate : "OTHER";
       let bucket = routes.get(key);
       if (!bucket) {
         bucket = { count: 0, s2xx: 0, s4xx: 0, s5xx: 0, maxMs: 0, samples: [], cursor: 0 };
@@ -97,7 +103,8 @@ export function createDiagnostics(options: {
     },
 
     recordError(code) {
-      const clean = code || "unknown";
+      const candidate = code || "unknown";
+      const clean = errorCodes.has(candidate) || errorCodes.size < MAX_ERROR_CODES ? candidate : "other";
       errorCodes.set(clean, (errorCodes.get(clean) ?? 0) + 1);
     },
 
@@ -137,15 +144,31 @@ export function createDiagnostics(options: {
   };
 }
 
-/** Operator-only metrics route gated by a shared secret header; never exposes writer data. */
-export function registerMetricsRoute(app: FastifyInstance, secret: string, diagnostics: Diagnostics) {
+/** Operator-only metrics route gated by a shared secret header and sliding-window throttle; never exposes writer data. */
+export function registerMetricsRoute(app: FastifyInstance, secret: string, diagnostics: Diagnostics, now: () => number = () => Date.now()) {
+  let windowStart = now();
+  let requestsInWindow = 0;
+  let failuresInWindow = 0;
+
   app.get("/api/internal/metrics", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const current = now();
+    if (current - windowStart >= METRICS_WINDOW_MS) {
+      windowStart = current;
+      requestsInWindow = 0;
+      failuresInWindow = 0;
+    }
+    if (requestsInWindow >= MAX_METRICS_REQUESTS_PER_WINDOW || failuresInWindow >= MAX_METRICS_FAILED_PER_WINDOW) {
+      return reply.code(429).send({ error: "too_many_requests", message: "Too many metrics requests." });
+    }
+    requestsInWindow++;
+
     const header = request.headers["x-metrics-secret"];
     const supplied = typeof header === "string" ? header : "";
     if (!supplied || !safeEqualSecret(supplied, secret)) {
+      failuresInWindow++;
       return reply.code(401).send({ error: "unauthorized", message: "Metrics secret required." });
     }
-    reply.header("Cache-Control", "no-store");
     return diagnostics.snapshot();
   });
 }
