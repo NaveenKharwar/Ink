@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="208" viewBox="0 0 640 208" role="img" aria-labelledby="lh-title lh-desc">
+  <title id="lh-title">Ink Lighthouse entry-page baseline: Performance 96, Accessibility 100, Best Practices 100</title>
+  <desc id="lh-desc">Measured on 25 December 2026 on the local built entry page: Performance 96, Accessibility 100, Best Practices 100, FCP 0.9 to 1.0 seconds, LCP 2.7 to 2.8 seconds, TBT 20 to 30 milliseconds, CLS 0.</desc>
+  <style>
+    .card { fill: #fcfcfa; stroke: #e2ded5; }
+    .divider { stroke: #eae6dd; }
+    .ring-bg { fill: #edf7f1; stroke: #d7eee0; }
+    .ring-arc { fill: none; stroke: #0c8043; stroke-linecap: round; }
+    .score { fill: #0c8043; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 23px; font-weight: 700; }
+    .label { fill: #1a1a1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; }
+    .metric-key { fill: #6b665e; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; }
+    .metric-val { fill: #1a1a1a; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #1c1a17; stroke: #312d27; }
+      .divider { stroke: #2c2924; }
+      .ring-bg { fill: #15261d; stroke: #1f3c2c; }
+      .ring-arc { stroke: #0cce6b; }
+      .score { fill: #0cce6b; }
+      .label { fill: #f0ede6; }
+      .metric-key { fill: #a39e93; }
+      .metric-val { fill: #f0ede6; }
+    }
+  </style>
+
+  <rect class="card" x="0.5" y="0.5" width="639" height="207" rx="12" stroke-width="1"/>
+
+  <!-- Performance: 96 -->
+  <g transform="translate(128, 66)">
+    <circle class="ring-bg" cx="0" cy="0" r="34" stroke-width="6"/>
+    <circle class="ring-arc" cx="0" cy="0" r="34" stroke-width="6" stroke-dasharray="213.63" stroke-dashoffset="8.55" transform="rotate(-90)"/>
+    <text class="score" x="0" y="8" text-anchor="middle">96</text>
+    <text class="label" x="0" y="57" text-anchor="middle">Performance</text>
+  </g>
+
+  <!-- Accessibility: 100 -->
+  <g transform="translate(320, 66)">
+    <circle class="ring-bg" cx="0" cy="0" r="34" stroke-width="6"/>
+    <circle class="ring-arc" cx="0" cy="0" r="34" stroke-width="6" stroke-dasharray="213.63" stroke-dashoffset="0" transform="rotate(-90)"/>
+    <text class="score" x="0" y="8" text-anchor="middle">100</text>
+    <text class="label" x="0" y="57" text-anchor="middle">Accessibility</text>
+  </g>
+
+  <!-- Best Practices: 100 -->
+  <g transform="translate(512, 66)">
+    <circle class="ring-bg" cx="0" cy="0" r="34" stroke-width="6"/>
+    <circle class="ring-arc" cx="0" cy="0" r="34" stroke-width="6" stroke-dasharray="213.63" stroke-dashoffset="0" transform="rotate(-90)"/>
+    <text class="score" x="0" y="8" text-anchor="middle">100</text>
+    <text class="label" x="0" y="57" text-anchor="middle">Best Practices</text>
+  </g>
+
+  <line class="divider" x1="28" y1="146" x2="612" y2="146" stroke-width="1"/>
+
+  <!-- Core Web Vitals strip -->
+  <g transform="translate(96, 174)" text-anchor="middle">
+    <text class="metric-key" x="0" y="-4">FCP</text>
+    <text class="metric-val" x="0" y="15">0.9–1.0 s</text>
+  </g>
+  <g transform="translate(245, 174)" text-anchor="middle">
+    <text class="metric-key" x="0" y="-4">LCP</text>
+    <text class="metric-val" x="0" y="15">2.7–2.8 s</text>
+  </g>
+  <g transform="translate(395, 174)" text-anchor="middle">
+    <text class="metric-key" x="0" y="-4">TBT</text>
+    <text class="metric-val" x="0" y="15">20–30 ms</text>
+  </g>
+  <g transform="translate(544, 174)" text-anchor="middle">
+    <text class="metric-key" x="0" y="-4">CLS</text>
+    <text class="metric-val" x="0" y="15">0</text>
+  </g>
+</svg>
