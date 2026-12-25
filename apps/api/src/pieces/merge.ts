@@ -1,4 +1,28 @@
-import { STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, SYNC_BINARY_LIMIT, applyEditorDocToYdoc, filterEditorDocPictures, studySnapshot, validStudyChange, docToPlainText, removePictureFromYdoc, ydocDocumentIds, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
+import { randomUUID } from "node:crypto";
+import {
+  EDITOR_FIELD,
+  STUDY_DOCUMENTS_FIELD,
+  STUDY_EDITS_FIELD,
+  STUDY_SHEETS_FIELD,
+  SYNC_BINARY_LIMIT,
+  applyEditorDocToYdoc,
+  filterEditorDocPictures,
+  parseStudyScene,
+  studyDocument,
+  studySheet,
+  studySnapshot,
+  validStudyChange,
+  docToPlainText,
+  removePictureFromYdoc,
+  ydocDocumentIds,
+  ydocPictureIds,
+  ydocToEditorDoc,
+  ydocToMeta,
+  type DocumentItem,
+  type EditorDoc,
+  type PieceMeta,
+  type VersionStudyBlock
+} from "@ink/schemas";
 import * as Y from "yjs";
 
 /** The bytes the client sent are not valid Yjs data. */
@@ -82,15 +106,19 @@ export function withoutPicture(stored: Uint8Array, pictureId: string): Merged | 
 }
 
 /**
- * Applies a saved version's words and title onto the stored Yjs document as a single forward
- * transaction, stripping deleted inline pictures while preserving style, language, cover and Study state.
+ * Applies a saved version's words, title, and lightweight Study block refs (presence + position)
+ * onto the stored Yjs document as a single forward transaction, stripping deleted inline pictures
+ * and unowned documents while preserving style, language, cover, and existing strokes/scenes.
  */
 export function applyRestoredVersion(
   stored: Uint8Array,
   content: EditorDoc,
   title: string | null,
   allowedPictureIds: ReadonlySet<string>,
-  clientVector: Uint8Array
+  clientVector: Uint8Array,
+  studyBlocks?: VersionStudyBlock[],
+  allowedDocumentIds?: ReadonlySet<string>,
+  documentMeta?: ReadonlyMap<string, DocumentItem>
 ): Merged {
   const doc = new Y.Doc();
   try {
@@ -101,8 +129,85 @@ export function applyRestoredVersion(
       throw new InvalidStoredDocumentError("Stored document could not be read", { cause });
     }
     const filtered = filterEditorDocPictures(content, allowedPictureIds);
-    applyEditorDocToYdoc(doc, filtered, title);
+    const before = studySnapshot(doc);
+    doc.transact(() => {
+      applyEditorDocToYdoc(doc, filtered, title);
+      if (studyBlocks) {
+        const docsMap = doc.getMap(STUDY_DOCUMENTS_FIELD);
+        const sheetsMap = doc.getMap(STUDY_SHEETS_FIELD);
+        const editsMap = doc.getMap(STUDY_EDITS_FIELD);
+        const fragment = doc.getXmlFragment(EDITOR_FIELD);
+        const freshAnchor = (block: VersionStudyBlock): number[] | undefined => {
+          if (block.blockIndex !== undefined) {
+            const clamped = Math.min(Math.max(0, block.blockIndex), fragment.length);
+            return Array.from(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(fragment, clamped, -1)));
+          }
+          return block.anchor;
+        };
+        for (const block of studyBlocks) {
+          const anchor = freshAnchor(block);
+          if (block.kind === "pdf") {
+            if (!block.documentId || (allowedDocumentIds && !allowedDocumentIds.has(block.documentId))) continue;
+            // Remove any duplicate attachment referencing the same PDF under a different attachment ID.
+            for (const [otherId, otherRaw] of [...docsMap.entries()]) {
+              if (otherId === block.id || !otherRaw || typeof otherRaw !== "object") continue;
+              if ((otherRaw as Record<string, unknown>).id === block.documentId) {
+                docsMap.delete(otherId);
+                editsMap.set(`${otherId}/deleted/attachment`, { kind: "deleted", value: true });
+              }
+            }
+            const existing = docsMap.get(block.id);
+            const fallback = documentMeta?.get(block.documentId);
+            const base =
+              existing && typeof existing === "object"
+                ? (existing as Record<string, unknown>)
+                : fallback
+                  ? { id: fallback.id, name: fallback.name, bytes: fallback.bytes }
+                  : block.bytes
+                    ? { id: block.documentId, name: block.name, bytes: block.bytes }
+                    : null;
+            if (!base) continue;
+            const candidate = {
+              ...base,
+              id: block.documentId,
+              name: block.name,
+              ...(anchor ? { anchor } : {}),
+              ...(block.order !== undefined ? { order: block.order } : {})
+            };
+            if (!studyDocument.safeParse(candidate).success) continue;
+            editsMap.delete(`${block.id}/deleted/attachment`);
+            editsMap.delete(`${block.id}/layout/anchor`);
+            editsMap.delete(`${block.id}/layout/order`);
+            docsMap.set(block.id, candidate);
+          } else {
+            const existing = sheetsMap.get(block.id);
+            const base = existing && typeof existing === "object" ? (existing as Record<string, unknown>) : {};
+            const candidate = {
+              ...base,
+              id: block.id,
+              name: block.name,
+              ...(anchor ? { anchor } : {}),
+              ...(block.order !== undefined ? { order: block.order } : {})
+            };
+            if (!studySheet.safeParse(candidate).success) continue;
+            editsMap.delete(`${block.id}/deleted/attachment`);
+            editsMap.delete(`${block.id}/layout/anchor`);
+            editsMap.delete(`${block.id}/layout/order`);
+            sheetsMap.set(block.id, candidate);
+            if (block.scene && parseStudyScene(block.scene)) {
+              const hasScene = [...editsMap.keys()].some((k) => k.startsWith(`${block.id}/scene/`));
+              if (!hasScene) {
+                editsMap.set(`${block.id}/scene/${randomUUID()}`, { kind: "scene", value: block.scene });
+              }
+            }
+          }
+        }
+      }
+    });
     const state = Y.encodeStateAsUpdate(doc);
+    if (studyBlocks && studyBlocks.length > 0 && !validStudyChange(doc, before, state.length)) {
+      throw new StudyLimitError();
+    }
     let diff: Uint8Array;
     try {
       diff = Y.encodeStateAsUpdate(doc, clientVector);

@@ -1,5 +1,5 @@
 import type { CoverStyle } from "@ink/schemas";
-import { applyBlockToYdoc, docToPlainText, studyDocument, studySheet, ydocToEditorDoc, ydocToMeta, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
+import { applyBlockToYdoc, docToPlainText, parseStudyScene, studyDocument, studySheet, ydocToEditorDoc, ydocToMeta, EDITOR_FIELD, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
@@ -106,11 +106,62 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     const bridge: PieceBridge = {
       snapshot: () => {
         const meta = ydocToMeta(ydoc);
+        const resolveBlockIndex = (anchor: number[] | undefined): number | undefined => {
+          if (!anchor?.length) return undefined;
+          try {
+            const position = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(Uint8Array.from(anchor)), ydoc);
+            if (position?.type === ydoc.getXmlFragment(EDITOR_FIELD)) return position.index;
+          } catch {
+            return undefined;
+          }
+          return undefined;
+        };
+        const studyBlocks: import("@ink/schemas").VersionStudyBlock[] = [];
+        for (const [id, raw] of ydoc.getMap(STUDY_DOCUMENTS_FIELD).entries()) {
+          if (studyAttachmentDeleted(ydoc, id)) continue;
+          const parsed = studyDocument.safeParse(raw);
+          if (!parsed.success) continue;
+          const laid = studyLayoutFor(ydoc, id, parsed.data);
+          const blockIndex = resolveBlockIndex(laid.anchor);
+          studyBlocks.push({
+            id,
+            kind: "pdf",
+            name: laid.name,
+            documentId: laid.id,
+            bytes: laid.bytes,
+            ...(blockIndex !== undefined ? { blockIndex } : {}),
+            ...(laid.anchor ? { anchor: laid.anchor } : {}),
+            ...(laid.order !== undefined ? { order: laid.order } : {})
+          });
+        }
+        const studyScenes: Record<string, { scene: string; revision?: string }> = {};
+        for (const [id, raw] of ydoc.getMap(STUDY_SHEETS_FIELD).entries()) {
+          const parsed = studySheet.safeParse(raw);
+          if (!parsed.success) continue;
+          const scenes = studyScenesFor(ydoc, id, parsed.data);
+          const latest = scenes.at(-1);
+          if (latest) studyScenes[id] = { scene: latest.scene, revision: latest.id };
+          if (studyAttachmentDeleted(ydoc, id)) continue;
+          const laid = studyLayoutFor(ydoc, id, parsed.data);
+          const blockIndex = resolveBlockIndex(laid.anchor);
+          studyBlocks.push({
+            id,
+            kind: "sheet",
+            name: laid.name,
+            ...(latest?.scene && latest.scene.length <= 100_000 ? { scene: latest.scene } : {}),
+            ...(blockIndex !== undefined ? { blockIndex } : {}),
+            ...(laid.anchor ? { anchor: laid.anchor } : {}),
+            ...(laid.order !== undefined ? { order: laid.order } : {})
+          });
+        }
+        studyBlocks.sort((a, b) => a.id.localeCompare(b.id));
         return {
           title: meta.title,
           style: meta.style ?? "poem",
           language: meta.language,
           content: ydocToEditorDoc(ydoc),
+          studyBlocks,
+          studyScenes,
           stateVector: Y.encodeStateVector(ydoc)
         };
       },
@@ -148,7 +199,87 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         }
         return applied;
       },
-      restoreTitle: (nextTitle) => setTitle(nextTitle)
+      restoreTitle: (nextTitle) => setTitle(nextTitle),
+      restoreStudyBlock: (block) => {
+        const edits = studyEdits(ydoc);
+        const docsMap = ydoc.getMap(STUDY_DOCUMENTS_FIELD);
+        const sheetsMap = ydoc.getMap(STUDY_SHEETS_FIELD);
+        const fragment = ydoc.getXmlFragment(EDITOR_FIELD);
+        const freshAnchor = (() => {
+          if (block.oldBlockIndex !== undefined) {
+            const clamped = Math.min(Math.max(0, block.oldBlockIndex), fragment.length);
+            return Array.from(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(fragment, clamped, -1)));
+          }
+          return block.oldAnchor;
+        })();
+
+        if (block.kind === "pdf") {
+          if (!block.documentId) return false;
+          const existing = docsMap.get(block.id);
+          const base =
+            existing && typeof existing === "object"
+              ? (existing as Record<string, unknown>)
+              : block.bytes
+                ? { id: block.documentId, name: block.name, bytes: block.bytes }
+                : null;
+          if (!base) return false;
+          const candidate = {
+            ...base,
+            id: block.documentId,
+            name: block.name,
+            ...(freshAnchor ? { anchor: freshAnchor } : {}),
+            ...(block.oldOrder !== undefined ? { order: block.oldOrder } : {})
+          };
+          if (!studyDocument.safeParse(candidate).success) return false;
+          ydoc.transact(() => {
+            // Remove any duplicate attachment referencing the same PDF under a different attachment ID.
+            for (const [otherId, otherRaw] of [...docsMap.entries()]) {
+              if (otherId === block.id || !otherRaw || typeof otherRaw !== "object") continue;
+              if ((otherRaw as Record<string, unknown>).id === block.documentId) {
+                docsMap.delete(otherId);
+                edits.set(`${otherId}/deleted/attachment`, { kind: "deleted", value: true });
+              }
+            }
+            edits.delete(`${block.id}/deleted/attachment`);
+            edits.delete(`${block.id}/layout/anchor`);
+            edits.delete(`${block.id}/layout/order`);
+            docsMap.set(block.id, candidate);
+          });
+          return true;
+        }
+
+        const existing = sheetsMap.get(block.id);
+        const base = existing && typeof existing === "object" ? (existing as Record<string, unknown>) : {};
+        ydoc.transact(() => {
+          edits.delete(`${block.id}/deleted/attachment`);
+          edits.delete(`${block.id}/layout/anchor`);
+          edits.delete(`${block.id}/layout/order`);
+          sheetsMap.set(block.id, {
+            ...base,
+            id: block.id,
+            name: block.name,
+            ...(freshAnchor ? { anchor: freshAnchor } : {}),
+            ...(block.oldOrder !== undefined ? { order: block.oldOrder } : {})
+          });
+          if (block.scene && parseStudyScene(block.scene)) {
+            const hasScene = [...edits.keys()].some((k) => k.startsWith(`${block.id}/scene/`));
+            if (!hasScene) {
+              edits.set(`${block.id}/scene/${crypto.randomUUID()}`, { kind: "scene", value: block.scene });
+            }
+          }
+        });
+        return true;
+      },
+      resolveStudyIndex: (anchor) => {
+        if (!anchor?.length) return undefined;
+        try {
+          const position = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(Uint8Array.from(anchor)), ydoc);
+          if (position?.type === ydoc.getXmlFragment(EDITOR_FIELD)) return position.index;
+        } catch {
+          // A damaged anchor falls back to the end of the piece.
+        }
+        return undefined;
+      }
     };
     onBridgeChange(bridge);
     return () => onBridgeChange(null);

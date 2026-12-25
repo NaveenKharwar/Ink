@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EditorDoc } from "@ink/schemas";
-import { buildFullPaperDiff, diffVersionBlocks, diffWords, findLiveBlockTarget, formatVersionTime } from "./versionDiff";
+import {
+  buildFullPaperDiff,
+  diffStudyBlocks,
+  diffVersionBlocks,
+  diffWords,
+  findLiveBlockTarget,
+  formatVersionTime
+} from "./versionDiff";
 
 const doc = (...paragraphs: string[]): EditorDoc => ({
   type: "doc",
@@ -93,4 +100,61 @@ test("buildFullPaperDiff preserves unchanged context alongside added, modified a
   assert.equal(identical.changeCount, 0);
   assert.equal(identical.title.status, "same");
   assert.equal(identical.blocks.every((b) => b.status === "same"), true);
+});
+
+test("diffStudyBlocks detects added, removed, moved, and unchanged PDFs and Rough sheets", () => {
+  const older = [
+    { id: "pdf-1", kind: "pdf" as const, name: "Harbour.pdf", documentId: "doc-1", order: 0 },
+    { id: "sheet-1", kind: "sheet" as const, name: "Rough sheet", order: 1 },
+    { id: "pdf-2", kind: "pdf" as const, name: "Same.pdf", documentId: "doc-2", order: 2 }
+  ];
+  const newer = [
+    { id: "sheet-1", kind: "sheet" as const, name: "Rough sheet", order: 0 },
+    { id: "pdf-2", kind: "pdf" as const, name: "Same.pdf", documentId: "doc-2", order: 2 },
+    { id: "sheet-2", kind: "sheet" as const, name: "Diagram", order: 3 }
+  ];
+  const diff = diffStudyBlocks(older, newer);
+  assert.deepEqual(
+    diff.map((d) => [d.id, d.status]),
+    [
+      ["pdf-1", "removed"],
+      ["sheet-1", "moved"],
+      ["pdf-2", "same"],
+      ["sheet-2", "added"]
+    ]
+  );
+
+  // Removing and re-attaching the same PDF documentId with a new attachment id matches instead of duplicating.
+  const reattached = diffStudyBlocks(
+    [{ id: "pdf-old", kind: "pdf", name: "Notes.pdf", documentId: "doc-same", order: 0 }],
+    [{ id: "pdf-new", kind: "pdf", name: "Notes.pdf", documentId: "doc-same", order: 0 }]
+  );
+  assert.deepEqual(
+    reattached.map((d) => d.status),
+    ["same"]
+  );
+
+  // Re-created Rough sheet at the same name and blockIndex matches instead of duplicating.
+  const reattachedSheet = diffStudyBlocks(
+    [{ id: "sheet-old", kind: "sheet", name: "Rough sheet", blockIndex: 4, order: 0 }],
+    [{ id: "sheet-new", kind: "sheet", name: "Rough sheet", blockIndex: 4, order: 0 }]
+  );
+  assert.deepEqual(
+    reattachedSheet.map((d) => d.status),
+    ["same"]
+  );
+});
+
+test("buildFullPaperDiff detects inline picture additions, swaps, and removals", () => {
+  const withPicA: EditorDoc = {
+    type: "doc",
+    content: [{ type: "picture", attrs: { id: "pic-a", alt: "Harbour" } }]
+  };
+  const withPicB: EditorDoc = {
+    type: "doc",
+    content: [{ type: "picture", attrs: { id: "pic-b", alt: "Bridge" } }]
+  };
+  const diff = buildFullPaperDiff({ title: null, content: withPicA }, { title: null, content: withPicB });
+  assert.equal(diff.changeCount, 1);
+  assert.equal(diff.blocks[0]!.status, "modified");
 });

@@ -178,11 +178,25 @@ export type PendingDeletionResponse = { email: string; pieces: number; pictures:
 export const versionReason = z.enum(["session", "checkpoint", "finished", "large_delete", "pre_restore"]);
 export type VersionReason = z.infer<typeof versionReason>;
 
+export const versionStudyBlock = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(["pdf", "sheet"]),
+  name: z.string().min(1).max(200),
+  documentId: z.string().uuid().optional(),
+  bytes: z.number().int().positive().max(25 * 1024 * 1024).optional(),
+  scene: z.string().max(100_000).optional(),
+  blockIndex: z.number().int().nonnegative().optional(),
+  anchor: z.array(z.number().int().min(0).max(255)).min(1).max(128).optional(),
+  order: z.number().int().nonnegative().optional()
+});
+export type VersionStudyBlock = z.infer<typeof versionStudyBlock>;
+
 export const pieceVersion = z.object({
   id: z.string().uuid(),
   title: z.string().nullable(),
   content: editorDoc,
   text: z.string(),
+  studyBlocks: z.array(versionStudyBlock).max(64).optional(),
   reason: versionReason,
   createdAt: z.string().datetime()
 });

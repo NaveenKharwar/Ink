@@ -3,23 +3,36 @@ import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { countWords } from "../editor/counts";
 import { pieces } from "../lib/api";
+import { getCachedPdf } from "../lib/pdfCache";
+import { usePicture } from "../lib/pictures";
+import { useNearScreen } from "../lib/useNearScreen";
 import {
   buildFullPaperDiff,
+  diffStudyBlocks,
   extractBlocks,
   formatVersionTime,
   type ChangedBlock,
   type DiffOp,
   type PaperBlockDiff,
-  type PieceBridge
+  type PieceBridge,
+  type StudyBlockDiff
 } from "../lib/versionDiff";
 import { Button } from "../ui/Button";
 import { Calendar } from "../ui/Calendar";
 import { FadeScroll } from "../ui/FadeScroll";
+import { Loader } from "../ui/Loader";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { EchoesSkeleton } from "../ui/Skeleton";
+import { DocumentIcon } from "./icons";
+import { createPdfThumbnail } from "./PdfPreview";
+import { PdfTileThumbnail } from "./PdfTileThumbnail";
+import type { PdfThumbnailCache } from "./pdfThumbnails";
+import { RoughSheetThumbnail } from "./RoughSheetThumbnail";
 
 type Props = {
   pieceId: string;
+  userId: string;
+  pdfThumbnails: PdfThumbnailCache;
   exists: boolean;
   wide: boolean;
   saveTick: number;
@@ -142,20 +155,111 @@ function DiffRuns({ ops }: { ops: DiffOp[] }) {
   );
 }
 
+function HistoryPicture({ id }: { id: string | null }) {
+  const url = usePicture(id);
+  if (url && url !== "failed") {
+    return (
+      <figure className="m-0">
+        <img src={url} alt="" draggable={false} className="block h-auto w-full rounded-md" />
+      </figure>
+    );
+  }
+  return (
+    <div className="flex h-36 items-center justify-center rounded-md bg-ground font-sans text-[13px] text-ink-muted">
+      {url === "failed" ? "This picture couldn’t be loaded." : <Loader delayMs={300} label="Loading the picture" />}
+    </div>
+  );
+}
+
+const historyPdfPreviews = new Map<string, string>();
+const HISTORY_PDF_PREVIEW_LIMIT = 24;
+
+export function clearHistoryPdfPreviews() {
+  historyPdfPreviews.clear();
+}
+
+function HistoryPdfPagePreview({
+  userId,
+  documentId,
+  pdfThumbnails
+}: {
+  userId: string;
+  documentId: string;
+  pdfThumbnails: PdfThumbnailCache;
+}) {
+  const cacheKey = `${userId}:${documentId}`;
+  const host = useRef<HTMLDivElement>(null);
+  const near = useNearScreen(host);
+  const [source, setSource] = useState<string | null>(() => historyPdfPreviews.get(cacheKey) ?? null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const cached = historyPdfPreviews.get(cacheKey);
+    if (cached) {
+      setSource(cached);
+      return;
+    }
+    if (!near) return;
+    const controller = new AbortController();
+    let active = true;
+    void getCachedPdf(userId, documentId, controller.signal)
+      .then((file) => createPdfThumbnail(file, controller.signal, 960))
+      .then((dataUrl) => {
+        if (!active) return;
+        historyPdfPreviews.delete(cacheKey);
+        historyPdfPreviews.set(cacheKey, dataUrl);
+        if (historyPdfPreviews.size > HISTORY_PDF_PREVIEW_LIMIT) {
+          const oldest = historyPdfPreviews.keys().next();
+          if (!oldest.done) historyPdfPreviews.delete(oldest.value);
+        }
+        setSource(dataUrl);
+      })
+      .catch(() => {
+        if (active && !controller.signal.aborted) setFailed(true);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [cacheKey, userId, documentId, near]);
+
+  if (source) {
+    return (
+      <div ref={host} className="flex max-h-[340px] justify-center overflow-hidden bg-ground p-3">
+        <img
+          src={source}
+          alt=""
+          draggable={false}
+          className="block max-h-[316px] w-auto max-w-full rounded-sm bg-surface object-contain shadow-sm"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div ref={host} className="flex h-44 items-center justify-center bg-ground p-3">
+      {failed ? (
+        <span className="block h-28 w-22 overflow-hidden rounded border border-line bg-surface">
+          <PdfTileThumbnail cache={pdfThumbnails} id={documentId} compact />
+        </span>
+      ) : (
+        <Loader delayMs={250} label="Loading PDF preview" />
+      )}
+    </div>
+  );
+}
+
 function renderSemanticNode(
   nodeType: string,
   level: number | undefined,
   content: ReactNode,
   key: string,
-  text?: string
+  text?: string,
+  pictureId?: string | null
 ) {
   if (nodeType === "horizontalRule") return <hr key={key} />;
   if (nodeType === "picture") {
-    return (
-      <div key={key} className="rounded-md border border-line bg-surface-hover px-4 py-3 font-sans text-[13px] text-ink-muted">
-        Picture
-      </div>
-    );
+    return <HistoryPicture key={key} id={pictureId ?? null} />;
   }
   if (nodeType === "heading") {
     if (level === 1) return <h1 key={key} className="break-words">{content}</h1>;
@@ -195,14 +299,14 @@ function renderSemanticNode(
   );
 }
 
-function renderPlainBlock(block: { key: string; nodeType: string; level?: number; text: string }) {
-  return renderSemanticNode(block.nodeType, block.level, block.text, block.key, block.text);
+function renderPlainBlock(block: { key: string; nodeType: string; level?: number; text: string; pictureId?: string | null }) {
+  return renderSemanticNode(block.nodeType, block.level, block.text, block.key, block.text, block.pictureId);
 }
 
 // Full-page visual history mode inspired by WordPress revisions, tailored to Ink's calm paper
 // and flat right-hand Timeline column. Leaves Echoes untouched and lets writers scrub through
 // earlier versions, restore a whole version, or click any changed block to bring back one part.
-export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, onExit, onQuietNote }: Props) {
+export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, saveTick, pieceBridge, onExit, onQuietNote }: Props) {
   const [rawVersions, setRawVersions] = useState<PieceVersion[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -300,7 +404,8 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
         buildFullPaperDiff(
           { title: v.title, content: v.content },
           { title: live.title, content: live.content }
-        ).changeCount > 0
+        ).changeCount > 0 ||
+        diffStudyBlocks(v.studyBlocks ?? [], live.studyBlocks).some((b) => b.status !== "same")
     );
   }, [rawVersions, live]);
 
@@ -396,15 +501,243 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
     return buildFullPaperDiff({ title: selected.title, content: selected.content }, target);
   }, [selected, live]);
 
+  const studyDiffs = useMemo(() => {
+    if (!selected) return [];
+    return diffStudyBlocks(selected.studyBlocks ?? [], live?.studyBlocks ?? []);
+  }, [selected, live]);
+
+  const studyChangeCount = useMemo(
+    () => studyDiffs.filter((b) => b.status !== "same").length,
+    [studyDiffs]
+  );
+
+  const totalChangeCount = (paperDiff?.changeCount ?? 0) + studyChangeCount;
+
   const cleanSnapshotBlocks = useMemo(() => {
     if (!selected) return [];
     return extractBlocks(selected.content).map((b, i) => ({
       key: `clean-${b.index}-${i}`,
+      blockIndex: b.index,
       nodeType: b.node.type,
       level: typeof b.node.attrs?.level === "number" ? b.node.attrs.level : undefined,
+      pictureId: b.node.type === "picture" && typeof b.node.attrs?.id === "string" ? b.node.attrs.id : null,
       text: b.text
     }));
   }, [selected]);
+
+  const notify = useCallback(
+    (message: string) => {
+      setLocalToast(message);
+      onQuietNote(message);
+    },
+    [onQuietNote]
+  );
+
+  const bringStudyPartBack = useCallback(
+    (block: StudyBlockDiff) => {
+      if (!pieceBridge?.restoreStudyBlock) {
+        notify("Couldn’t restore that part");
+        return;
+      }
+      if (pieceBridge.restoreStudyBlock(block)) {
+        setPickedKey(null);
+        notify(block.kind === "pdf" ? "PDF brought back" : "Rough sheet brought back");
+      } else {
+        notify("Couldn’t restore that part");
+      }
+    },
+    [pieceBridge, notify]
+  );
+
+  const renderStudyCard = useCallback(
+    (block: StudyBlockDiff) => {
+      const label = block.kind === "pdf" ? "PDF" : "Rough sheet";
+      const changed = showChanges && block.status !== "same";
+      const restorable = changed && (block.status === "removed" || block.status === "moved");
+      const pickKey = `study-${block.id}`;
+      const picked = pickedKey === pickKey;
+      const rail =
+        block.status === "added"
+          ? "ink-rev-added"
+          : block.status === "removed"
+            ? "ink-rev-removed"
+            : "ink-rev-edited";
+      const badge =
+        !changed
+          ? null
+          : block.status === "added"
+            ? "Added"
+            : block.status === "removed"
+              ? "Removed"
+              : "Moved";
+      const sheetScene = block.kind === "sheet" ? (block.scene ?? live?.studyScenes?.[block.id]?.scene) : undefined;
+      const sheetRevision = block.kind === "sheet" && !block.scene ? live?.studyScenes?.[block.id]?.revision : undefined;
+      const card = (
+        <article
+          data-study-resource="true"
+          aria-label={block.name}
+          className="overflow-hidden rounded-lg border border-line-strong bg-surface font-sans text-ink"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-line px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              {block.kind === "pdf" && (
+                <span aria-hidden="true" className="shrink-0 text-ink-muted">
+                  <DocumentIcon size={15} />
+                </span>
+              )}
+              <div className="min-w-0">
+                <div className="truncate text-[13.5px] leading-5 font-medium text-ink">
+                  {block.name}
+                </div>
+                {block.name.trim().toLowerCase() !== label.toLowerCase() && block.kind !== "pdf" && (
+                  <div className="text-[12px] leading-4 text-ink-muted">{label}</div>
+                )}
+              </div>
+            </div>
+            {badge && (
+              <span
+                className={`shrink-0 text-[12px] font-medium ${
+                  block.status === "removed"
+                    ? "text-danger"
+                    : block.status === "added"
+                      ? "text-accent"
+                      : "text-ink-muted"
+                }`}
+              >
+                {badge}
+              </span>
+            )}
+          </div>
+          {block.kind === "pdf" && block.documentId && (
+            <HistoryPdfPagePreview
+              userId={userId}
+              documentId={block.documentId}
+              pdfThumbnails={pdfThumbnails}
+            />
+          )}
+          {block.kind === "sheet" && sheetScene && (
+            <RoughSheetThumbnail
+              id={`${userId}:${block.id}`}
+              scene={sheetScene}
+              revision={sheetRevision}
+              height={160}
+            />
+          )}
+        </article>
+      );
+
+      if (!changed) {
+        return (
+          <div key={pickKey} className="my-5">
+            {card}
+          </div>
+        );
+      }
+
+      if (!restorable) {
+        return (
+          <div
+            key={pickKey}
+            className={`ink-rev-block -ml-4 -mr-4 my-4 rounded-r-lg py-2 pr-4 pl-[13px] ${rail}`}
+          >
+            {card}
+          </div>
+        );
+      }
+
+      return (
+        <div
+          key={pickKey}
+          className={`ink-rev-block -ml-4 -mr-4 my-4 rounded-r-lg py-2 pr-4 pl-[13px] transition-colors duration-150 motion-reduce:transition-none ${rail} ${
+            picked ? "border-l-accent bg-row-hover/80" : "hover:bg-row-hover/55"
+          }`}
+        >
+          <button
+            type="button"
+            aria-expanded={picked}
+            onClick={() => {
+              setPickedKey((cur) => (cur === pickKey ? null : pickKey));
+              setConfirmWhole(false);
+            }}
+            className={`w-full cursor-pointer border-0 bg-transparent p-0 text-left ${focus}`}
+          >
+            {card}
+          </button>
+          {picked && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-line/70 pt-2">
+              <button
+                type="button"
+                onClick={() => bringStudyPartBack(block)}
+                className={`touch-44 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1 text-[12.5px] font-medium text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none ${focus}`}
+              >
+                <RestoreIcon />
+                {block.status === "removed" ? "Restore part" : "Restore position"}
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    },
+    [showChanges, pickedKey, live?.studyScenes, pdfThumbnails, userId, bringStudyPartBack]
+  );
+
+  const interleaveWithStudy = useCallback(
+    <T extends { blockIndex: number }>(
+      blocks: T[],
+      renderTextBlock: (block: T) => ReactNode,
+      mode: "changes" | "clean"
+    ): ReactNode[] => {
+      const visibleStudy = mode === "changes" ? studyDiffs : studyDiffs.filter((b) => b.status !== "added");
+      if (visibleStudy.length === 0) return blocks.map(renderTextBlock);
+
+      const resolve = (b: StudyBlockDiff): number | undefined => {
+        if (mode === "clean" || b.status === "removed") {
+          if (b.oldBlockIndex !== undefined) return b.oldBlockIndex;
+          return pieceBridge?.resolveStudyIndex?.(b.oldAnchor ?? b.newAnchor);
+        }
+        if (b.newBlockIndex !== undefined) return b.newBlockIndex;
+        if (b.oldBlockIndex !== undefined) return b.oldBlockIndex;
+        return pieceBridge?.resolveStudyIndex?.(b.newAnchor ?? b.oldAnchor);
+      };
+
+      const positioned = visibleStudy
+        .map((block) => ({
+          block,
+          index: resolve(block),
+          order: mode === "clean" || block.status === "removed" ? (block.oldOrder ?? block.newOrder) : (block.newOrder ?? block.oldOrder)
+        }))
+        .sort((a, b) => {
+          const ai = a.index ?? Number.MAX_SAFE_INTEGER;
+          const bi = b.index ?? Number.MAX_SAFE_INTEGER;
+          if (ai !== bi) return ai - bi;
+          const ao = a.order ?? Number.MAX_SAFE_INTEGER;
+          const bo = b.order ?? Number.MAX_SAFE_INTEGER;
+          if (ao !== bo) return ao - bo;
+          return a.block.id.localeCompare(b.block.id);
+        });
+
+      const out: ReactNode[] = [];
+      let cursor = 0;
+      for (const block of blocks) {
+        while (cursor < positioned.length) {
+          const next = positioned[cursor]!;
+          if (next.index !== undefined && next.index <= block.blockIndex) {
+            out.push(renderStudyCard(next.block));
+            cursor++;
+          } else {
+            break;
+          }
+        }
+        out.push(renderTextBlock(block));
+      }
+      while (cursor < positioned.length) {
+        out.push(renderStudyCard(positioned[cursor]!.block));
+        cursor++;
+      }
+      return out;
+    },
+    [studyDiffs, pieceBridge, renderStudyCard]
+  );
 
   const versionMeta = useMemo(
     () =>
@@ -415,14 +748,6 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
         reason: REASON_LABEL[v.reason] ?? null
       })),
     [versions]
-  );
-
-  const notify = useCallback(
-    (message: string) => {
-      setLocalToast(message);
-      onQuietNote(message);
-    },
-    [onQuietNote]
   );
 
   const copyText = useCallback(
@@ -440,10 +765,15 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
 
   const bringPartBack = useCallback(
     (block: ChangedBlock) => {
-      if (!pieceBridge || !block.oldNode) return;
+      if (!pieceBridge || !block.oldNode) {
+        notify("Couldn’t restore that part");
+        return;
+      }
       if (pieceBridge.restoreBlock(block)) {
         setPickedKey(null);
         notify("Part brought back");
+      } else {
+        notify("Couldn’t restore that part");
       }
     },
     [pieceBridge, notify]
@@ -478,7 +808,7 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
     }
   }, [selected, pieceBridge, restoring, pieceId, onQuietNote, onExit, notify]);
 
-  const canRestoreWhole = Boolean(selected && paperDiff && paperDiff.changeCount > 0 && !restoring);
+  const canRestoreWhole = Boolean(selected && totalChangeCount > 0 && !restoring);
 
   const stepButton = "touch-44 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink/75 transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent motion-reduce:transition-none";
   const scrubberFill = scrubberMax > 0 ? (scrubberValue / scrubberMax) * 100 : 100;
@@ -708,7 +1038,14 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
           }}
           className={`w-full cursor-pointer border-0 bg-transparent p-0 text-left font-inherit text-inherit ${focus}`}
         >
-          {renderSemanticNode(block.nodeType, block.level, <DiffRuns ops={change.ops} />, `${block.key}-inner`)}
+          {renderSemanticNode(
+            block.nodeType,
+            block.level,
+            <DiffRuns ops={change.ops} />,
+            `${block.key}-inner`,
+            undefined,
+            block.pictureId ?? null
+          )}
         </button>
         {picked && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-line/70 pt-2">
@@ -775,13 +1112,13 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
                   {localToast}
                 </span>
               ) : paperDiff ? (
-                paperDiff.changeCount === 0 ? (
+                totalChangeCount === 0 ? (
                   "Matches current draft"
                 ) : (
                   <>
                     <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
                     <span className="truncate tabular-nums">
-                      {paperDiff.changeCount} {paperDiff.changeCount === 1 ? "change" : "changes"}
+                      {totalChangeCount} {totalChangeCount === 1 ? "change" : "changes"}
                     </span>
                   </>
                 )
@@ -846,35 +1183,11 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
         </div>
       )}
 
-      {/* Calm whole-version restore confirmation banner */}
-      {confirmWhole && selectedTime && (
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-line bg-surface-hover px-4 py-2.5 text-[13.5px]">
-          <p className="m-0 text-ink">
-            Restore the version from <span className="font-medium">{selectedTime.detail || selectedTime.primary}</span>? Your current draft stays saved.
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              look="main"
-              busy={restoring}
-              onClick={() => void restoreWhole()}
-              className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 motion-reduce:transition-none"
-            >
-              Restore whole piece
-            </Button>
-            <Button
-              ref={cancelConfirmRef}
-              look="plain"
-              disabled={restoring}
-              onClick={() => {
-                setConfirmWhole(false);
-                requestAnimationFrame(() => restoreBtnRef.current?.focus({ preventScroll: true }));
-              }}
-              className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] disabled:opacity-60"
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
+      {/* Screen-reader live announcement when scrubbing or stepping versions */}
+      {selectedTime && versions.length > 0 && (
+        <span className="sr-only" aria-live="polite">
+          {`Showing version ${scrubberValue + 1} of ${versions.length}, ${selectedTime.detail || selectedTime.primary}`}
+        </span>
       )}
 
       {/* Full centered reading paper + flat SideColumn Timeline on desktop */}
@@ -884,6 +1197,36 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
             wide ? "w-[var(--paper-width)] border-x border-line" : "w-full"
           }`}
         >
+          {/* Calm whole-version restore confirmation banner — stays inside paper column so it never collides with Timeline */}
+          {confirmWhole && selectedTime && (
+            <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-line bg-surface-hover px-4 py-2.5 text-[13.5px]">
+              <p className="m-0 text-ink">
+                Restore the version from <span className="font-medium">{selectedTime.detail || selectedTime.primary}</span>? Your current draft stays saved.
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  look="main"
+                  busy={restoring}
+                  onClick={() => void restoreWhole()}
+                  className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 motion-reduce:transition-none"
+                >
+                  Restore whole piece
+                </Button>
+                <Button
+                  ref={cancelConfirmRef}
+                  look="plain"
+                  disabled={restoring}
+                  onClick={() => {
+                    setConfirmWhole(false);
+                    requestAnimationFrame(() => restoreBtnRef.current?.focus({ preventScroll: true }));
+                  }}
+                  className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] disabled:opacity-60"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
           <FadeScroll className={`ink-editor style-${live?.style ?? "poem"} grow overscroll-y-contain`}>
             <div
               lang={live?.language === "en" || live?.language === "hi" ? live.language : undefined}
@@ -969,11 +1312,11 @@ export function HistoryScreen({ pieceId, exists, wide, saveTick, pieceBridge, on
                     </p>
                   )}
 
-                  {/* Full piece body — reuses Ink's exact .ProseMirror paper rules */}
+                  {/* Full piece body — reuses Ink's exact .ProseMirror paper rules and places PDFs / Rough sheets inline */}
                   <div className="ProseMirror">
                     {showChanges
-                      ? paperDiff.blocks.map(renderDiffBlock)
-                      : cleanSnapshotBlocks.map(renderPlainBlock)}
+                      ? interleaveWithStudy(paperDiff.blocks, renderDiffBlock, "changes")
+                      : interleaveWithStudy(cleanSnapshotBlocks, renderPlainBlock, "clean")}
                   </div>
                 </>
               )}

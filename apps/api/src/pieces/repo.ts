@@ -1,10 +1,19 @@
-import type { Piece, PieceSummary, PieceVersion, UpdatePieceInput, VersionReason } from "@ink/schemas";
+import {
+  versionStudyBlock,
+  type Piece,
+  type PieceSummary,
+  type PieceVersion,
+  type UpdatePieceInput,
+  type VersionReason,
+  type VersionStudyBlock
+} from "@ink/schemas";
 import type pg from "pg";
 import type { SearchWords } from "./fold.js";
 import { isLoose, searchText } from "./fold.js";
 import { applyRestoredVersion, mergeYdoc } from "./merge.js";
 import {
   extractDocPictureIds,
+  extractStudyBlocksFromBytes,
   hasVersionableContent,
   selectVersionsToPrune,
   shouldSnapshotOnSync,
@@ -99,16 +108,19 @@ type VersionRow = {
   title: string | null;
   content: Piece["content"];
   text: string;
+  study_blocks: VersionStudyBlock[] | null;
   reason: VersionReason;
   created_at: Date;
 };
 
 function toVersion(row: VersionRow): PieceVersion {
+  const parsedBlocks = versionStudyBlock.array().safeParse(row.study_blocks);
   return {
     id: row.id,
     title: row.title,
     content: row.content ?? { type: "doc" },
     text: row.text,
+    studyBlocks: parsedBlocks.success ? parsedBlocks.data : [],
     reason: row.reason,
     createdAt: row.created_at.toISOString()
   };
@@ -122,24 +134,37 @@ async function saveVersionSnapshot(
     title: string | null;
     content: Piece["content"];
     text: string;
+    studyBlocks: VersionStudyBlock[];
     contentHash: string;
     reason: VersionReason;
     now: Date;
+    skipDuplicateCheck?: boolean;
   }
 ): Promise<void> {
-  const { rows: latest } = await client.query<{ content_hash: string }>(
-    `select content_hash from piece_versions
-     where piece_id = $1 and user_id = $2
-     order by created_at desc, id desc
-     limit 1`,
-    [input.pieceId, input.userId]
-  );
-  if (latest[0]?.content_hash === input.contentHash) return;
+  if (!input.skipDuplicateCheck) {
+    const { rows: latest } = await client.query<{ content_hash: string }>(
+      `select content_hash from piece_versions
+       where piece_id = $1 and user_id = $2
+       order by created_at desc, id desc
+       limit 1`,
+      [input.pieceId, input.userId]
+    );
+    if (latest[0]?.content_hash === input.contentHash) return;
+  }
 
   await client.query(
-    `insert into piece_versions (piece_id, user_id, title, content, text, content_hash, reason)
-     values ($1, $2, $3, $4::jsonb, $5, $6, $7)`,
-    [input.pieceId, input.userId, input.title, JSON.stringify(input.content), input.text, input.contentHash, input.reason]
+    `insert into piece_versions (piece_id, user_id, title, content, text, study_blocks, content_hash, reason)
+     values ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)`,
+    [
+      input.pieceId,
+      input.userId,
+      input.title,
+      JSON.stringify(input.content),
+      input.text,
+      JSON.stringify(input.studyBlocks),
+      input.contentHash,
+      input.reason
+    ]
   );
 
   const { rows: existing } = await client.query<{ id: string; reason: VersionReason; created_at: Date }>(
@@ -204,7 +229,9 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
 
         if (request.update && previous.ydoc.length > 0) {
           const prevContent = previous.content ?? { type: "doc" };
-          if (hasVersionableContent(previous.title, previous.text, prevContent)) {
+          const prevBlocks = extractStudyBlocksFromBytes(previous.ydoc);
+          const nextBlocks = extractStudyBlocksFromBytes(merged.state);
+          if (hasVersionableContent(previous.title, previous.text, prevContent, prevBlocks)) {
             const { rows: latestRows } = await client.query<{ content_hash: string; text: string; created_at: Date }>(
               `select content_hash, text, created_at from piece_versions
                where piece_id = $1 and user_id = $2
@@ -220,10 +247,11 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
                 title: previous.title,
                 text: previous.text,
                 content: prevContent,
+                studyBlocks: prevBlocks,
                 createdAt: previous.created_at,
                 updatedAt: previous.updated_at
               },
-              next: { title: merged.meta.title, text: merged.text, content: merged.content },
+              next: { title: merged.meta.title, text: merged.text, content: merged.content, studyBlocks: nextBlocks },
               latest,
               now: previous.db_now
             });
@@ -234,9 +262,11 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
                 title: previous.title,
                 content: prevContent,
                 text: previous.text,
+                studyBlocks: prevBlocks,
                 contentHash: decision.contentHash,
                 reason: decision.reason,
-                now: previous.db_now
+                now: previous.db_now,
+                skipDuplicateCheck: true
               });
             }
           }
@@ -385,10 +415,10 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
       const client = await db.connect();
       try {
         await client.query("begin");
-        const { rows } = await client.query<PieceRow & { db_now: Date }>(
+        const { rows } = await client.query<PieceRow & { ydoc: Buffer; db_now: Date }>(
           `update pieces set ${sets.join(", ")}
            where id = $1 and user_id = $2
-           returning ${COLUMNS}, now() as db_now`,
+           returning ${COLUMNS}, ydoc, now() as db_now`,
           values
         );
         const row = rows[0];
@@ -397,14 +427,16 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
           return null;
         }
         const content = row.content ?? { type: "doc" };
-        if (patch.status === "finished" && hasVersionableContent(row.title, row.text, content)) {
+        const finishedBlocks = patch.status === "finished" ? extractStudyBlocksFromBytes(row.ydoc) : [];
+        if (patch.status === "finished" && hasVersionableContent(row.title, row.text, content, finishedBlocks)) {
           await saveVersionSnapshot(client, {
             pieceId: id,
             userId,
             title: row.title,
             content,
             text: row.text,
-            contentHash: versionContentHash(row.title, content),
+            studyBlocks: finishedBlocks,
+            contentHash: versionContentHash(row.title, content, finishedBlocks),
             reason: "finished",
             now: row.db_now
           });
@@ -423,7 +455,7 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
       const { rowCount } = await db.query("select 1 from pieces where id = $1 and user_id = $2", [pieceId, userId]);
       if (!rowCount) return null;
       const { rows } = await db.query<VersionRow>(
-        `select id, title, content, text, reason, created_at
+        `select id, title, content, text, study_blocks, reason, created_at
          from piece_versions
          where piece_id = $1 and user_id = $2
          order by created_at desc, id desc
@@ -452,8 +484,13 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
           await client.query("rollback");
           return null;
         }
-        const { rows: versionRows } = await client.query<{ id: string; title: string | null; content: Piece["content"] }>(
-          `select id, title, content from piece_versions
+        const { rows: versionRows } = await client.query<{
+          id: string;
+          title: string | null;
+          content: Piece["content"];
+          study_blocks: VersionStudyBlock[] | null;
+        }>(
+          `select id, title, content, study_blocks from piece_versions
            where id = $1 and piece_id = $2 and user_id = $3`,
           [versionId, pieceId, userId]
         );
@@ -464,14 +501,16 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
         }
 
         const currentContent = current.content ?? { type: "doc" };
-        if (hasVersionableContent(current.title, current.text, currentContent)) {
+        const currentStudyBlocks = extractStudyBlocksFromBytes(current.ydoc);
+        if (hasVersionableContent(current.title, current.text, currentContent, currentStudyBlocks)) {
           await saveVersionSnapshot(client, {
             pieceId,
             userId,
             title: current.title,
             content: currentContent,
             text: current.text,
-            contentHash: versionContentHash(current.title, currentContent),
+            studyBlocks: currentStudyBlocks,
+            contentHash: versionContentHash(current.title, currentContent, currentStudyBlocks),
             reason: "pre_restore",
             now: current.db_now
           });
@@ -488,7 +527,33 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
           for (const pic of picRows) allowedPictures.add(pic.id);
         }
 
-        const merged = applyRestoredVersion(current.ydoc, targetContent, target.title, allowedPictures, clientVector);
+        const targetStudyBlocks = Array.isArray(target.study_blocks) ? target.study_blocks : [];
+        const candidateDocIds = targetStudyBlocks
+          .filter((b) => b.kind === "pdf" && b.documentId)
+          .map((b) => b.documentId!);
+        const allowedDocs = new Set<string>();
+        const docMeta = new Map<string, { id: string; name: string; bytes: number }>();
+        if (candidateDocIds.length > 0) {
+          const { rows: docRows } = await client.query<{ id: string; name: string; bytes: number }>(
+            "select id, name, bytes from documents where user_id = $1 and id = any($2::uuid[])",
+            [userId, candidateDocIds]
+          );
+          for (const row of docRows) {
+            allowedDocs.add(row.id);
+            docMeta.set(row.id, { id: row.id, name: row.name, bytes: Number(row.bytes) });
+          }
+        }
+
+        const merged = applyRestoredVersion(
+          current.ydoc,
+          targetContent,
+          target.title,
+          allowedPictures,
+          clientVector,
+          targetStudyBlocks,
+          allowedDocs,
+          docMeta
+        );
         const { rows: out } = await client.query<PieceRow>(
           `update pieces
            set ydoc = $3,

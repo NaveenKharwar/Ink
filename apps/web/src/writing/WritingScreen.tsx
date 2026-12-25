@@ -17,7 +17,8 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
-import { HistoryScreen } from "./HistoryScreen";
+import { clearHistoryPdfPreviews, HistoryScreen } from "./HistoryScreen";
+import { clearRoughSheetThumbnails } from "./RoughSheetThumbnail";
 import { PicturesPage } from "./PicturesPage";
 import { usePdfThumbnailCache } from "./pdfThumbnails";
 import { NotHere } from "./NotHere";
@@ -35,7 +36,7 @@ import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
 import { useVisibleArea } from "../lib/visibleArea";
-import { buildFullPaperDiff, type PieceBridge } from "../lib/versionDiff";
+import { buildFullPaperDiff, diffStudyBlocks, type PieceBridge } from "../lib/versionDiff";
 
 type PhonePos = "menu" | "page" | "panel" | "reader";
 
@@ -402,6 +403,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     // The next writer must not land on this one's piece or onboarding draft.
     clearLibraryCache(userId);
     clearNoticedCache(userId);
+    clearHistoryPdfPreviews();
+    clearRoughSheetThumbnails();
     clearAllOnboardingDrafts();
     clearOAuthReturnPath();
     window.history.replaceState(null, "", "/");
@@ -506,7 +509,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             buildFullPaperDiff(
               { title: v.title, content: v.content },
               { title: live.title, content: live.content }
-            ).changeCount > 0
+            ).changeCount > 0 ||
+            diffStudyBlocks(v.studyBlocks ?? [], live.studyBlocks).some((b) => b.status !== "same")
         );
         setHasHistory(anyDiff);
       })
@@ -961,6 +965,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       {historyOpen && echoesPieceId && !tour && (
         <HistoryScreen
           pieceId={echoesPieceId}
+          userId={userId}
+          pdfThumbnails={pdfThumbnails}
           exists={pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId)}
           wide={wide}
           saveTick={saveTick}

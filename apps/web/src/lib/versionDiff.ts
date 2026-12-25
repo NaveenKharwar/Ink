@@ -1,4 +1,11 @@
-import { docToPlainText, type EditorDoc, type EditorNode, type PieceLanguage, type PieceStyle } from "@ink/schemas";
+import {
+  docToPlainText,
+  type EditorDoc,
+  type EditorNode,
+  type PieceLanguage,
+  type PieceStyle,
+  type VersionStudyBlock
+} from "@ink/schemas";
 
 export type DiffOp = { kind: "eq" | "del" | "add"; text: string };
 
@@ -20,15 +27,19 @@ export type PaperBlockDiff =
   | {
       status: "same";
       key: string;
+      blockIndex: number;
       nodeType: string;
       level?: number;
+      pictureId?: string | null;
       text: string;
     }
   | {
       status: "modified" | "added" | "removed";
       key: string;
+      blockIndex: number;
       nodeType: string;
       level?: number;
+      pictureId?: string | null;
       change: ChangedBlock;
     };
 
@@ -47,6 +58,8 @@ export type LivePieceSnapshot = {
   style: PieceStyle;
   language: PieceLanguage | null;
   content: EditorDoc;
+  studyBlocks: VersionStudyBlock[];
+  studyScenes?: Record<string, { scene: string; revision?: string }>;
   stateVector: Uint8Array;
 };
 
@@ -56,7 +69,9 @@ export type PieceBridge = {
   flush: () => Promise<void>;
   applyRemoteRestore: (update: Uint8Array, stateVector: Uint8Array) => void;
   restoreBlock: (block: ChangedBlock) => boolean;
+  restoreStudyBlock?: (block: StudyBlockDiff) => boolean;
   restoreTitle: (title: string | null) => void;
+  resolveStudyIndex?: (anchor: number[] | undefined) => number | undefined;
 };
 
 const MAX_WORD_DIFF_TOKENS = 420;
@@ -143,7 +158,15 @@ export function extractBlocks(doc: EditorDoc): DocBlock[] {
   const out: DocBlock[] = [];
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index]!;
-    const text = docToPlainText({ type: "doc", content: [node] });
+    let text = docToPlainText({ type: "doc", content: [node] });
+    if (node.type === "picture") {
+      const picLabel = typeof node.attrs?.alt === "string" && node.attrs.alt.trim()
+        ? node.attrs.alt.trim()
+        : typeof node.attrs?.id === "string"
+          ? node.attrs.id
+          : "Picture";
+      text = `[Picture: ${picLabel}]`;
+    }
     if (!text.trim() && node.type === "paragraph") continue;
     out.push({ index, node, text });
   }
@@ -269,8 +292,10 @@ export function buildFullPaperDiff(
     out.push({
       status: "same",
       key: `same-${b.index}-${out.length}`,
+      blockIndex: b.index,
       nodeType: b.node.type,
       level: blockHeadingLevel(b.node),
+      pictureId: b.node.type === "picture" && typeof b.node.attrs?.id === "string" ? b.node.attrs.id : null,
       text: b.text
     });
   };
@@ -288,8 +313,10 @@ export function buildFullPaperDiff(
     out.push({
       status,
       key: `${status}-${o ? o.index : "x"}-${nw ? nw.index : "x"}-${out.length}`,
+      blockIndex: nw?.index ?? o?.index ?? 0,
       nodeType: refNode?.type ?? "paragraph",
       level: blockHeadingLevel(refNode),
+      pictureId: refNode?.type === "picture" && typeof refNode.attrs?.id === "string" ? refNode.attrs.id : null,
       change: {
         key: `${o ? o.index : "x"}-${nw ? nw.index : "x"}-${out.length}`,
         olderIndex: o ? o.index : (nw?.index ?? 0),
@@ -357,6 +384,106 @@ export function buildFullPaperDiff(
   }
 
   return { title, blocks: out, changeCount };
+}
+
+export type StudyBlockDiff = {
+  id: string;
+  kind: "pdf" | "sheet";
+  name: string;
+  documentId?: string;
+  bytes?: number;
+  scene?: string;
+  status: "same" | "added" | "removed" | "moved";
+  oldBlockIndex?: number;
+  newBlockIndex?: number;
+  oldAnchor?: number[];
+  newAnchor?: number[];
+  oldOrder?: number;
+  newOrder?: number;
+};
+
+/** Compares attached PDFs and Rough sheets between an older snapshot and the live draft. */
+export function diffStudyBlocks(
+  older: VersionStudyBlock[] = [],
+  newer: VersionStudyBlock[] = []
+): StudyBlockDiff[] {
+  const newById = new Map(newer.map((b) => [b.id, b]));
+  const matchedNewIds = new Set<string>();
+  const out: StudyBlockDiff[] = [];
+
+  for (const oldBlock of older) {
+    let next = newById.get(oldBlock.id);
+    // If a PDF was removed and re-attached with a new attachment id, match by documentId.
+    if (!next && oldBlock.kind === "pdf" && oldBlock.documentId) {
+      next = newer.find(
+        (b) => !matchedNewIds.has(b.id) && b.kind === "pdf" && b.documentId === oldBlock.documentId
+      );
+    }
+    // If a Rough sheet was re-created with a new id at the same name and scene/position, match it once.
+    if (!next && oldBlock.kind === "sheet") {
+      next = newer.find(
+        (b) =>
+          !matchedNewIds.has(b.id) &&
+          b.kind === "sheet" &&
+          b.name === oldBlock.name &&
+          ((oldBlock.scene && b.scene === oldBlock.scene) ||
+            (oldBlock.blockIndex !== undefined && b.blockIndex === oldBlock.blockIndex))
+      );
+    }
+    if (!next) {
+      out.push({
+        id: oldBlock.id,
+        kind: oldBlock.kind,
+        name: oldBlock.name,
+        documentId: oldBlock.documentId,
+        bytes: oldBlock.bytes,
+        scene: oldBlock.scene,
+        status: "removed",
+        oldBlockIndex: oldBlock.blockIndex,
+        oldAnchor: oldBlock.anchor,
+        oldOrder: oldBlock.order
+      });
+    } else {
+      matchedNewIds.add(next.id);
+      const posChanged =
+        oldBlock.blockIndex !== undefined && next.blockIndex !== undefined
+          ? oldBlock.blockIndex !== next.blockIndex
+          : JSON.stringify(oldBlock.anchor ?? []) !== JSON.stringify(next.anchor ?? []);
+      const moved = oldBlock.order !== next.order || posChanged;
+      out.push({
+        id: oldBlock.id,
+        kind: next.kind,
+        name: next.name,
+        documentId: next.documentId ?? oldBlock.documentId,
+        bytes: next.bytes ?? oldBlock.bytes,
+        scene: oldBlock.scene ?? next.scene,
+        status: moved ? "moved" : "same",
+        oldBlockIndex: oldBlock.blockIndex,
+        newBlockIndex: next.blockIndex,
+        oldAnchor: oldBlock.anchor,
+        newAnchor: next.anchor,
+        oldOrder: oldBlock.order,
+        newOrder: next.order
+      });
+    }
+  }
+  for (const newBlock of newer) {
+    if (!matchedNewIds.has(newBlock.id)) {
+      out.push({
+        id: newBlock.id,
+        kind: newBlock.kind,
+        name: newBlock.name,
+        documentId: newBlock.documentId,
+        bytes: newBlock.bytes,
+        scene: newBlock.scene,
+        status: "added",
+        newBlockIndex: newBlock.blockIndex,
+        newAnchor: newBlock.anchor,
+        newOrder: newBlock.order
+      });
+    }
+  }
+  return out;
 }
 
 /** Finds where a single restored block belongs in the writer's live document. */

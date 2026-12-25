@@ -1,7 +1,23 @@
-import { PICTURE_NODE, type EditorDoc, type EditorNode, type VersionReason } from "@ink/schemas";
+import {
+  EDITOR_FIELD,
+  PICTURE_NODE,
+  STUDY_DOCUMENTS_FIELD,
+  STUDY_SHEETS_FIELD,
+  parseStudyScene,
+  studyAttachmentDeleted,
+  studyDocument,
+  studyEntries,
+  studySheet,
+  type EditorDoc,
+  type EditorNode,
+  type VersionReason,
+  type VersionStudyBlock
+} from "@ink/schemas";
 import { createHash } from "node:crypto";
+import * as Y from "yjs";
 
 export const VERSION_CAP = 30;
+export const MAX_PRE_RESTORE = 8;
 export const VERSION_GAP_MS = 5 * 60_000;
 export const LARGE_DELETE_MIN_CHARS = 100;
 export const LARGE_DELETE_RATIO = 0.3;
@@ -25,10 +41,95 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
-/** Stable SHA-256 digest of a piece's title and editor document for snapshot deduplication. */
-export function versionContentHash(title: string | null, content: EditorDoc): string {
+function studyLayoutFor<T extends object>(doc: Y.Doc, id: string, attachment: T): T {
+  const fields = studyEntries(doc, id).flatMap(({ edit }) => (edit?.kind === "layout" ? [edit.value] : []));
+  return Object.assign({}, attachment, ...fields);
+}
+
+function studyBlockIndexFor(doc: Y.Doc, anchor: number[] | undefined): number | undefined {
+  if (!anchor?.length) return undefined;
+  try {
+    const position = Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(Uint8Array.from(anchor)), doc);
+    if (position?.type === doc.getXmlFragment(EDITOR_FIELD)) return position.index;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function latestSheetSceneFor(doc: Y.Doc, id: string, legacy: string | undefined): string | undefined {
+  const scenes = studyEntries(doc, id)
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .flatMap(({ edit }) => (edit?.kind === "scene" && parseStudyScene(edit.value) ? [edit.value] : []));
+  const value = scenes.at(-1) ?? (legacy && parseStudyScene(legacy) ? legacy : undefined);
+  return value && value.length <= 100_000 ? value : undefined;
+}
+
+/** Extracts lightweight PDF and Rough sheet attachment refs (presence, name, position, recoverable metadata) from a Y.Doc. */
+export function extractStudyBlocks(doc: Y.Doc): VersionStudyBlock[] {
+  const blocks: VersionStudyBlock[] = [];
+  for (const [id, raw] of doc.getMap(STUDY_DOCUMENTS_FIELD).entries()) {
+    if (studyAttachmentDeleted(doc, id)) continue;
+    const parsed = studyDocument.safeParse(raw);
+    if (!parsed.success) continue;
+    const laid = studyLayoutFor(doc, id, parsed.data);
+    const blockIndex = studyBlockIndexFor(doc, laid.anchor);
+    blocks.push({
+      id,
+      kind: "pdf",
+      name: laid.name,
+      documentId: laid.id,
+      bytes: laid.bytes,
+      ...(blockIndex !== undefined ? { blockIndex } : {}),
+      ...(laid.anchor ? { anchor: laid.anchor } : {}),
+      ...(laid.order !== undefined ? { order: laid.order } : {})
+    });
+  }
+  for (const [id, raw] of doc.getMap(STUDY_SHEETS_FIELD).entries()) {
+    if (studyAttachmentDeleted(doc, id)) continue;
+    const parsed = studySheet.safeParse(raw);
+    if (!parsed.success) continue;
+    const laid = studyLayoutFor(doc, id, parsed.data);
+    const blockIndex = studyBlockIndexFor(doc, laid.anchor);
+    const scene = latestSheetSceneFor(doc, id, parsed.data.scene);
+    blocks.push({
+      id,
+      kind: "sheet",
+      name: laid.name,
+      ...(scene ? { scene } : {}),
+      ...(blockIndex !== undefined ? { blockIndex } : {}),
+      ...(laid.anchor ? { anchor: laid.anchor } : {}),
+      ...(laid.order !== undefined ? { order: laid.order } : {})
+    });
+  }
+  blocks.sort((a, b) => a.id.localeCompare(b.id));
+  return blocks;
+}
+
+export function extractStudyBlocksFromBytes(state: Uint8Array | null): VersionStudyBlock[] {
+  if (!state?.length) return [];
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, state);
+    return extractStudyBlocks(doc);
+  } catch {
+    return [];
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** Stable SHA-256 digest of a piece's title, editor document, and attached Study block metadata. */
+export function versionContentHash(
+  title: string | null,
+  content: EditorDoc,
+  studyBlocks: VersionStudyBlock[] = []
+): string {
+  const hashedBlocks = studyBlocks.map((b) =>
+    b.scene ? { ...b, scene: createHash("sha256").update(b.scene).digest("hex") } : b
+  );
   return createHash("sha256")
-    .update(JSON.stringify(canonicalize({ title: title ?? null, content })))
+    .update(JSON.stringify(canonicalize({ title: title ?? null, content, studyBlocks: hashedBlocks })))
     .digest("hex");
 }
 
@@ -54,8 +155,13 @@ export function extractDocPictureIds(doc: EditorDoc): string[] {
   return [...ids];
 }
 
-export function hasVersionableContent(title: string | null, text: string, content: EditorDoc): boolean {
-  return Boolean(title?.trim()) || Boolean(text.trim()) || hasPictureNode(content.content);
+export function hasVersionableContent(
+  title: string | null,
+  text: string,
+  content: EditorDoc,
+  studyBlocks: VersionStudyBlock[] = []
+): boolean {
+  return Boolean(title?.trim()) || Boolean(text.trim()) || hasPictureNode(content.content) || studyBlocks.length > 0;
 }
 
 /** Fast O(n) estimate of changed characters by trimming shared prefix and suffix. */
@@ -75,18 +181,26 @@ export function approximateChangeSize(a: string, b: string): number {
 export type SyncSnapshotDecision = { reason: Extract<VersionReason, "session" | "checkpoint" | "large_delete">; contentHash: string };
 
 export function shouldSnapshotOnSync(params: {
-  previous: { title: string | null; text: string; content: EditorDoc; updatedAt: Date; createdAt?: Date };
-  next: { title: string | null; text: string; content: EditorDoc };
+  previous: { title: string | null; text: string; content: EditorDoc; studyBlocks?: VersionStudyBlock[]; updatedAt: Date; createdAt?: Date };
+  next: { title: string | null; text: string; content: EditorDoc; studyBlocks?: VersionStudyBlock[] };
   latest: { contentHash: string; text: string; createdAt: Date } | null;
   now: Date;
 }): SyncSnapshotDecision | null {
   const { previous, next, latest, now } = params;
-  if (!hasVersionableContent(previous.title, previous.text, previous.content)) return null;
+  const prevBlocks = previous.studyBlocks ?? [];
+  const nextBlocks = next.studyBlocks ?? [];
+  if (!hasVersionableContent(previous.title, previous.text, previous.content, prevBlocks)) return null;
 
-  const prevHash = versionContentHash(previous.title, previous.content);
-  const nextHash = versionContentHash(next.title, next.content);
+  const prevHash = versionContentHash(previous.title, previous.content, prevBlocks);
+  const nextHash = versionContentHash(next.title, next.content, nextBlocks);
   if (prevHash === nextHash) return null;
   if (latest && latest.contentHash === prevHash) return null;
+
+  // Always snapshot right before a PDF or Rough sheet is removed so writers can bring it back.
+  const nextIds = new Set(nextBlocks.map((b) => b.id));
+  if (prevBlocks.some((b) => !nextIds.has(b.id))) {
+    return { reason: "large_delete", contentHash: prevHash };
+  }
 
   const sinceEditMs = now.getTime() - previous.updatedAt.getTime();
   if (sinceEditMs >= VERSION_GAP_MS) {
@@ -147,8 +261,18 @@ export function selectVersionsToPrune(rowsNewestFirst: VersionRowMeta[], now: Da
   const kept: VersionRowMeta[] = [];
   const seenDays = new Set<string>();
   const seenWeeks = new Set<string>();
+  let keptPreRestore = 0;
 
   for (const row of rowsNewestFirst) {
+    if (row.reason === "pre_restore") {
+      if (keptPreRestore >= MAX_PRE_RESTORE) {
+        prune.push(row.id);
+        continue;
+      }
+      keptPreRestore++;
+      kept.push(row);
+      continue;
+    }
     const ageMs = now.getTime() - row.createdAt.getTime();
     if (ageMs < DAY_MS) {
       kept.push(row);
@@ -156,7 +280,7 @@ export function selectVersionsToPrune(rowsNewestFirst: VersionRowMeta[], now: Da
     }
     if (ageMs < MONTH_MS) {
       const day = utcDayKey(row.createdAt);
-      if (row.reason === "pre_restore" || !seenDays.has(day)) {
+      if (!seenDays.has(day)) {
         seenDays.add(day);
         kept.push(row);
       } else {
@@ -165,7 +289,7 @@ export function selectVersionsToPrune(rowsNewestFirst: VersionRowMeta[], now: Da
       continue;
     }
     const week = isoWeekKey(row.createdAt);
-    if (row.reason === "pre_restore" || !seenWeeks.has(week)) {
+    if (!seenWeeks.has(week)) {
       seenWeeks.add(week);
       kept.push(row);
     } else {

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EditorDoc } from "@ink/schemas";
+import type { EditorDoc, VersionStudyBlock } from "@ink/schemas";
+import * as Y from "yjs";
 import {
   approximateChangeSize,
   extractDocPictureIds,
+  extractStudyBlocks,
+  MAX_PRE_RESTORE,
   selectVersionsToPrune,
   shouldSnapshotOnSync,
   versionContentHash,
@@ -165,4 +168,57 @@ test("selectVersionsToPrune keeps last 24h, thins 1-30d to 1/day, >30d to 1/week
   const pruned = selectVersionsToPrune(many, now);
   assert.equal(pruned.length, 35 - VERSION_CAP);
   assert.deepEqual(pruned, ["r30", "r31", "r32", "r33", "r34"]);
+});
+
+test("study block changes affect versionContentHash and snapshot immediately on removal", () => {
+  const pdfId = "11111111-1111-4111-8111-111111111111";
+  const docId = "22222222-2222-4222-8222-222222222222";
+  const ydoc = new Y.Doc();
+  ydoc.getMap("studyDocuments").set(pdfId, {
+    id: docId,
+    name: "Notes.pdf",
+    bytes: 1200,
+    order: 0
+  });
+  const blocks = extractStudyBlocks(ydoc);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]!.kind, "pdf");
+  assert.equal(blocks[0]!.name, "Notes.pdf");
+  ydoc.destroy();
+
+  const content = doc("Study notes");
+  assert.notEqual(
+    versionContentHash("Piece", content, blocks),
+    versionContentHash("Piece", content, [])
+  );
+
+  const now = new Date("2026-12-25T12:00:00.000Z");
+  const decision = shouldSnapshotOnSync({
+    previous: {
+      title: "Piece",
+      text: "Study notes",
+      content,
+      studyBlocks: blocks as VersionStudyBlock[],
+      updatedAt: new Date(now.getTime() - 10_000)
+    },
+    next: { title: "Piece", text: "Study notes", content, studyBlocks: [] },
+    latest: null,
+    now
+  });
+  assert.equal(decision?.reason, "large_delete");
+});
+
+test("selectVersionsToPrune caps pre_restore snapshots so repeated restores cannot evict normal history", () => {
+  const now = new Date("2026-12-25T12:00:00.000Z");
+  const rows = [
+    ...Array.from({ length: MAX_PRE_RESTORE + 4 }, (_, i) => ({
+      id: `pr${i}`,
+      reason: "pre_restore" as const,
+      createdAt: new Date(now.getTime() - i * 60_000)
+    })),
+    { id: "s1", reason: "session" as const, createdAt: new Date(now.getTime() - 2 * 60 * 60_000) }
+  ];
+  const pruned = selectVersionsToPrune(rows, now);
+  assert.equal(pruned.length, 4);
+  assert.deepEqual(pruned, [`pr${MAX_PRE_RESTORE}`, `pr${MAX_PRE_RESTORE + 1}`, `pr${MAX_PRE_RESTORE + 2}`, `pr${MAX_PRE_RESTORE + 3}`]);
 });
