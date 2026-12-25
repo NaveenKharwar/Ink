@@ -143,5 +143,16 @@ export function usePieceSave(pieceId: string, userId: string, ydoc: Y.Doc, { ini
     };
   }, [flush]);
 
-  return { state };
+  const applyRemote = useCallback(
+    (update: Uint8Array, nextServerVector: Uint8Array) => {
+      serverVector.current = nextServerVector;
+      Y.applyUpdate(ydoc, update, REMOTE);
+      void local.persist();
+      announceSaved(pieceId);
+      setState("saved");
+    },
+    [local, pieceId, ydoc]
+  );
+
+  return { state, flush, applyRemote };
 }

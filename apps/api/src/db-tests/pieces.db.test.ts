@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import * as Y from "yjs";
 import { searchWords } from "../pieces/fold.js";
 import { pgPiecesRepo } from "../pieces/repo.js";
 import { db, piece, pieceUpdate, writer } from "./setup.js";
@@ -73,4 +74,74 @@ test("flags change without touching last edited", async () => {
   assert.equal(after?.includeInMemory, false);
   assert.equal(after?.updatedAt, before);
   assert.equal(await repo.update(await writer(), id, { status: "draft" }), null);
+});
+
+test("piece versions snapshot on quiet gap and mark finished, restore forward without losing current words, and cascade on delete", async () => {
+  const [asha, ravi] = [await writer(), await writer()];
+  const id = await piece(asha, [["First morning lines"]], { title: "Morning" });
+
+  // Backdate updated_at past the 5-minute gap so the next sync snapshots the first version.
+  await db.query("update pieces set updated_at = now() - interval '10 minutes' where id = $1", [id]);
+
+  // Build an incremental forward update from the stored doc.
+  const { rows: storedRows } = await db.query<{ ydoc: Buffer }>("select ydoc from pieces where id = $1", [id]);
+  const device = new Y.Doc();
+  try {
+    Y.applyUpdate(device, storedRows[0]!.ydoc);
+    device.transact(() => {
+      const frag = device.getXmlFragment("default");
+      frag.delete(0, frag.length);
+      const p = new Y.XmlElement("paragraph");
+      frag.push([p]);
+      p.push([new Y.XmlText("Afternoon rewrite")]);
+      device.getMap("meta").set("title", "Afternoon");
+      device.getMap("meta").set("style", "story");
+    });
+    await repo.sync(asha, id, { update: Y.encodeStateAsUpdate(device), stateVector: Y.encodeStateVector(device) });
+
+    // Cross-writer isolation on listVersions and restoreVersion.
+    assert.equal(await repo.listVersions(ravi, id), null);
+    const versions = await repo.listVersions(asha, id);
+    assert.ok(versions && versions.length === 1);
+    assert.equal(versions[0]!.reason, "session");
+    assert.equal(versions[0]!.title, "Morning");
+    assert.equal(versions[0]!.text, "First morning lines");
+    assert.equal(await repo.restoreVersion(ravi, id, versions[0]!.id), null);
+
+    // Restoring snapshots the current Afternoon draft first and restores words + title while preserving style.
+    const restored = await repo.restoreVersion(asha, id, versions[0]!.id, Y.encodeStateVector(device));
+    assert.ok(restored);
+    assert.equal(restored.piece.title, "Morning");
+    assert.equal(restored.piece.text, "First morning lines");
+    assert.equal(restored.piece.style, "story");
+
+    // Merging the returned forward diff onto the open device converges to the restored content.
+    Y.applyUpdate(device, restored.update);
+    assert.equal(device.getMap("meta").get("title"), "Morning");
+    assert.equal(device.getMap("meta").get("style"), "story");
+
+    const afterRestore = await repo.listVersions(asha, id);
+    assert.ok(afterRestore && afterRestore.length === 2);
+    assert.equal(afterRestore[0]!.reason, "pre_restore");
+    assert.equal(afterRestore[0]!.text, "Afternoon rewrite");
+
+    // RLS is enabled and anon/authenticated have no table privileges on piece_versions.
+    const { rows: rlsRows } = await db.query<{ relrowsecurity: boolean }>(
+      "select relrowsecurity from pg_class where oid = 'public.piece_versions'::regclass"
+    );
+    assert.equal(rlsRows[0]?.relrowsecurity, true);
+    const { rows: privRows } = await db.query<{ anon: boolean; auth: boolean }>(
+      `select
+         has_table_privilege('anon', 'public.piece_versions', 'select') as anon,
+         has_table_privilege('authenticated', 'public.piece_versions', 'select') as auth`
+    );
+    assert.deepEqual(privRows[0], { anon: false, auth: false });
+
+    // Deleting the piece cascades and removes all saved versions.
+    assert.equal(await repo.remove(asha, id), true);
+    const { rows: remaining } = await db.query("select 1 from piece_versions where piece_id = $1", [id]);
+    assert.equal(remaining.length, 0);
+  } finally {
+    device.destroy();
+  }
 });

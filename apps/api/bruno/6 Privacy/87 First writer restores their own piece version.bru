@@ -1,0 +1,33 @@
+meta {
+  name: First writer restores their own piece version
+  type: http
+  seq: 87
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions/{{versionId}}/restore
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "stateVector": "AA=="
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("owner restores their saved version", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.piece.text).to.equal("First version saved on the server");
+    expect(res.body.update).to.be.a("string");
+  });
+}

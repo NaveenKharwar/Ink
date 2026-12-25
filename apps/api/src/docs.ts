@@ -12,6 +12,8 @@ import {
   pictureListResponse,
   pictureUsesResponse,
   piece,
+  pieceVersionsResponse,
+  restorePieceVersionInput,
   searchQuery,
   syncPieceInput,
   syncPieceOutput,
@@ -72,6 +74,7 @@ const errors = {
 };
 
 const idParam = { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } };
+const versionIdParam = { ...idParam, name: "versionId" };
 const pdfContent = { "application/pdf": { schema: { type: "string", format: "binary" } } };
 const otherIdParam = { ...idParam, name: "otherId" };
 const empty = { description: "Done." };
@@ -232,6 +235,39 @@ const existingPaths = {
           "400": json(z.union([validationBody, errorBody]), "The body or the Yjs data is not valid."),
           "415": json(errorBody, "Unsupported content type."),
           "404": json(errorBody, "No such piece for you, and nothing to create it from."),
+          ...errors
+        }
+      }
+    },
+    "/api/pieces/{id}/versions": {
+      get: {
+        summary: "List earlier saved versions of one of your pieces",
+        parameters: [idParam],
+        responses: {
+          "200": json(pieceVersionsResponse, "Saved versions, newest first."),
+          "404": missing,
+          "429": limited,
+          ...errors
+        }
+      }
+    },
+    "/api/pieces/{id}/versions/{versionId}/restore": {
+      post: {
+        summary: "Restore a saved version of one of your pieces",
+        description:
+          "Snapshots the live piece first so current words are kept, then applies the saved version's words and title as a forward Yjs update.",
+        parameters: [idParam, versionIdParam],
+        requestBody: {
+          required: false,
+          content: { "application/json": { schema: toSchema(restorePieceVersionInput), example: { stateVector: "AA==" } } }
+        },
+        responses: {
+          "200": json(syncPieceOutput, "Restored as a forward Yjs update."),
+          "400": json(z.union([validationBody, errorBody]), "The body or state vector is not valid."),
+          "404": missing,
+          "409": json(errorBody, "Stored piece could not be read."),
+          "415": json(errorBody, "Unsupported content type."),
+          "429": limited,
           ...errors
         }
       }

@@ -1,4 +1,4 @@
-import { STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, SYNC_BINARY_LIMIT, studySnapshot, validStudyChange, docToPlainText, removePictureFromYdoc, ydocDocumentIds, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
+import { STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, SYNC_BINARY_LIMIT, applyEditorDocToYdoc, filterEditorDocPictures, studySnapshot, validStudyChange, docToPlainText, removePictureFromYdoc, ydocDocumentIds, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type EditorDoc, type PieceMeta } from "@ink/schemas";
 import * as Y from "yjs";
 
 /** The bytes the client sent are not valid Yjs data. */
@@ -76,6 +76,50 @@ export function withoutPicture(stored: Uint8Array, pictureId: string): Merged | 
     Y.applyUpdate(doc, stored);
     const changed = removePictureFromYdoc(doc, pictureId);
     return changed ? mergeYdoc(Y.encodeStateAsUpdate(doc), null, new Uint8Array([0])) : null;
+  } finally {
+    doc.destroy();
+  }
+}
+
+/**
+ * Applies a saved version's words and title onto the stored Yjs document as a single forward
+ * transaction, stripping deleted inline pictures while preserving style, language, cover and Study state.
+ */
+export function applyRestoredVersion(
+  stored: Uint8Array,
+  content: EditorDoc,
+  title: string | null,
+  allowedPictureIds: ReadonlySet<string>,
+  clientVector: Uint8Array
+): Merged {
+  const doc = new Y.Doc();
+  try {
+    try {
+      if (stored.length) Y.applyUpdate(doc, stored);
+      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error("Incomplete stored document");
+    } catch (cause) {
+      throw new InvalidStoredDocumentError("Stored document could not be read", { cause });
+    }
+    const filtered = filterEditorDocPictures(content, allowedPictureIds);
+    applyEditorDocToYdoc(doc, filtered, title);
+    const state = Y.encodeStateAsUpdate(doc);
+    let diff: Uint8Array;
+    try {
+      diff = Y.encodeStateAsUpdate(doc, clientVector);
+    } catch (cause) {
+      throw new InvalidUpdateError("State vector could not be read", { cause });
+    }
+    const nextContent = ydocToEditorDoc(doc);
+    return {
+      state,
+      diff,
+      stateVector: Y.encodeStateVector(doc),
+      content: nextContent,
+      text: docToPlainText(nextContent),
+      meta: ydocToMeta(doc),
+      pictureIds: ydocPictureIds(doc),
+      documentIds: ydocDocumentIds(doc)
+    };
   } finally {
     doc.destroy();
   }

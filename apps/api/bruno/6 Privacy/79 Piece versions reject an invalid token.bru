@@ -1,0 +1,25 @@
+meta {
+  name: Piece versions reject an invalid token
+  type: http
+  seq: 79
+}
+
+get {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: invalid-token
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("piece versions reject an invalid token", () => {
+    expect(res.status).to.equal(401);
+  });
+}

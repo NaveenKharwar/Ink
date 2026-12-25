@@ -34,6 +34,7 @@ import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
 import { useVisibleArea } from "../lib/visibleArea";
+import type { PieceBridge } from "../lib/versionDiff";
 
 type PhonePos = "menu" | "page" | "panel" | "reader";
 
@@ -240,9 +241,21 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   }, [inFocus, focusPos, focusPanelOpen, searchOpen, tour]);
   const echoesPieceId = pieceMissing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
+  const [saveTick, setSaveTick] = useState(0);
+  const [panelTab, setPanelTab] = useState<"echoes" | "history">("echoes");
+  const [pieceBridge, setPieceBridge] = useState<PieceBridge | null>(null);
+  useEffect(() => {
+    setPanelTab("echoes");
+  }, [openPieceId, view.kind]);
+  useEffect(() => {
+    if (tour) setPanelTab("echoes");
+  }, [tour]);
   useEffect(() => {
     if (!openPieceId) return;
-    return onSaved(openPieceId, () => setSavedPieceId(openPieceId));
+    return onSaved(openPieceId, () => {
+      setSavedPieceId(openPieceId);
+      setSaveTick((n) => n + 1);
+    });
   }, [openPieceId]);
   useDocumentTitle(
     pieceMissing ? "Not here" : { piece: "Writing", all: "All writing", pictures: "Files", profile: "Profile", unknown: "Not here" }[view.kind]
@@ -606,7 +619,37 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           library.refresh();
         }}
       />
-    ) : (
+    ) : (() => {
+      const pieceExists = pieceShown && (view.target.open || pieceSaved === true || savedPieceId === openPieceId);
+      const rightPanelOpen = inFocus
+        ? (focusReader ? !!focusLayout?.panelVisible : focusPos === "panel")
+        : wide
+          ? shell.panelVisible
+          : pos === "panel";
+      const openPanel = () => {
+        if (inFocus) {
+          if (focusReader) {
+            const fits = desktopLayout({ viewport, menuPreferred: false, panelOpen: true, reading: tabs.length > 0, readerAway: false, flush: true }).panelVisible;
+            setFocusPanelOpen(true);
+            if (!fits) setFocusPos("panel");
+          } else {
+            setFocusPos("panel");
+          }
+        } else if (!wide) setPos("panel");
+        else if (shell.panelSteppedAside) shell.showPanel();
+        else setPanelOpen(true);
+      };
+      const closePanel = () => {
+        if (inFocus) {
+          if (focusReader) setFocusPanelOpen(false);
+          else setFocusPos("page");
+        } else if (!wide) setPos("page");
+        else {
+          shell.panelClosed();
+          setPanelOpen(false);
+        }
+      };
+      return (
       <PieceView
         key={view.target.id}
         touring={!!tour}
@@ -622,27 +665,32 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         season={pieceSeason(view.target.id)}
         dates={pieceDates}
         showMenuButton={!wide || !menuVisible}
-        panelOpen={inFocus ? (focusReader ? !!focusLayout?.panelVisible : focusPos === "panel") : wide ? shell.panelVisible : pos === "panel"}
+        panelOpen={rightPanelOpen && panelTab === "echoes"}
         onPanelToggle={() => {
-          if (inFocus) {
-            if (focusReader) {
-              if (focusLayout?.panelVisible) {
-                setFocusPanelOpen(false);
-              } else {
-                const fits = desktopLayout({ viewport, menuPreferred: false, panelOpen: true, reading: tabs.length > 0, readerAway: false, flush: true }).panelVisible;
-                setFocusPanelOpen(true);
-                if (!fits) setFocusPos("panel");
-              }
-            } else {
-              setFocusPos((p) => (p === "page" ? "panel" : "page"));
-            }
-          } else if (!wide) setPos(pos === "panel" ? "page" : "panel");
-          else if (shell.panelSteppedAside) shell.showPanel();
+          if (rightPanelOpen && panelTab === "history") {
+            setPanelTab("echoes");
+            return;
+          }
+          if (rightPanelOpen) closePanel();
           else {
-            if (panelOpen) shell.panelClosed();
-            setPanelOpen(!panelOpen);
+            setPanelTab("echoes");
+            openPanel();
           }
         }}
+        historyOpen={rightPanelOpen && panelTab === "history"}
+        onHistoryToggle={
+          pieceExists && !tour
+            ? () => {
+                if (rightPanelOpen && panelTab === "history") {
+                  closePanel();
+                } else {
+                  setPanelTab("history");
+                  openPanel();
+                }
+              }
+            : undefined
+        }
+        onBridgeChange={setPieceBridge}
         onMenu={onMenu}
         inFocus={inFocus}
         onFocusChange={(focus) => {
@@ -651,7 +699,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           requestAnimationFrame(() => pageMain.current?.querySelector<HTMLElement>('[data-tour="focus"]:not([inert] *)')?.focus({ preventScroll: true }));
         }}
       />
-    );
+      );
+    })();
 
   const search = searchOpen && (
     <SearchDialog wide={wide} recent={recent} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
@@ -813,6 +862,11 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                 onOpenBeside={openBeside}
                 userId={userId}
                 onDeleted={deleted}
+                tab={panelTab}
+                onTabChange={setPanelTab}
+                pieceBridge={pieceBridge}
+                onQuietNote={setNote}
+                saveTick={saveTick}
               />
             </div>
             {readerShown && (
@@ -879,6 +933,11 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             onOpenBeside={openBeside}
             userId={userId}
             onDeleted={deleted}
+            tab={panelTab}
+            onTabChange={setPanelTab}
+            pieceBridge={pieceBridge}
+            onQuietNote={setNote}
+            saveTick={saveTick}
           />
         </div>
       )}

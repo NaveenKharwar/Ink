@@ -1,0 +1,25 @@
+meta {
+  name: Another writer cannot list my piece versions
+  type: http
+  seq: 77
+}
+
+get {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondToken}}
+}
+
+assert {
+  res.status: eq 404
+}
+
+tests {
+  test("another writer receives 404 for foreign piece versions", () => {
+    expect(res.status).to.equal(404);
+  });
+}

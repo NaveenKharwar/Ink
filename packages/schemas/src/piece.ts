@@ -173,3 +173,27 @@ export type ExportResponse = { items: ExportPiece[]; nextCursor: string | null }
 export const deletionTokenInput = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 export type DeletionTokenInput = z.infer<typeof deletionTokenInput>;
 export type PendingDeletionResponse = { email: string; pieces: number; pictures: number };
+
+// Saved earlier versions of a piece: standalone snapshots of the words and title.
+export const versionReason = z.enum(["session", "checkpoint", "finished", "large_delete", "pre_restore"]);
+export type VersionReason = z.infer<typeof versionReason>;
+
+export const pieceVersion = z.object({
+  id: z.string().uuid(),
+  title: z.string().nullable(),
+  content: editorDoc,
+  text: z.string(),
+  reason: versionReason,
+  createdAt: z.string().datetime()
+});
+export type PieceVersion = z.infer<typeof pieceVersion>;
+
+export const pieceVersionsResponse = z.object({
+  items: z.array(pieceVersion)
+});
+export type PieceVersionsResponse = z.infer<typeof pieceVersionsResponse>;
+
+export const restorePieceVersionInput = z.object({
+  stateVector: z.string().max(64 * 1024).optional()
+});
+export type RestorePieceVersionInput = z.infer<typeof restorePieceVersionInput>;

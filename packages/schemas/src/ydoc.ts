@@ -130,3 +130,116 @@ export function ydocDocumentIds(ydoc: Y.Doc): string[] {
   }
   return [...ids];
 }
+
+function filterNodePictures(node: EditorNode, allowed: ReadonlySet<string>): EditorNode | null {
+  if (node.type === PICTURE_NODE) {
+    const id = node.attrs?.id;
+    return typeof id === "string" && allowed.has(id) ? node : null;
+  }
+  if (!node.content) return node;
+  const content = node.content
+    .map((child) => filterNodePictures(child, allowed))
+    .filter((child): child is EditorNode => child !== null);
+  return { ...node, ...(content.length ? { content } : { content: undefined }) };
+}
+
+/** Keeps only inline picture nodes whose IDs are in `allowed`. */
+export function filterEditorDocPictures(doc: EditorDoc, allowed: ReadonlySet<string>): EditorDoc {
+  if (!doc.content?.length) return { type: "doc" };
+  const content = doc.content
+    .map((child) => filterNodePictures(child, allowed))
+    .filter((child): child is EditorNode => child !== null);
+  return content.length ? { type: "doc", content } : { type: "doc" };
+}
+
+function marksToYAttributes(marks: EditorMark[] | undefined): Record<string, Record<string, unknown>> | undefined {
+  if (!marks?.length) return undefined;
+  const attrs: Record<string, Record<string, unknown>> = {};
+  for (const mark of marks) {
+    attrs[mark.type] = mark.attrs ? { ...mark.attrs } : {};
+  }
+  return attrs;
+}
+
+function buildXmlElement(node: EditorNode): Y.XmlElement {
+  const element = new Y.XmlElement(node.type);
+  return element;
+}
+
+function populateXmlElement(element: Y.XmlElement, node: EditorNode): void {
+  if (node.attrs) {
+    for (const [key, value] of Object.entries(node.attrs)) {
+      if (value !== undefined) element.setAttribute(key, value as never);
+    }
+  }
+  if (!node.content?.length) return;
+  let currentText: Y.XmlText | null = null;
+  for (const child of node.content) {
+    if (child.type === "text") {
+      if (!child.text) continue;
+      if (!currentText) {
+        currentText = new Y.XmlText();
+        element.push([currentText]);
+      }
+      currentText.insert(currentText.length, child.text, marksToYAttributes(child.marks));
+    } else {
+      currentText = null;
+      const childElement = buildXmlElement(child);
+      element.push([childElement]);
+      populateXmlElement(childElement, child);
+    }
+  }
+}
+
+/**
+ * Replaces a Yjs document's editor body (and optionally its title) in one forward transaction,
+ * leaving writing style, language, cover and Study attachments untouched so synced devices converge.
+ */
+export function applyEditorDocToYdoc(ydoc: Y.Doc, doc: EditorDoc, title?: string | null): void {
+  ydoc.transact(() => {
+    const fragment = ydoc.getXmlFragment(EDITOR_FIELD);
+    if (fragment.length > 0) fragment.delete(0, fragment.length);
+    for (const node of doc.content ?? []) {
+      if (node.type === "text") continue;
+      const element = buildXmlElement(node);
+      fragment.push([element]);
+      populateXmlElement(element, node);
+    }
+    if (title !== undefined) {
+      const meta = ydoc.getMap(META_FIELD);
+      const cleaned = typeof title === "string" ? title.trim().slice(0, TITLE_MAX) : "";
+      if (cleaned) meta.set("title", cleaned);
+      else meta.delete("title");
+    }
+  });
+}
+
+/**
+ * Replaces or inserts one top-level editor block in a single forward Yjs transaction,
+ * leaving all other blocks and piece settings untouched.
+ */
+export function applyBlockToYdoc(
+  ydoc: Y.Doc,
+  node: EditorNode,
+  targetIndex: number,
+  mode: "replace" | "insert"
+): boolean {
+  if (node.type === "text") return false;
+  let changed = false;
+  ydoc.transact(() => {
+    const fragment = ydoc.getXmlFragment(EDITOR_FIELD);
+    const element = buildXmlElement(node);
+    if (mode === "replace" && targetIndex >= 0 && targetIndex < fragment.length) {
+      fragment.delete(targetIndex, 1);
+      fragment.insert(targetIndex, [element]);
+      populateXmlElement(element, node);
+      changed = true;
+    } else {
+      const index = Math.min(Math.max(0, targetIndex), fragment.length);
+      fragment.insert(index, [element]);
+      populateXmlElement(element, node);
+      changed = true;
+    }
+  });
+  return changed;
+}

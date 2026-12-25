@@ -1,0 +1,27 @@
+meta {
+  name: Restore version requires sign-in
+  type: http
+  seq: 83
+}
+
+post {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions/{{versionId}}/restore
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "stateVector": "AA=="
+  }
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("restore version requires sign-in", () => {
+    expect(res.status).to.equal(401);
+  });
+}

@@ -554,6 +554,22 @@ body::before {
   color: var(--ink);
 }
 
+/* Piece version history inline changes: quiet pencil-mark styling using scheme tokens. */
+.ink-diff-del {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.ink-diff-add {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 2px;
+  padding: 0 1px;
+  text-decoration: none;
+}
+
 /* ---------- Front Cover sign-in (matches Ink's active notebook scheme) ---------- */
 .ink-doorway {
   --door-paper: var(--surface);

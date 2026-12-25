@@ -1,0 +1,21 @@
+meta {
+  name: Piece versions require sign-in
+  type: http
+  seq: 78
+}
+
+get {
+  url: {{baseUrl}}/api/pieces/8f3c6a12-4d9e-4b71-9a25-1e6c8b4f2048/versions
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("piece versions require sign-in", () => {
+    expect(res.status).to.equal(401);
+  });
+}

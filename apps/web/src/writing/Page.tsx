@@ -1,5 +1,5 @@
 import type { CoverStyle } from "@ink/schemas";
-import { docToPlainText, studyDocument, studySheet, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
+import { applyBlockToYdoc, docToPlainText, studyDocument, studySheet, ydocToEditorDoc, ydocToMeta, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
@@ -9,6 +9,7 @@ import * as Y from "yjs";
 import { countWords } from "../editor/counts";
 import { setEditorStyle, writingExtensions } from "../editor/extensions";
 import { Picture } from "../editor/picture";
+import { findLiveBlockTarget, type PieceBridge } from "../lib/versionDiff";
 import { useVisibleArea } from "../lib/visibleArea";
 import { ConnectionsButton } from "./ConnectionsButton";
 import { Cover } from "./Cover";
@@ -56,6 +57,9 @@ type Props = {
   showMenuButton: boolean;
   panelOpen: boolean;
   onPanelToggle: () => void;
+  historyOpen?: boolean;
+  onHistoryToggle?: () => void;
+  onBridgeChange?: (bridge: PieceBridge | null) => void;
   onMenu: () => void;
   /** A short sentence about something that just happened ("Piece deleted"), shown in the top bar for a moment. */
   note: string | null;
@@ -71,7 +75,7 @@ const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-lab
 const studyMarksMeta = "study-marks";
 const studySizeMeta = "study-size";
 
-export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
+export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, historyOpen = false, onHistoryToggle, onBridgeChange, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
   const [studyPreview] = useState(() => {
     const preference = sessionStorage.getItem("ink-study-preview");
     if (preference !== null) return preference === "1";
@@ -97,6 +101,31 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const [empty, setEmpty] = useState(true);
   const finishing = useFinishedPrompt(pieceId, ydoc, { finished: opened?.finished ?? false, words, save: save.state });
   const { title, language, style: chosen, cover, setTitle, setLanguage, setStyle, setCover } = usePieceMeta(ydoc);
+  useEffect(() => {
+    if (!onBridgeChange) return;
+    const bridge: PieceBridge = {
+      snapshot: () => ({
+        title: ydocToMeta(ydoc).title,
+        content: ydocToEditorDoc(ydoc),
+        stateVector: Y.encodeStateVector(ydoc)
+      }),
+      subscribe: (listener) => {
+        const handler = () => listener();
+        ydoc.on("update", handler);
+        return () => ydoc.off("update", handler);
+      },
+      flush: () => save.flush(),
+      applyRemoteRestore: (update, stateVector) => save.applyRemote(update, stateVector),
+      restoreBlock: (block) => {
+        if (!block.oldNode) return false;
+        const target = findLiveBlockTarget(ydocToEditorDoc(ydoc), block);
+        return applyBlockToYdoc(ydoc, block.oldNode, target.index, target.mode);
+      },
+      restoreTitle: (nextTitle) => setTitle(nextTitle)
+    };
+    onBridgeChange(bridge);
+    return () => onBridgeChange(null);
+  }, [onBridgeChange, ydoc, save.flush, save.applyRemote, setTitle]);
   // A piece nobody has given a style reads as a poem.
   // A tour selection previews the real editor without changing shared document metadata.
   const [preview, setPreview] = useState<PieceStyle | null>(null);
@@ -597,6 +626,8 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             save={save.state}
             panelOpen={panelOpen}
             onPanelToggle={onPanelToggle}
+            historyOpen={historyOpen}
+            onHistoryToggle={onHistoryToggle}
             showMenuButton={showMenuButton}
             onMenu={onMenu}
             note={note}
