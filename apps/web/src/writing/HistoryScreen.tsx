@@ -399,13 +399,16 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
   // Keep every saved version visible in the Timeline so Finished / earlier baselines never vanish
   // when they match the live draft.
   const versions = rawVersions;
+  const LIVE_ID = "__live__";
+  const viewingLive = Boolean(live && rawVersions.length > 0 && selectedId === LIVE_ID);
 
   // Versions arrive newest-first. Chronological scrubber runs oldest (0) -> newest (length - 1).
   const selectedIndex = useMemo(() => {
     if (!versions.length) return -1;
+    if (viewingLive) return 0;
     const idx = selectedId ? versions.findIndex((v) => v.id === selectedId) : 0;
     return idx === -1 ? 0 : idx;
-  }, [versions, selectedId]);
+  }, [versions, selectedId, viewingLive]);
 
   const selected = selectedIndex >= 0 ? versions[selectedIndex]! : null;
   const scrubberMax = Math.max(0, versions.length - 1);
@@ -488,17 +491,45 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
 
   const paperDiff = useMemo(() => {
     if (!selected) return null;
-    const target = live ? { title: live.title, content: live.content } : { title: selected.title, content: selected.content };
-    return buildFullPaperDiff({ title: selected.title, content: selected.content }, target);
-  }, [selected, live]);
+    if (viewingLive && live) {
+      return buildFullPaperDiff(
+        { title: selected.title, content: selected.content },
+        { title: live.title, content: live.content }
+      );
+    }
+    const prev = versions[selectedIndex + 1] ?? null;
+    if (!prev) {
+      return buildFullPaperDiff(
+        { title: selected.title, content: selected.content },
+        { title: selected.title, content: selected.content }
+      );
+    }
+    return buildFullPaperDiff(
+      { title: prev.title, content: prev.content },
+      { title: selected.title, content: selected.content }
+    );
+  }, [selected, selectedIndex, versions, viewingLive, live]);
 
   const studyDiffs = useMemo(() => {
     if (!selected) return [];
-    return diffStudyBlocks(selected.studyBlocks ?? [], live?.studyBlocks ?? [], {
-      olderDoc: selected.content,
-      newerDoc: live?.content
+    if (viewingLive && live) {
+      return diffStudyBlocks(selected.studyBlocks ?? [], live.studyBlocks, {
+        olderDoc: selected.content,
+        newerDoc: live.content
+      });
+    }
+    const prev = versions[selectedIndex + 1] ?? null;
+    if (!prev) {
+      return diffStudyBlocks(selected.studyBlocks ?? [], selected.studyBlocks ?? [], {
+        olderDoc: selected.content,
+        newerDoc: selected.content
+      });
+    }
+    return diffStudyBlocks(prev.studyBlocks ?? [], selected.studyBlocks ?? [], {
+      olderDoc: prev.content,
+      newerDoc: selected.content
     });
-  }, [selected, live]);
+  }, [selected, selectedIndex, versions, viewingLive, live]);
 
   const studyChangeCount = useMemo(
     () => studyDiffs.filter((b) => b.status !== "same").length,
@@ -507,9 +538,24 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
 
   const totalChangeCount = (paperDiff?.changeCount ?? 0) + studyChangeCount;
 
+  const differsFromLive = useMemo(() => {
+    if (!selected || !live || viewingLive) return false;
+    return (
+      buildFullPaperDiff(
+        { title: selected.title, content: selected.content },
+        { title: live.title, content: live.content }
+      ).changeCount > 0 ||
+      diffStudyBlocks(selected.studyBlocks ?? [], live.studyBlocks, {
+        olderDoc: selected.content,
+        newerDoc: live.content
+      }).some((b) => b.status !== "same")
+    );
+  }, [selected, live, viewingLive]);
+
   const cleanSnapshotBlocks = useMemo(() => {
-    if (!selected) return [];
-    return extractBlocks(selected.content).map((b, i) => ({
+    const source = viewingLive && live ? live : selected;
+    if (!source) return [];
+    return extractBlocks(source.content).map((b, i) => ({
       key: `clean-${b.index}-${i}`,
       blockIndex: b.index,
       nodeType: b.node.type,
@@ -517,7 +563,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
       pictureId: b.node.type === "picture" && typeof b.node.attrs?.id === "string" ? b.node.attrs.id : null,
       text: b.text
     }));
-  }, [selected]);
+  }, [selected, viewingLive, live]);
 
   const notify = useCallback(
     (message: string) => {
@@ -829,7 +875,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     }
   }, [selected, pieceBridge, restoring, pieceId, onQuietNote, onExit, notify]);
 
-  const canRestoreWhole = Boolean(selected && totalChangeCount > 0 && !restoring);
+  const canRestoreWhole = Boolean(selected && differsFromLive && !restoring);
 
   const stepButton = "touch-44 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink/75 transition-colors duration-150 hover:bg-row-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent motion-reduce:transition-none";
   const scrubberFill = scrubberMax > 0 ? (scrubberValue / scrubberMax) * 100 : 100;
@@ -1162,7 +1208,11 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
                 </span>
               ) : paperDiff ? (
                 totalChangeCount === 0 ? (
-                  "Matches current draft"
+                  viewingLive
+                    ? "Matches latest version"
+                    : selectedIndex === versions.length - 1
+                      ? "First saved version"
+                      : "No changes"
                 ) : (
                   <>
                     <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
@@ -1204,20 +1254,62 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             >
               Exit
             </Button>
-            <Button
-              ref={restoreBtnRef}
-              look="main"
-              aria-label="Restore this version"
-              title={canRestoreWhole ? "Restore this whole version" : "This version already matches your current draft"}
-              disabled={!canRestoreWhole}
-              onClick={() => {
-                setConfirmWhole(true);
-                setPickedKey(null);
+            <Popover.Root
+              open={confirmWhole && Boolean(selectedTime)}
+              onOpenChange={(open) => {
+                if (restoring) return;
+                setConfirmWhole(open);
+                if (open) setPickedKey(null);
+                else requestAnimationFrame(() => restoreBtnRef.current?.focus({ preventScroll: true }));
               }}
-              className="touch-44 h-auto! min-h-9 px-3.5! py-1.5 text-[13px] transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none"
             >
-              Restore
-            </Button>
+              <Popover.Trigger asChild>
+                <Button
+                  ref={restoreBtnRef}
+                  look="main"
+                  aria-label="Restore this version"
+                  title={canRestoreWhole ? "Restore this whole version" : "This version already matches your current draft"}
+                  disabled={!canRestoreWhole}
+                  className="touch-44 h-auto! min-h-9 px-3.5! py-1.5 text-[13px] transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none"
+                >
+                  Restore
+                </Button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  align="end"
+                  sideOffset={8}
+                  collisionPadding={12}
+                  className="z-50 w-[min(304px,calc(100vw-24px))] rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-menu)]"
+                >
+                  <p className="m-0 text-[13.5px] leading-5 text-ink">
+                    Restore the version from <span className="font-medium">{selectedTime?.detail || selectedTime?.primary}</span>? Your current draft stays saved.
+                  </p>
+                  <div className="mt-3.5 flex items-center justify-end gap-2">
+                    <Button
+                      ref={cancelConfirmRef}
+                      look="plain"
+                      disabled={restoring}
+                      onClick={() => {
+                        setConfirmWhole(false);
+                        requestAnimationFrame(() => restoreBtnRef.current?.focus({ preventScroll: true }));
+                      }}
+                      className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] disabled:opacity-60"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      look="main"
+                      busy={restoring}
+                      onClick={() => void restoreWhole()}
+                      className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 motion-reduce:transition-none"
+                    >
+                      Restore
+                    </Button>
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
           </div>
         </div>
       </header>
@@ -1246,36 +1338,6 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             wide ? "w-[var(--paper-width)] border-x border-line" : "w-full"
           }`}
         >
-          {/* Calm whole-version restore confirmation banner — stays inside paper column so it never collides with Timeline */}
-          {confirmWhole && selectedTime && (
-            <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-line bg-surface-hover px-4 py-2.5 text-[13.5px]">
-              <p className="m-0 text-ink">
-                Restore the version from <span className="font-medium">{selectedTime.detail || selectedTime.primary}</span>? Your current draft stays saved.
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  look="main"
-                  busy={restoring}
-                  onClick={() => void restoreWhole()}
-                  className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] transition-opacity duration-150 hover:opacity-90 disabled:opacity-60 motion-reduce:transition-none"
-                >
-                  Restore whole piece
-                </Button>
-                <Button
-                  ref={cancelConfirmRef}
-                  look="plain"
-                  disabled={restoring}
-                  onClick={() => {
-                    setConfirmWhole(false);
-                    requestAnimationFrame(() => restoreBtnRef.current?.focus({ preventScroll: true }));
-                  }}
-                  className="touch-44 h-auto! min-h-[34px] px-3! py-1 text-[13px] disabled:opacity-60"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          )}
           <FadeScroll className={`ink-editor style-${live?.style ?? "poem"} grow overscroll-y-contain`}>
             <div
               lang={live?.language === "en" || live?.language === "hi" ? live.language : undefined}
@@ -1348,9 +1410,9 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
                         </div>
                       )}
                     </div>
-                  ) : (selected.title || paperDiff.title.text) ? (
+                  ) : ((viewingLive && live ? live.title : selected.title) || paperDiff.title.text) ? (
                     <h1 className="m-0 mb-5 break-words font-display text-[28px] leading-[1.25] font-normal text-ink wide:text-[32px]">
-                      {showChanges ? paperDiff.title.text : (selected.title ?? "")}
+                      {showChanges ? paperDiff.title.text : ((viewingLive && live ? live.title : selected.title) ?? "")}
                     </h1>
                   ) : null}
 
@@ -1389,21 +1451,36 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             <FadeScroll className="relative -mx-1 min-h-0 px-1">
               <ul className="m-0 list-none border-l border-line p-0">
                 {liveDraftMeta && (
-                  <li className="-ml-px box-border flex w-full flex-col gap-0.5 border-l-2 border-transparent py-2.5 pr-3 pl-4 text-left">
-                    <span className="flex items-center gap-1.5 truncate text-[13.5px] leading-5 font-medium text-ink">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-                      Current draft
-                    </span>
-                    <span className="truncate text-[12px] leading-4 text-ink/80">
-                      {liveDraftMeta.summary}
-                    </span>
-                    <span className="truncate text-[11.5px] leading-4 text-ink-muted">
-                      {liveDraftMeta.words} {liveDraftMeta.words === 1 ? "word" : "words"}
-                    </span>
+                  <li>
+                    <button
+                      type="button"
+                      aria-current={viewingLive ? "true" : undefined}
+                      onClick={() => {
+                        setSelectedId(LIVE_ID);
+                        setPickedKey(null);
+                        setConfirmWhole(false);
+                      }}
+                      className={`touch-44 -ml-px box-border flex w-full cursor-pointer flex-col gap-0.5 rounded-r-md border-0 border-l-2 py-2.5 pr-3 pl-4 text-left transition-colors duration-150 motion-reduce:transition-none ${
+                        viewingLive
+                          ? "border-accent bg-row-hover text-ink"
+                          : "border-transparent bg-transparent text-ink-muted hover:bg-row-hover/60 hover:text-ink"
+                      } ${focus}`}
+                    >
+                      <span className={`flex items-center gap-1.5 truncate text-[13.5px] leading-5 ${viewingLive ? "font-medium text-ink" : "font-medium text-ink"}`}>
+                        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                        Current draft
+                      </span>
+                      <span className="truncate text-[12px] leading-4 text-ink/80">
+                        {liveDraftMeta.summary}
+                      </span>
+                      <span className="truncate text-[11.5px] leading-4 text-ink-muted">
+                        {liveDraftMeta.words} {liveDraftMeta.words === 1 ? "word" : "words"}
+                      </span>
+                    </button>
                   </li>
                 )}
                 {versionMeta.map(({ version, time, words, summary, reason }, index) => {
-                  const active = index === selectedIndex;
+                  const active = !viewingLive && index === selectedIndex;
                   return (
                     <li key={version.id}>
                       <button
