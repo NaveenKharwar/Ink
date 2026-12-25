@@ -754,19 +754,23 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
 
   const versionMeta = useMemo(
     () =>
-      versions.map((v) => ({
-        version: v,
-        time: formatVersionTime(v.createdAt),
-        words: countWords(v.text),
-        summary: live
-          ? summarizeVersionDiff(
-              { title: v.title, content: v.content, studyBlocks: v.studyBlocks },
-              { title: live.title, content: live.content, studyBlocks: live.studyBlocks }
-            )
-          : null,
-        reason: v.reason === "finished" || v.reason === "pre_restore" ? (REASON_LABEL[v.reason] ?? null) : null
-      })),
-    [versions, live]
+      versions.map((v) => {
+        const rawIndex = rawVersions.findIndex((r) => r.id === v.id);
+        const prev = rawIndex >= 0 ? rawVersions[rawIndex + 1] : undefined;
+        return {
+          version: v,
+          time: formatVersionTime(v.createdAt),
+          words: countWords(v.text),
+          summary: prev
+            ? summarizeVersionDiff(
+                { title: prev.title, content: prev.content, studyBlocks: prev.studyBlocks },
+                { title: v.title, content: v.content, studyBlocks: v.studyBlocks }
+              )
+            : "First saved version",
+          reason: v.reason === "finished" || v.reason === "pre_restore" ? (REASON_LABEL[v.reason] ?? null) : null
+        };
+      }),
+    [versions, rawVersions]
   );
 
   const copyText = useCallback(
