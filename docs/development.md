@@ -129,3 +129,15 @@ The bearer-authenticated endpoints appear in local `/docs`:
 The private `documents` bucket and its 200 MiB per-account quota are separate from pictures. A reservation counts toward the quota until the file is stored or cleaned up. The cleanup worker retries object removal and retains recovery records for ambiguous uploads for one day. Account deletion uses the same writer lock as upload, cascades the document metadata, and leaves the object ledger for the cleanup worker. The next sweep removes published account files. Ambiguous uploads retain their recovery window. API requests for someone else's PDF return 404. The same UUID may identify separate files for different writers.
 
 “Download all my writing” puts saved PDFs in the ZIP's `documents/` folder, including files that are absent from Notes. It reports any unavailable PDF files. The ZIP contains the files and Markdown, without Study Space layout or marks. An operator backup includes both Postgres metadata and the private `documents` bucket objects. Restore the database and bucket from the same recovery point.
+
+## Diagnostics and logging
+
+The API, web client, and embedder record operational diagnostics without storing writer text, titles, emails, piece UUIDs, tokens, or query strings.
+
+Every API response includes an opaque `X-Request-Id` header, which the web client stores on `ApiError.requestId`. When meaning search calls the embedder, the API forwards `X-Request-Id`. The embedder echoes the header and logs `req_id` alongside request counts and duration.
+
+Setting `LOG_FILE` writes structured JSON logs with size-based rotation (`LOG_MAX_BYTES` defaults to 10 MiB; `LOG_MAX_FILES` defaults to 5). The logger strips authorization headers, cookies, request bodies, emails, tokens, and UUIDs before writing.
+
+Setting `METRICS_SECRET` (16 or more characters) mounts `GET /api/internal/metrics`. Callers must send the matching `X-Metrics-Secret` header, and responses carry `Cache-Control: no-store`. The JSON snapshot includes process uptime and memory, request and status totals, per-route-pattern p50/p95/max latencies, 5xx error codes, pg-boss embedding queue depth, and embedder `GET /metrics` counts (`rss_mb`, `in_flight`, `waiting_high`, `waiting_normal`, gated by `X-Embedder-Secret` when `EMBEDDER_SECRET` is set). Setting `LOG_METRICS_INTERVAL_SECONDS` writes periodic numeric summaries to the API log.
+
+Setting `ERROR_REPORT_DSN` to a Sentry-compatible or GlitchTip DSN sends scrubbed 5xx envelopes with the route pattern, HTTP status, error code, scrubbed message, request ID, and file/line stack frames. Reporting uses plain HTTP with no external SDK and ignores delivery failures so requests keep working.
