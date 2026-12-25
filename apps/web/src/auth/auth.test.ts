@@ -5,6 +5,7 @@ import {
   consumeOAuthReturnPath,
   isSafeReturnPath,
   looksLikeEmail,
+  mayHaveStoredSession,
   nextOtpValue,
   normalizeEmailKey,
   OAUTH_RETURN_KEY,
@@ -130,4 +131,28 @@ test("parseOAuthError translates query and hash OAuth errors cleanly", () => {
   assert.equal(parseOAuthError("", ""), null);
   assert.match(parseOAuthError("?error=access_denied", "") ?? "", /cancelled/);
   assert.match(parseOAuthError("", "#error=server_error&error_description=boom") ?? "", /couldn’t finish Google sign-in/);
+});
+
+test("mayHaveStoredSession detects stored tokens, OAuth callbacks, and unavailable storage", () => {
+  const makeStore = (entries: Record<string, string>) => {
+    const keys = Object.keys(entries);
+    return {
+      get length() {
+        return keys.length;
+      },
+      key(i: number) {
+        return keys[i] ?? null;
+      },
+      getItem(k: string) {
+        return entries[k] ?? null;
+      }
+    };
+  };
+
+  assert.equal(mayHaveStoredSession({ search: "", hash: "" }, makeStore({})), false);
+  assert.equal(mayHaveStoredSession({ search: "", hash: "" }, makeStore({ "ink-scheme": "paper" })), false);
+  assert.equal(mayHaveStoredSession({ search: "", hash: "" }, makeStore({ "sb-local-auth-token": '{"access_token":"x"}' })), true);
+  assert.equal(mayHaveStoredSession({ search: "?code=abc", hash: "" }, makeStore({})), true);
+  assert.equal(mayHaveStoredSession({ search: "", hash: "#access_token=abc" }, makeStore({})), true);
+  assert.equal(mayHaveStoredSession({ search: "", hash: "" }, null), true);
 });

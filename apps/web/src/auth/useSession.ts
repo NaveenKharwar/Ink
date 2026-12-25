@@ -2,13 +2,12 @@ import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { tourFor } from "../onboarding/tourState";
 import { clearOnboardingDraft } from "../onboarding/onboardingState";
-import { clearOAuthReturnPath } from "./helpers";
+import { clearOAuthReturnPath, mayHaveStoredSession } from "./helpers";
 import { supabase } from "../lib/supabase";
-import { clearWriterPdfCache } from "../lib/pdfCache";
 
-// undefined while the stored session (or a Google redirect) is still being read.
+// undefined while a stored session (or a Google redirect) is still being read.
 export function useSession(): Session | null | undefined {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [session, setSession] = useState<Session | null | undefined>(() => (mayHaveStoredSession() ? undefined : null));
 
   useEffect(() => {
     let live = true;
@@ -17,9 +16,10 @@ export function useSession(): Session | null | undefined {
     const receive = (next: Session | null) => {
       if (!live) return;
       if (writer && writer !== next?.user.id) {
-        void clearWriterPdfCache(writer);
-        tourFor(writer).save(null);
-        clearOnboardingDraft(writer);
+        const previousWriter = writer;
+        void import("../lib/pdfCache").then(({ clearWriterPdfCache }) => clearWriterPdfCache(previousWriter));
+        tourFor(previousWriter).save(null);
+        clearOnboardingDraft(previousWriter);
         clearOAuthReturnPath();
         window.history.replaceState(null, "", "/");
       }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { loadCachedImage } from "../lib/halftone";
 import type { Scheme } from "../lib/theme";
 
 const SRC_W = 1672;
+const SRC_H = 941;
 
 // Ordered from densest ink glyph to open air for light grounds, reversed for dark espresso ground.
 const RAMP_LIGHT = "@#%$S80ox+*:-. ";
@@ -15,22 +17,12 @@ type LoadedPlates = {
 
 let cachedPlatesPromise: Promise<LoadedPlates> | null = null;
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = "async";
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
 function loadSignInPlates(): Promise<LoadedPlates> {
   if (!cachedPlatesPromise) {
     cachedPlatesPromise = Promise.all([
-      loadImage("/sign-in/sky-plate-matched.webp"),
-      loadImage("/sign-in/clouds-main-loop.webp"),
-      loadImage("/sign-in/rooftop.webp")
+      loadCachedImage("/sign-in/sky-plate-matched.webp"),
+      loadCachedImage("/sign-in/clouds-main-loop.webp"),
+      loadCachedImage("/sign-in/rooftop.webp")
     ]).then(([sky, clouds, rooftop]) => ({ sky, clouds, rooftop }));
   }
   return cachedPlatesPromise;
@@ -89,8 +81,10 @@ export function AsciiSkyHeader({ scheme }: Props) {
     let cancelled = false;
     let observer: ResizeObserver | null = null;
     let rafId = 0;
+    let renderToken = 0;
 
     function render(plates: LoadedPlates) {
+      const token = ++renderToken;
       const container = containerRef.current;
       const canvas = canvasRef.current;
       if (!container || !canvas) return;
@@ -119,6 +113,12 @@ export function AsciiSkyHeader({ scheme }: Props) {
       const desiredCatRatio = narrow ? 0.28 : 0.21;
       const srcX = Math.max(0, Math.min(SRC_W - srcW, Math.round(catCenterX - srcW * desiredCatRatio)));
       const srcY = narrow ? 490 : 478;
+      const scaleX = (plates.sky.naturalWidth || SRC_W) / SRC_W;
+      const scaleY = (plates.sky.naturalHeight || SRC_H) / SRC_H;
+      const cropX = srcX * scaleX;
+      const cropY = srcY * scaleY;
+      const cropW = srcW * scaleX;
+      const cropH = srcH * scaleY;
 
       const sampleCanvas = document.createElement("canvas");
       sampleCanvas.width = cols;
@@ -126,9 +126,9 @@ export function AsciiSkyHeader({ scheme }: Props) {
       const sctx = sampleCanvas.getContext("2d", { willReadFrequently: true });
       if (!sctx) return;
 
-      sctx.drawImage(plates.sky, srcX, srcY, srcW, srcH, 0, 0, cols, rows);
-      sctx.drawImage(plates.clouds, srcX, srcY, srcW, srcH, 0, 0, cols, rows);
-      sctx.drawImage(plates.rooftop, srcX, srcY, srcW, srcH, 0, 0, cols, rows);
+      sctx.drawImage(plates.sky, cropX, cropY, cropW, cropH, 0, 0, cols, rows);
+      sctx.drawImage(plates.clouds, cropX, cropY, cropW, cropH, 0, 0, cols, rows);
+      sctx.drawImage(plates.rooftop, cropX, cropY, cropW, cropH, 0, 0, cols, rows);
 
       const pixels = sctx.getImageData(0, 0, cols, rows).data;
 
@@ -150,70 +150,89 @@ export function AsciiSkyHeader({ scheme }: Props) {
 
       const ramp = isNight ? RAMP_DARK : RAMP_LIGHT;
       const maxIdx = ramp.length - 1;
+      let row = 0;
 
-      for (let row = 0; row < rows; row++) {
-        const vNorm = (row + 0.5) / rows;
-        const verticalFade = 1 - smoothstep(0.54, 0.88, vNorm);
-        if (verticalFade <= 0.015) continue;
+      // Draw glyph rows in short frame slices so decorative ASCII text never creates a long main-thread task.
+      const drawSlice = () => {
+        if (cancelled || token !== renderToken) return;
+        const start = performance.now();
+        for (; row < rows; row++) {
+          const vNorm = (row + 0.5) / rows;
+          const verticalFade = 1 - smoothstep(0.54, 0.88, vNorm);
+          if (verticalFade <= 0.015) continue;
 
-        const yPos = row * cellH;
-        for (let col = 0; col < cols; col++) {
-          const offset = (row * cols + col) * 4;
-          const r0 = pixels[offset]!;
-          const g0 = pixels[offset + 1]!;
-          const b0 = pixels[offset + 2]!;
+          const yPos = row * cellH;
+          for (let col = 0; col < cols; col++) {
+            const offset = (row * cols + col) * 4;
+            const r0 = pixels[offset]!;
+            const g0 = pixels[offset + 1]!;
+            const b0 = pixels[offset + 2]!;
 
-          const lum = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
-          const maxC = Math.max(r0, g0, b0) / 255;
-          const minC = Math.min(r0, g0, b0) / 255;
-          const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+            const lum = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
+            const maxC = Math.max(r0, g0, b0) / 255;
+            const minC = Math.min(r0, g0, b0) / 255;
+            const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
 
-          let glyphIdx: number;
-          if (isNight) {
-            const shaped = Math.pow(Math.max(0, Math.min(1, lum * 1.08 - 0.16)), 1.35);
-            const energy = Math.min(1, shaped * 0.82 + sat * 0.22);
-            glyphIdx = Math.round(energy * maxIdx);
-          } else {
-            const tone = Math.max(0, Math.min(1, Math.pow(lum, 1.15) - sat * 0.24));
-            glyphIdx = Math.round(tone * maxIdx);
+            let glyphIdx: number;
+            if (isNight) {
+              const shaped = Math.pow(Math.max(0, Math.min(1, lum * 1.08 - 0.16)), 1.35);
+              const energy = Math.min(1, shaped * 0.82 + sat * 0.22);
+              glyphIdx = Math.round(energy * maxIdx);
+            } else {
+              const tone = Math.max(0, Math.min(1, Math.pow(lum, 1.15) - sat * 0.24));
+              glyphIdx = Math.round(tone * maxIdx);
+            }
+
+            const ch = ramp[Math.max(0, Math.min(maxIdx, glyphIdx))]!;
+            if (ch === " ") continue;
+
+            let [r, g, b] = boostSaturation(r0, g0, b0, isNight ? 1.18 : 1.28);
+
+            if (isNight) {
+              [r, g, b] = mixRgb(r, g, b, 20, 19, 17, 0.12);
+            } else if (isSaffron) {
+              [r, g, b] = mixRgb(r, g, b, 68, 46, 28, lum > 0.45 ? 0.14 : 0.04);
+            } else {
+              [r, g, b] = mixRgb(r, g, b, 56, 52, 74, lum > 0.52 ? 0.12 : 0.02);
+            }
+
+            const baseAlpha = narrow
+              ? isNight ? 0.62 : isSaffron ? 0.68 : 0.72
+              : isNight ? 0.78 : isSaffron ? 0.84 : 0.88;
+            const alpha = Number((baseAlpha * verticalFade).toFixed(3));
+            ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+            ctx.fillText(ch, col * cellW, yPos);
           }
 
-          const ch = ramp[Math.max(0, Math.min(maxIdx, glyphIdx))]!;
-          if (ch === " ") continue;
-
-          let [r, g, b] = boostSaturation(r0, g0, b0, isNight ? 1.18 : 1.28);
-
-          if (isNight) {
-            [r, g, b] = mixRgb(r, g, b, 20, 19, 17, 0.12);
-          } else if (isSaffron) {
-            [r, g, b] = mixRgb(r, g, b, 68, 46, 28, lum > 0.45 ? 0.14 : 0.04);
-          } else {
-            [r, g, b] = mixRgb(r, g, b, 56, 52, 74, lum > 0.52 ? 0.12 : 0.02);
+          if (row + 1 < rows && performance.now() - start >= 12) {
+            row++;
+            rafId = requestAnimationFrame(drawSlice);
+            return;
           }
-
-          const baseAlpha = narrow
-            ? isNight ? 0.62 : isSaffron ? 0.68 : 0.72
-            : isNight ? 0.78 : isSaffron ? 0.84 : 0.88;
-          const alpha = Number((baseAlpha * verticalFade).toFixed(3));
-          ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
-          ctx.fillText(ch, col * cellW, yPos);
         }
-      }
+        if (!cancelled && token === renderToken) setReady(true);
+      };
 
-      if (!cancelled) setReady(true);
+      drawSlice();
     }
 
     loadSignInPlates()
       .then((plates) => {
         if (cancelled) return;
-        render(plates);
-        const container = containerRef.current;
-        if (!container) return;
-        observer = new ResizeObserver(() => {
-          cancelAnimationFrame(rafId);
-          rafId = requestAnimationFrame(() => render(plates));
+        rafId = requestAnimationFrame(() => {
+          if (cancelled) return;
+          rafId = requestAnimationFrame(() => {
+            if (cancelled) return;
+            render(plates);
+          });
+          const container = containerRef.current;
+          if (!container) return;
+          observer = new ResizeObserver(() => {
+            cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(() => render(plates));
+          });
+          observer.observe(container);
         });
-        observer.observe(container);
       })
       .catch(() => {
         // Decorative header fails silently to plain scheme ground if plates are unavailable.
@@ -221,6 +240,7 @@ export function AsciiSkyHeader({ scheme }: Props) {
 
     return () => {
       cancelled = true;
+      renderToken++;
       cancelAnimationFrame(rafId);
       observer?.disconnect();
     };

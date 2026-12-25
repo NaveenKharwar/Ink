@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { Trouble } from "../lib/trouble";
 import { Button } from "./Button";
 
@@ -24,13 +25,18 @@ const WORDS: Record<Trouble, { title: string; body: string; action: string }> = 
 // complaint for these, so the writer never sees two different messages for one problem.
 export function BrokenScreen({ trouble, onAction }: { trouble: Trouble; onAction: () => void }) {
   const words = WORDS[trouble];
+  const actionRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    actionRef.current?.focus();
+  }, [trouble]);
 
   return (
     <div role="alert" className="fixed inset-0 z-[100] flex items-center justify-center bg-ground px-[var(--page-gutter)] text-center">
       <div className="max-w-[360px]">
         <h1 className="m-0 font-display text-[24px] leading-[1.25] font-normal text-ink">{words.title}</h1>
         <p className="mt-3 mb-6 text-[14px] leading-[1.5] text-ink-muted">{words.body}</p>
-        <Button autoFocus look="main" onClick={onAction}>
+        <Button ref={actionRef} look="main" onClick={onAction}>
           {words.action}
         </Button>
       </div>

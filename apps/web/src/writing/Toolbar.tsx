@@ -205,15 +205,15 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   };
 
   // Each writing style has its own tools (see WritingStyles in the design system).
-  const bold = { key: "bold", label: "Bold", active: active.bold, onClick: () => run().toggleBold().run(), icon: <span className="font-serif text-[19px] font-semibold">B</span> };
-  const italic = { key: "italic", label: "Italic", active: active.italic, onClick: () => run().toggleItalic().run(), icon: <span className="font-serif text-[19px] italic">I</span> };
+  const bold = { key: "bold", label: "Bold", active: active.bold, onClick: () => run().toggleBold().run(), icon: <span aria-hidden="true" className="font-serif text-[19px] font-semibold">B</span> };
+  const italic = { key: "italic", label: "Italic", active: active.italic, onClick: () => run().toggleItalic().run(), icon: <span aria-hidden="true" className="font-serif text-[19px] italic">I</span> };
   const highlight = { key: "highlight", label: "Highlight selected text", active: active.highlight || highlighting, onClick: () => setHighlighting((open) => !open), icon: <HighlighterIcon /> };
   const heading = (level: 1 | 2 | 3, label: string, text: string) => ({
     key: `h${level}`,
     label,
     active: active[`h${level}` as const],
     onClick: () => run().toggleHeading({ level }).run(),
-    icon: <span className="text-[15px] font-semibold">{text}</span>
+    icon: <span aria-hidden="true" className="text-[15px] font-semibold">{text}</span>
   });
   const quote = { key: "quote", label: "Quote", active: active.quote, onClick: () => run().toggleBlockquote().run(), icon: <QuoteIcon /> };
   const scene = { key: "scene", label: "Scene break", active: false, onClick: () => run().setHorizontalRule().run(), icon: <SceneBreakIcon /> };

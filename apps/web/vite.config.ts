@@ -36,7 +36,21 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss(), excalidrawLicense()],
     // Lists every bundled library with its license, served as /licenses.md.
-    build: { license: { fileName: "licenses.md" } },
+    build: {
+      sourcemap: true,
+      license: { fileName: "licenses.md" },
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              // Keep Yjs/lib0 and Zod/schemas isolated from lazy route chunks so circular imports cannot hit TDZ.
+              { name: "yjs", test: /[\\/]node_modules[\\/](yjs|lib0)[\\/]/, priority: 30 },
+              { name: "schemas", test: /[\\/](node_modules[\\/]zod|packages[\\/]schemas)[\\/]/, priority: 20 }
+            ]
+          }
+        }
+      }
+    },
     define: {
       __SUPABASE_URL__: JSON.stringify(env.SUPABASE_URL ?? ""),
       __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? ""),

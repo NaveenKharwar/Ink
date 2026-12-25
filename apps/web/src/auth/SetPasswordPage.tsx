@@ -38,6 +38,7 @@ export function SetPasswordPage() {
   const long = password.length >= 8;
 
   useEffect(() => {
+    if (step === "form") field.current?.focus();
     if (step === "done" || step === "expired") heading.current?.focus();
     if (step !== "expired") return;
     let live = true;
@@ -115,7 +116,6 @@ export function SetPasswordPage() {
                 id="set-password"
                 type={shown ? "text" : "password"}
                 autoComplete="new-password"
-                autoFocus
                 value={password}
                 invalid={Boolean(fieldError)}
                 aria-describedby={fieldError ? "set-password-rule set-password-error" : "set-password-rule"}

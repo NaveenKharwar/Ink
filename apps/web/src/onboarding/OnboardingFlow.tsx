@@ -5,7 +5,7 @@ import { PEN_NAME_MAX, savePenName, type Account } from "../lib/account";
 import { account as accountApi, pieces as piecesApi } from "../lib/api";
 import { addPicture, cachedPicturePreview } from "../lib/pictures";
 import { ALL_WRITING } from "../lib/route";
-import { useScheme, type Scheme } from "../lib/theme";
+import { applyScheme, readScheme, saveScheme, type Scheme } from "../lib/theme";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { OnboardingNotebook, type StarterImportState } from "./OnboardingNotebook";
 import {
@@ -24,11 +24,18 @@ type Props = {
 };
 
 export function OnboardingFlow({ userId, account, onFinished }: Props) {
-  const [schemeChoice, setSchemeChoice] = useScheme();
-  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
-  const activeScheme = effectiveScheme(schemeChoice, prefersDark);
-
   const [draft, setDraft] = useState(() => readOnboardingDraft(userId, account.penName ?? ""));
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  // Onboarding follows the device appearance unless the writer explicitly picks a colour on Step 2.
+  const onboardingChoice = draft.scheme ?? "system";
+  const activeScheme = effectiveScheme(onboardingChoice, prefersDark);
+
+  useEffect(() => {
+    applyScheme(onboardingChoice);
+    return () => {
+      applyScheme(readScheme());
+    };
+  }, [onboardingChoice]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importState, setImportState] = useState<StarterImportState | null>(null);
@@ -96,7 +103,8 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
   // Leaving Step 2 untouched or skipping keeps `"system"` (Follow my device).
   function handleSchemeChange(next: Scheme) {
     setError(null);
-    setSchemeChoice(next);
+    saveScheme(next);
+    setDraft((prev) => ({ ...prev, scheme: next }));
   }
 
   function handleIncludeStarterChange(include: boolean) {

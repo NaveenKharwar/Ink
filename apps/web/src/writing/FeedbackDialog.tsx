@@ -79,6 +79,7 @@ export function FeedbackDialog({ wide, onClose, send = feedbackApi.send }: Props
     <Dialog
       title={status.kind === "sent" ? "Thank you" : "Help improve Ink"}
       focusTitle
+      native
       wide={wide}
       onClose={onClose}
       className="w-[520px] h-auto"

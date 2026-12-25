@@ -44,10 +44,11 @@ export function readScheme(): SchemeChoice {
 }
 
 export function applyScheme(choice: SchemeChoice) {
+  const before = document.documentElement.dataset.scheme ?? "system";
   if (choice === "system") delete document.documentElement.dataset.scheme;
   else document.documentElement.dataset.scheme = choice;
-  // Safari keeps the old ground in the side column's layer until a repaint, so the switch asks for one.
-  repaint();
+  // Safari keeps the old ground in the side column's layer until a repaint, so only actual switches ask for one.
+  if (choice !== before) repaint();
   // The browser's bar follows the ground colour of the chosen scheme.
   const ground = getComputedStyle(document.documentElement).getPropertyValue("--ground").trim();
   if (ground) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
@@ -70,21 +71,26 @@ function repaint() {
   root.style.transform = "";
 }
 
+/** Saves a scheme choice to this device; returns false when storage is unavailable. */
+export function saveScheme(next: SchemeChoice): boolean {
+  try {
+    localStorage.removeItem(LEGACY_KEY);
+    if (next === "system") localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, next);
+    return true;
+  } catch {
+    // Not remembered, but still applied for this visit.
+    return false;
+  }
+}
+
 /** The choice and a setter. The setter applies the scheme at once and says whether this device could remember it. */
 export function useScheme(): [SchemeChoice, (choice: SchemeChoice) => boolean] {
   const [choice, setChoice] = useState<SchemeChoice>(readScheme);
   useEffect(() => applyScheme(choice), [choice]);
   const set = (next: SchemeChoice) => {
     setChoice(next);
-    try {
-      localStorage.removeItem(LEGACY_KEY);
-      if (next === "system") localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, next);
-      return true;
-    } catch {
-      // Not remembered, but still applied for this visit.
-      return false;
-    }
+    return saveScheme(next);
   };
   return [choice, set];
 }

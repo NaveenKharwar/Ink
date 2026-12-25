@@ -1,5 +1,5 @@
-import { documentList, fileLibraryResponse, type DocumentItem } from "@ink/schemas";
 import type {
+  DocumentItem,
   ExportResponse,
   FeedbackInput,
   LibraryResponse,
@@ -150,15 +150,19 @@ export const pictures = {
 };
 
 export const files = {
-  list: async (writer: string, signal?: AbortSignal) =>
-    fileLibraryResponse.parse(await request<unknown>("/api/files", { writer, signal, quiet: true }))
+  list: async (writer: string, signal?: AbortSignal) => {
+    const { fileLibraryResponse } = await import("@ink/schemas");
+    return fileLibraryResponse.parse(await request<unknown>("/api/files", { writer, signal, quiet: true }));
+  }
 };
 
 const documentPath = (id: string) => "/api/files/pdfs/" + encodeURIComponent(id);
 
 export const documents = {
-  list: async (writer: string, signal?: AbortSignal) =>
-    documentList.parse(await request<unknown>("/api/files/pdfs", { writer, signal, quiet: true })),
+  list: async (writer: string, signal?: AbortSignal) => {
+    const { documentList } = await import("@ink/schemas");
+    return documentList.parse(await request<unknown>("/api/files/pdfs", { writer, signal, quiet: true }));
+  },
   get: async (writer: string, id: string, signal?: AbortSignal) =>
     (await send(documentPath(id), { writer, signal, quiet: true })).blob(),
   put: async (writer: string, item: DocumentItem, body: Blob) =>
