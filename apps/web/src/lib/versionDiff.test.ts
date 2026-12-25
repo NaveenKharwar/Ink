@@ -7,7 +7,8 @@ import {
   diffVersionBlocks,
   diffWords,
   findLiveBlockTarget,
-  formatVersionTime
+  formatVersionTime,
+  summarizeVersionDiff
 } from "./versionDiff";
 
 const doc = (...paragraphs: string[]): EditorDoc => ({
@@ -157,4 +158,25 @@ test("buildFullPaperDiff detects inline picture additions, swaps, and removals",
   const diff = buildFullPaperDiff({ title: null, content: withPicA }, { title: null, content: withPicB });
   assert.equal(diff.changeCount, 1);
   assert.equal(diff.blocks[0]!.status, "modified");
+});
+
+test("summarizeVersionDiff describes writing, picture, PDF, and rough sheet changes plainly", () => {
+  assert.equal(
+    summarizeVersionDiff(
+      { title: "Old", content: doc("Hello"), studyBlocks: [{ id: "p1", kind: "pdf", name: "a.pdf", documentId: "d1", blockIndex: 0 }] },
+      { title: "Old", content: doc("Hello"), studyBlocks: [{ id: "p1", kind: "pdf", name: "a.pdf", documentId: "d1", blockIndex: 2 }] }
+    ),
+    "Moved PDF"
+  );
+  assert.equal(
+    summarizeVersionDiff(
+      { title: "Draft", content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "One" }] }, { type: "picture", attrs: { id: "pic-1" } }] } },
+      { title: "Draft", content: doc("One updated") }
+    ),
+    "Edited writing, removed picture"
+  );
+  assert.equal(
+    summarizeVersionDiff({ title: "Same", content: doc("Same") }, { title: "Same", content: doc("Same") }),
+    null
+  );
 });

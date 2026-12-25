@@ -486,6 +486,64 @@ export function diffStudyBlocks(
   return out;
 }
 
+/**
+ * Produces a short, plain-language summary of what differs between an earlier snapshot
+ * and a newer draft (e.g. "Edited writing", "Moved PDF", "Removed picture").
+ */
+export function summarizeVersionDiff(
+  older: { title: string | null; content: EditorDoc; studyBlocks?: VersionStudyBlock[] },
+  newer: { title: string | null; content: EditorDoc; studyBlocks?: VersionStudyBlock[] }
+): string | null {
+  const parts: string[] = [];
+  const push = (label: string) => {
+    if (!parts.includes(label)) parts.push(label);
+  };
+
+  const paper = buildFullPaperDiff({ title: older.title, content: older.content }, { title: newer.title, content: newer.content });
+  if (paper.title.status === "changed") push("Renamed title");
+
+  let textAdded = false;
+  let textRemoved = false;
+  let textEdited = false;
+  let picAdded = false;
+  let picRemoved = false;
+  let picEdited = false;
+
+  for (const block of paper.blocks) {
+    if (block.status === "same") continue;
+    if (block.nodeType === "picture") {
+      if (block.status === "added") picAdded = true;
+      else if (block.status === "removed") picRemoved = true;
+      else picEdited = true;
+    } else {
+      if (block.status === "added") textAdded = true;
+      else if (block.status === "removed") textRemoved = true;
+      else textEdited = true;
+    }
+  }
+
+  if (textEdited || (textAdded && textRemoved)) push("Edited writing");
+  else if (textAdded) push("Added writing");
+  else if (textRemoved) push("Removed writing");
+
+  if (picRemoved) push("Removed picture");
+  else if (picAdded) push("Added picture");
+  else if (picEdited) push("Changed picture");
+
+  const study = diffStudyBlocks(older.studyBlocks ?? [], newer.studyBlocks ?? []);
+  for (const item of study) {
+    if (item.status === "same") continue;
+    const noun = item.kind === "pdf" ? "PDF" : "rough sheet";
+    if (item.status === "removed") push(`Removed ${noun}`);
+    else if (item.status === "added") push(`Added ${noun}`);
+    else if (item.status === "moved") push(`Moved ${noun}`);
+  }
+
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0]!;
+  return `${parts[0]}, ${parts[1]!.charAt(0).toLowerCase()}${parts[1]!.slice(1)}`;
+}
+
 /** Finds where a single restored block belongs in the writer's live document. */
 export function findLiveBlockTarget(liveDoc: EditorDoc, block: Pick<ChangedBlock, "oldText" | "newText" | "olderIndex">): {
   index: number;

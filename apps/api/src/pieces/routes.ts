@@ -212,6 +212,14 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     return response;
   });
 
+  app.post("/api/pieces/:id/versions", async (request, reply) => {
+    const params = idParams.safeParse(request.params);
+    if (!params.success) return notFound(reply);
+    const ok = await repo.snapshotVersion(request.userId, params.data.id);
+    if (!ok) return notFound(reply);
+    return reply.code(204).send();
+  });
+
   app.post("/api/pieces/:id/versions/:versionId/restore", async (request, reply) => {
     const params = versionParams.safeParse(request.params);
     if (!params.success) return notFound(reply);

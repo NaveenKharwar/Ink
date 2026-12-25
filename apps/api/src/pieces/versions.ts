@@ -196,10 +196,17 @@ export function shouldSnapshotOnSync(params: {
   if (prevHash === nextHash) return null;
   if (latest && latest.contentHash === prevHash) return null;
 
-  // Always snapshot right before a PDF or Rough sheet is removed so writers can bring it back.
+  // Always snapshot right before a PDF, Rough sheet, or inline picture is removed so writers can bring it back.
   const nextIds = new Set(nextBlocks.map((b) => b.id));
   if (prevBlocks.some((b) => !nextIds.has(b.id))) {
     return { reason: "large_delete", contentHash: prevHash };
+  }
+  const prevPictures = extractDocPictureIds(previous.content);
+  if (prevPictures.length > 0) {
+    const nextPictures = new Set(extractDocPictureIds(next.content));
+    if (prevPictures.some((id) => !nextPictures.has(id))) {
+      return { reason: "large_delete", contentHash: prevHash };
+    }
   }
 
   const sinceEditMs = now.getTime() - previous.updatedAt.getTime();

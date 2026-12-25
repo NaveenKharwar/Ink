@@ -249,6 +249,16 @@ const existingPaths = {
           "429": limited,
           ...errors
         }
+      },
+      post: {
+        summary: "Save a safety snapshot of one of your pieces before a partial restore",
+        parameters: [idParam],
+        responses: {
+          "204": { description: "Snapshot saved (or already up to date)." },
+          "404": missing,
+          "429": limited,
+          ...errors
+        }
       }
     },
     "/api/pieces/{id}/versions/{versionId}/restore": {

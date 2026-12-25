@@ -106,6 +106,9 @@ export const pieces = {
   get: (id: string) => request<Piece>(`/api/pieces/${encodeURIComponent(id)}`),
   versions: (id: string, signal?: AbortSignal) =>
     request<PieceVersionsResponse>(`/api/pieces/${encodeURIComponent(id)}/versions`, { signal, quiet: true }),
+  snapshotVersion: async (id: string) => {
+    await send(`/api/pieces/${encodeURIComponent(id)}/versions`, { method: "POST" });
+  },
   restoreVersion: (id: string, versionId: string, stateVector?: string) =>
     request<SyncPieceOutput>(`/api/pieces/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`, {
       method: "POST",

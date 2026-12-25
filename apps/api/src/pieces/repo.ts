@@ -38,6 +38,8 @@ export interface PiecesRepo {
   update(userId: string, id: string, patch: PiecePatch): Promise<Piece | null>;
   /** Saved earlier versions of the writer's piece, newest first. Null when not found or not theirs. */
   listVersions(userId: string, pieceId: string): Promise<PieceVersion[] | null>;
+  /** Saves a pre_restore safety snapshot of the writer's live piece. False when not found or not theirs. */
+  snapshotVersion(userId: string, pieceId: string): Promise<boolean>;
   /**
    * Snapshots the live piece first, then applies a saved version's words and title as a
    * forward Yjs update so all devices converge cleanly. Null when piece or version is not found.
@@ -463,6 +465,50 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
         [pieceId, userId, VERSION_CAP]
       );
       return rows.map(toVersion);
+    },
+
+    async snapshotVersion(userId, pieceId) {
+      const client = await db.connect();
+      try {
+        await client.query("begin");
+        const { rows } = await client.query<{
+          ydoc: Buffer;
+          title: string | null;
+          content: Piece["content"];
+          text: string;
+          db_now: Date;
+        }>(
+          "select ydoc, title, content, text, now() as db_now from pieces where id = $1 and user_id = $2 for update",
+          [pieceId, userId]
+        );
+        const current = rows[0];
+        if (!current) {
+          await client.query("rollback");
+          return false;
+        }
+        const content = current.content ?? { type: "doc" };
+        const studyBlocks = extractStudyBlocksFromBytes(current.ydoc);
+        if (hasVersionableContent(current.title, current.text, content, studyBlocks)) {
+          await saveVersionSnapshot(client, {
+            pieceId,
+            userId,
+            title: current.title,
+            content,
+            text: current.text,
+            studyBlocks,
+            contentHash: versionContentHash(current.title, content, studyBlocks),
+            reason: "pre_restore",
+            now: current.db_now
+          });
+        }
+        await client.query("commit");
+        return true;
+      } catch (err) {
+        await client.query("rollback").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
     },
 
     async restoreVersion(userId, pieceId, versionId, clientVector = new Uint8Array([0])) {

@@ -11,6 +11,7 @@ import {
   diffStudyBlocks,
   extractBlocks,
   formatVersionTime,
+  summarizeVersionDiff,
   type ChangedBlock,
   type DiffOp,
   type PaperBlockDiff,
@@ -533,20 +534,32 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     [onQuietNote]
   );
 
+  const saveBeforePartialRestore = useCallback(async () => {
+    if (!pieceBridge) return;
+    try {
+      await pieceBridge.flush();
+      await pieces.snapshotVersion(pieceId);
+    } catch {
+      // Best-effort safety snapshot; do not block restoring a single part while offline.
+    }
+  }, [pieceBridge, pieceId]);
+
   const bringStudyPartBack = useCallback(
-    (block: StudyBlockDiff) => {
+    async (block: StudyBlockDiff) => {
       if (!pieceBridge?.restoreStudyBlock) {
         notify("Couldn’t restore that part");
         return;
       }
+      await saveBeforePartialRestore();
       if (pieceBridge.restoreStudyBlock(block)) {
         setPickedKey(null);
         notify(block.kind === "pdf" ? "PDF brought back" : "Rough sheet brought back");
+        setReloadNonce((n) => n + 1);
       } else {
         notify("Couldn’t restore that part");
       }
     },
-    [pieceBridge, notify]
+    [pieceBridge, saveBeforePartialRestore, notify]
   );
 
   const renderStudyCard = useCallback(
@@ -667,7 +680,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-line/70 pt-2">
               <button
                 type="button"
-                onClick={() => bringStudyPartBack(block)}
+                onClick={() => void bringStudyPartBack(block)}
                 className={`touch-44 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1 text-[12.5px] font-medium text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none ${focus}`}
               >
                 <RestoreIcon />
@@ -745,9 +758,15 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         version: v,
         time: formatVersionTime(v.createdAt),
         words: countWords(v.text),
-        reason: REASON_LABEL[v.reason] ?? null
+        summary: live
+          ? summarizeVersionDiff(
+              { title: v.title, content: v.content, studyBlocks: v.studyBlocks },
+              { title: live.title, content: live.content, studyBlocks: live.studyBlocks }
+            )
+          : null,
+        reason: v.reason === "finished" || v.reason === "pre_restore" ? (REASON_LABEL[v.reason] ?? null) : null
       })),
-    [versions]
+    [versions, live]
   );
 
   const copyText = useCallback(
@@ -764,29 +783,33 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
   );
 
   const bringPartBack = useCallback(
-    (block: ChangedBlock) => {
+    async (block: ChangedBlock) => {
       if (!pieceBridge || !block.oldNode) {
         notify("Couldn’t restore that part");
         return;
       }
+      await saveBeforePartialRestore();
       if (pieceBridge.restoreBlock(block)) {
         setPickedKey(null);
         notify("Part brought back");
+        setReloadNonce((n) => n + 1);
       } else {
         notify("Couldn’t restore that part");
       }
     },
-    [pieceBridge, notify]
+    [pieceBridge, saveBeforePartialRestore, notify]
   );
 
   const bringTitleBack = useCallback(
-    (oldTitle: string | null) => {
+    async (oldTitle: string | null) => {
       if (!pieceBridge) return;
+      await saveBeforePartialRestore();
       pieceBridge.restoreTitle(oldTitle);
       setPickedKey(null);
       notify("Earlier title brought back");
+      setReloadNonce((n) => n + 1);
     },
-    [pieceBridge, notify]
+    [pieceBridge, saveBeforePartialRestore, notify]
   );
 
   const restoreWhole = useCallback(async () => {
@@ -925,19 +948,26 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
                         onClick={() => {
                           selectByIndex(idx);
                         }}
-                        className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border-0 px-3 py-2 text-left transition-colors duration-150 motion-reduce:transition-none ${
+                        className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-xl border-0 px-3 py-2 text-left transition-colors duration-150 motion-reduce:transition-none ${
                           active
                             ? "bg-accent-soft text-ink"
                             : "bg-transparent text-ink hover:bg-row-hover"
                         } ${focus}`}
                       >
-                        <span className={`text-[13px] tabular-nums ${active ? "font-medium text-accent" : "font-medium text-ink"}`}>
-                          {formatClockTime(item.version.createdAt)}
-                        </span>
-                        <span className="truncate text-[12px] text-ink-muted">
-                          {item.words} {item.words === 1 ? "word" : "words"}
-                          {item.reason ? ` · ${item.reason}` : ""}
-                        </span>
+                        <div className="flex w-full items-baseline justify-between gap-2">
+                          <span className={`text-[13px] tabular-nums ${active ? "font-medium text-accent" : "font-medium text-ink"}`}>
+                            {formatClockTime(item.version.createdAt)}
+                          </span>
+                          <span className="shrink-0 text-[11.5px] text-ink-muted tabular-nums">
+                            {item.words} {item.words === 1 ? "word" : "words"}
+                          </span>
+                        </div>
+                        {(item.summary || item.reason) && (
+                          <span className="truncate text-[12px] text-ink-muted">
+                            {item.summary ?? item.reason}
+                            {item.summary && item.reason ? ` · ${item.reason}` : ""}
+                          </span>
+                        )}
                       </button>
                     </li>
                   );
@@ -1052,7 +1082,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             {change.oldNode && change.oldText && (
               <button
                 type="button"
-                onClick={() => bringPartBack(change)}
+                onClick={() => void bringPartBack(change)}
                 className={`touch-44 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1 text-[12.5px] font-medium text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none ${focus}`}
               >
                 <RestoreIcon />
@@ -1280,7 +1310,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
                         <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-line/70 pt-2">
                           <button
                             type="button"
-                            onClick={() => bringTitleBack(paperDiff.title.change!.oldTitle)}
+                            onClick={() => void bringTitleBack(paperDiff.title.change!.oldTitle)}
                             className={`touch-44 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-1 text-[12.5px] font-medium text-accent transition-colors duration-150 hover:bg-accent-soft motion-reduce:transition-none ${focus}`}
                           >
                             <RestoreIcon />
@@ -1339,7 +1369,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
             </div>
             <FadeScroll className="relative -mx-1 min-h-0 px-1">
               <ul className="m-0 list-none border-l border-line p-0">
-                {versionMeta.map(({ version, time, words, reason }, index) => {
+                {versionMeta.map(({ version, time, words, summary, reason }, index) => {
                   const active = index === selectedIndex;
                   return (
                     <li key={version.id}>
@@ -1356,7 +1386,12 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
                         <span className={`truncate text-[13.5px] leading-5 ${active ? "font-medium text-ink" : ""}`}>
                           {time.primary}
                         </span>
-                        <span className="truncate text-[12px] leading-4 text-ink-muted">
+                        {summary && (
+                          <span className="truncate text-[12px] leading-4 text-ink/80">
+                            {summary}
+                          </span>
+                        )}
+                        <span className="truncate text-[11.5px] leading-4 text-ink-muted">
                           {words} {words === 1 ? "word" : "words"}
                           {reason ? ` · ${reason}` : ""}
                         </span>

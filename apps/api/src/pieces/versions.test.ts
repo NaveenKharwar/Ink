@@ -222,3 +222,28 @@ test("selectVersionsToPrune caps pre_restore snapshots so repeated restores cann
   assert.equal(pruned.length, 4);
   assert.deepEqual(pruned, [`pr${MAX_PRE_RESTORE}`, `pr${MAX_PRE_RESTORE + 1}`, `pr${MAX_PRE_RESTORE + 2}`, `pr${MAX_PRE_RESTORE + 3}`]);
 });
+
+test("shouldSnapshotOnSync snapshots immediately when an inline picture is removed", () => {
+  const now = new Date("2026-12-25T12:00:00.000Z");
+  const picId = "3f2a9c1e-8b7d-4c6a-9e5f-1a2b3c4d5e6f";
+  const withPic: EditorDoc = {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "Notes" }] },
+      { type: "picture", attrs: { id: picId } }
+    ]
+  };
+  const withoutPic = doc("Notes");
+  const decision = shouldSnapshotOnSync({
+    previous: {
+      title: "Piece",
+      text: "Notes",
+      content: withPic,
+      updatedAt: new Date(now.getTime() - 5_000)
+    },
+    next: { title: "Piece", text: "Notes", content: withoutPic },
+    latest: null,
+    now
+  });
+  assert.equal(decision?.reason, "large_delete");
+});

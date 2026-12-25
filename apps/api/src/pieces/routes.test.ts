@@ -146,6 +146,12 @@ function memoryRepo(): PiecesRepo {
         .filter((v) => v.userId === userId)
         .map(({ userId: _u, contentHash: _h, ...v }) => v);
     },
+    async snapshotVersion(userId, pieceId) {
+      const row = rows.get(pieceId);
+      if (!row || row.userId !== userId) return false;
+      saveSnapshot(row, "pre_restore");
+      return true;
+    },
     async restoreVersion(userId, pieceId, versionId, clientVector = new Uint8Array([0])) {
       const row = rows.get(pieceId);
       if (!row || row.userId !== userId) return null;
@@ -1002,17 +1008,24 @@ test("piece versions list and restore stay private per writer and restore via fo
     assert.equal((await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions` })).statusCode, 401);
     assert.equal((await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: { authorization: "Bearer nope" } })).statusCode, 401);
 
-    // Another writer gets 404 for listing versions.
+    // Another writer gets 404 for listing or snapshotting versions.
     assert.equal((await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: fixture.as(RAVI) })).statusCode, 404);
+    assert.equal((await fixture.app.inject({ method: "POST", url: `/api/pieces/${id}/versions`, headers: fixture.as(RAVI) })).statusCode, 404);
+    assert.equal((await fixture.app.inject({ method: "POST", url: `/api/pieces/${id}/versions` })).statusCode, 401);
     assert.equal((await fixture.app.inject({ method: "GET", url: "/api/pieces/not-a-uuid/versions", headers: fixture.as(ASHA) })).statusCode, 404);
 
-    // Owner sees the saved version.
+    // Owner can explicitly save a pre_restore safety snapshot (e.g. before single-part restore).
+    const snapRes = await fixture.app.inject({ method: "POST", url: `/api/pieces/${id}/versions`, headers: fixture.as(ASHA) });
+    assert.equal(snapRes.statusCode, 204);
+
+    // Owner sees both the finished version and the pre_restore snapshot.
     const listRes = await fixture.app.inject({ method: "GET", url: `/api/pieces/${id}/versions`, headers: fixture.as(ASHA) });
     assert.equal(listRes.statusCode, 200);
     const versions = listRes.json().items as PieceVersion[];
-    assert.equal(versions.length, 1);
-    assert.equal(versions[0]!.title, "First draft");
-    assert.equal(versions[0]!.text, "A cup beside the window.");
+    assert.equal(versions.length, 2);
+    const finishedVer = versions.find((v) => v.reason === "finished")!;
+    assert.equal(finishedVer.title, "First draft");
+    assert.equal(finishedVer.text, "A cup beside the window.");
 
     // Another writer cannot restore Asha's version.
     assert.equal(
@@ -1048,7 +1061,7 @@ test("piece versions list and restore stay private per writer and restore via fo
     // Owner restores the earlier version; current draft is snapshotted first and forward Yjs diff merges cleanly.
     const restoreRes = await fixture.app.inject({
       method: "POST",
-      url: `/api/pieces/${id}/versions/${versions[0]!.id}/restore`,
+      url: `/api/pieces/${id}/versions/${finishedVer.id}/restore`,
       headers: fixture.as(ASHA),
       payload: { stateVector: toBase64(Y.encodeStateVector(writer.ydoc)) }
     });
