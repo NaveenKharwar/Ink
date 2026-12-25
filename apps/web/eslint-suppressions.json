@@ -1,14 +1,4 @@
 {
-  "src/auth/SetPasswordPage.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
-  "src/ui/BrokenScreen.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
   "src/ui/Dialog.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -27,11 +17,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "src/writing/Dropdown.tsx": {
-    "jsx-a11y/interactive-supports-focus": {
       "count": 1
     }
   },
@@ -58,21 +43,8 @@
       "count": 1
     }
   },
-  "src/writing/RoughSheetCanvas.tsx": {
-    "jsx-a11y/no-redundant-roles": {
-      "count": 1
-    }
-  },
-  "src/writing/RoughSheetThumbnail.tsx": {
-    "jsx-a11y/no-redundant-roles": {
-      "count": 1
-    }
-  },
   "src/writing/SearchDialog.tsx": {
     "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-autofocus": {
       "count": 1
     },
     "jsx-a11y/no-noninteractive-element-interactions": {

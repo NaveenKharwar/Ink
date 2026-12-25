@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
-import { DeleteAccountPage } from "./auth/DeleteAccountPage";
+import { useEffect, useState, type ComponentType } from "react";
 import { clearOAuthReturnPath, consumeOAuthReturnPath } from "./auth/helpers";
-import { SetPasswordPage } from "./auth/SetPasswordPage";
 import { SignIn } from "./auth/SignIn";
 import { useSession } from "./auth/useSession";
 import { accountOf } from "./lib/account";
@@ -12,11 +10,43 @@ import { PRIVACY_URL } from "./lib/site";
 import { supabase } from "./lib/supabase";
 import { clearTrouble, currentTrouble, reportTrouble, useTrouble } from "./lib/trouble";
 import { useDocumentTitle } from "./lib/useDocumentTitle";
-import { OnboardingFlow } from "./onboarding/OnboardingFlow";
 import { clearAllOnboardingDrafts } from "./onboarding/onboardingState";
 import { BrokenScreen } from "./ui/BrokenScreen";
 import { ScreenLoader } from "./ui/Loader";
-import { WritingScreen } from "./writing/WritingScreen";
+
+const loadDeleteAccountPage = () => import("./auth/DeleteAccountPage").then((m) => m.DeleteAccountPage);
+const loadSetPasswordPage = () => import("./auth/SetPasswordPage").then((m) => m.SetPasswordPage);
+const loadOnboardingFlow = () => import("./onboarding/OnboardingFlow").then((m) => m.OnboardingFlow);
+const loadWritingScreen = () => import("./writing/WritingScreen").then((m) => m.WritingScreen);
+
+const screenFallback = <ScreenLoader className="min-h-dvh bg-ground" />;
+
+// Loads code-split screens via dynamic import without wrapping TipTap in a React Suspense boundary.
+function useDynamicScreen<P>(load: () => Promise<ComponentType<P>>, active: boolean): ComponentType<P> | null {
+  const [Screen, setScreen] = useState<ComponentType<P> | null>(null);
+  useEffect(() => {
+    if (!active || Screen) return;
+    let live = true;
+    load().then(
+      (Loaded) => {
+        if (live) setScreen(() => Loaded);
+      },
+      () => {
+        if (!live || currentTrouble()) return;
+        reportTrouble(navigator.onLine === false ? "offline" : "broken");
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, Screen, load]);
+  return Screen;
+}
+
+function LazyStandalone({ load }: { load: () => Promise<ComponentType> }) {
+  const Screen = useDynamicScreen(load, true);
+  return Screen ? <Screen /> : screenFallback;
+}
 
 type BootState = {
   key: string;
@@ -36,9 +66,9 @@ export function App() {
     return null;
   }
   // The link in the password email lands here, on any device.
-  if (window.location.pathname === SET_PASSWORD) return <SetPasswordPage />;
+  if (window.location.pathname === SET_PASSWORD) return <LazyStandalone load={loadSetPasswordPage} />;
   // The link in the delete-account email lands here, on any device, signed in or not.
-  if (window.location.pathname === DELETE_ACCOUNT) return <DeleteAccountPage />;
+  if (window.location.pathname === DELETE_ACCOUNT) return <LazyStandalone load={loadDeleteAccountPage} />;
   return <SignedInOrNot />;
 }
 
@@ -98,6 +128,9 @@ function SignedInOrNot() {
 
   const ready = !!checking && boot?.key === checking;
   const needsOnboarding = ready && boot.needsOnboarding;
+  const OnboardingScreen = useDynamicScreen(loadOnboardingFlow, needsOnboarding);
+  // Start loading the writing bundle as soon as a session exists so returning writers do not wait twice.
+  const Writing = useDynamicScreen(loadWritingScreen, Boolean(session));
   useDocumentTitle(!session ? "Sign in" : needsOnboarding ? "Welcome" : "Ink");
 
   if (session === undefined) {
@@ -121,10 +154,11 @@ function SignedInOrNot() {
       />
     );
   }
-  if (!ready) return <ScreenLoader className="min-h-dvh bg-ground" />;
+  if (!ready) return screenFallback;
   if (needsOnboarding) {
+    if (!OnboardingScreen) return screenFallback;
     return (
-      <OnboardingFlow
+      <OnboardingScreen
         key={session.user.id}
         userId={session.user.id}
         account={accountOf(session.user)}
@@ -134,8 +168,9 @@ function SignedInOrNot() {
       />
     );
   }
+  if (!Writing) return screenFallback;
   return (
-    <WritingScreen
+    <Writing
       key={`${session.user.id}:${attempt}`}
       userId={session.user.id}
       account={accountOf(session.user)}

@@ -49,8 +49,9 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
   const input = useRef<HTMLInputElement>(null);
   const [before] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
-  // A modal dialog: focus goes back to where the writer was when it closes.
+  // A modal dialog: focus starts on the search field and returns where the writer was on close.
   useEffect(() => {
+    input.current?.focus({ preventScroll: true });
     return () => {
       if (before?.isConnected) before.focus();
     };
@@ -198,11 +199,11 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
             : "fixed inset-0"
         }`}
       >
+        <h2 className="sr-only">Search your writing</h2>
         <div className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line pr-3 pl-[18px] text-ink">
           <SearchIcon size={19} />
           <input
             ref={input}
-            autoFocus
             role="combobox"
             aria-label="Search"
             aria-expanded={results.length > 0}

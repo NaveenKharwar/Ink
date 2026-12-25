@@ -151,7 +151,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
       {preview?.url &&
         <img src={preview.url} alt="Rough sheet drawing" className="block h-full w-full object-contain" draggable={false} />}
       {!!preview?.text?.length && (
-        <ul role="list" aria-label="Rough sheet text" className="sr-only">
+        <ul aria-label="Rough sheet text" className="sr-only">
           {preview.text.map((text, index) => <li key={index}>{text}</li>)}
         </ul>
       )}

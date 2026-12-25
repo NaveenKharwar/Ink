@@ -13,6 +13,15 @@ import { usePageHidden } from "../lib/usePageHidden";
 const ART_W = 1672;
 const ART_H = 941;
 const LOOP_RATIO = 0.8445;
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+function packRgb(r: number, g: number, b: number): number {
+  return LITTLE_ENDIAN
+    ? (0xff000000 | (b << 16) | (g << 8) | r) >>> 0
+    : ((r << 24) | (g << 16) | (b << 8) | 0xff) >>> 0;
+}
+
+const PAPER_BG = packRgb(235, 227, 208);
 
 type LoadedSky = {
   sky: HTMLImageElement;
@@ -59,9 +68,12 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
     let obs: ResizeObserver | null = null;
     let previousTick: number | undefined;
     let sampleTime = -Infinity;
+    let laterTime = -Infinity;
     // Rasterize at the print cadence and blend the two neighbouring frames on refresh.
     let earlier = document.createElement("canvas");
     let later = document.createElement("canvas");
+    let rasterBuffer: ImageData | null = null;
+    let rasterPixels: Uint32Array | null = null;
 
     let cols = 0;
     let rows = 0;
@@ -88,7 +100,10 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
         frame.width = canvas.width;
         frame.height = canvas.height;
       }
+      rasterBuffer = new ImageData(canvas.width, canvas.height);
+      rasterPixels = new Uint32Array(rasterBuffer.data.buffer);
       sampleTime = -Infinity;
+      laterTime = -Infinity;
       cell = width < 420 ? 3.5 : 4.0;
       cols = Math.max(24, Math.ceil(width / cell));
       rows = Math.max(24, Math.ceil(height / cell));
@@ -100,7 +115,7 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
     }
 
     function draw(plates: LoadedSky, elapsedMs: number, canvas: HTMLCanvasElement, reveal: boolean) {
-      if (!sctx) return;
+      if (!sctx || !rasterBuffer || !rasterPixels) return;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
@@ -132,10 +147,9 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
       sctx.drawImage(plates.rooftop, dx, dy, drawW, drawH);
 
       const data = sctx.getImageData(0, 0, cols, rows).data;
-
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = "#ebe3d0";
-      ctx.fillRect(0, 0, width, height);
+      const cw = canvas.width;
+      const ch = canvas.height;
+      rasterPixels.fill(PAPER_BG);
 
       const dotSize = Math.max(1.8, cell * 0.82);
       const inset = (cell - dotSize) * 0.5;
@@ -145,7 +159,9 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
 
       for (let r = 0; r < rows; r++) {
         const bRow = BAYER_4X4[r & 3]!;
-        const y = r * cell + inset;
+        const py0 = Math.max(0, Math.round((r * cell + inset) * dpr));
+        const py1 = Math.min(ch, Math.round((r * cell + inset + dotSize) * dpr));
+        if (py0 >= py1) continue;
         for (let c = 0; c < cols; c++) {
           const i = (r * cols + c) * 4;
           let r0 = data[i]!;
@@ -167,10 +183,16 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
           const rq = quantizeChannel(clampByte(avg + (r0 - avg) * sat), bayer, levels, spread);
           const gq = quantizeChannel(clampByte(avg + (g0 - avg) * sat), bayer, levels, spread);
           const bq = quantizeChannel(clampByte(avg + (b0 - avg) * sat), bayer, levels, spread);
-          ctx.fillStyle = `rgb(${rq},${gq},${bq})`;
-          ctx.fillRect(c * cell + inset, y, dotSize, dotSize);
+          const color = packRgb(rq, gq, bq);
+          const px0 = Math.max(0, Math.round((c * cell + inset) * dpr));
+          const px1 = Math.min(cw, Math.round((c * cell + inset + dotSize) * dpr));
+          for (let py = py0; py < py1; py++) {
+            const rowStart = py * cw;
+            rasterPixels.fill(color, rowStart + px0, rowStart + px1);
+          }
         }
       }
+      ctx.putImageData(rasterBuffer, 0, 0);
     }
 
     function paint(plates: LoadedSky) {
@@ -184,42 +206,55 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
       if (!ctx) return;
       const elapsed = elapsedRef.current;
       const time = Math.floor(elapsed / HALFTONE_FRAME_MS) * HALFTONE_FRAME_MS;
+      const blend = (elapsed - time) / HALFTONE_FRAME_MS;
       if (time !== sampleTime) {
-        if (time === sampleTime + HALFTONE_FRAME_MS) {
+        if (time === laterTime) {
           [earlier, later] = [later, earlier];
+          laterTime = -Infinity;
         } else {
           draw(plates, time, earlier, revealOnMount.current);
+          laterTime = -Infinity;
         }
-        draw(plates, time + HALFTONE_FRAME_MS, later, revealOnMount.current);
         sampleTime = time;
       }
       ctx.drawImage(earlier, 0, 0);
-      ctx.globalAlpha = (elapsed - time) / HALFTONE_FRAME_MS;
-      ctx.drawImage(later, 0, 0);
-      ctx.globalAlpha = 1;
+      if (blend > 0) {
+        const nextTime = time + HALFTONE_FRAME_MS;
+        if (laterTime !== nextTime) {
+          draw(plates, nextTime, later, revealOnMount.current);
+          laterTime = nextTime;
+        }
+        ctx.globalAlpha = blend;
+        ctx.drawImage(later, 0, 0);
+        ctx.globalAlpha = 1;
+      }
     }
 
     loadSkyPlates().then((plates) => {
       if (cancelled) return;
-      if (measure()) paint(plates);
+      const start = () => {
+        if (cancelled) return;
+        if (measure()) paint(plates);
 
-      const tick = (now: number) => {
-        if (cancelled || pausedRef.current || hiddenRef.current || reducedRef.current) return;
-        elapsedRef.current += now - (previousTick ?? now);
-        previousTick = now;
-        paint(plates);
-        rafId = requestAnimationFrame(tick);
+        const tick = (now: number) => {
+          if (cancelled || pausedRef.current || hiddenRef.current || reducedRef.current) return;
+          elapsedRef.current += now - (previousTick ?? now);
+          previousTick = now;
+          paint(plates);
+          rafId = requestAnimationFrame(tick);
+        };
+        if (!pausedRef.current && !hiddenRef.current && !reducedRef.current) {
+          rafId = requestAnimationFrame(tick);
+        }
+        const host = hostRef.current;
+        if (host) {
+          obs = new ResizeObserver(() => {
+            if (measure()) paint(plates);
+          });
+          obs.observe(host);
+        }
       };
-      if (!pausedRef.current && !hiddenRef.current && !reducedRef.current) {
-        rafId = requestAnimationFrame(tick);
-      }
-      const host = hostRef.current;
-      if (host) {
-        obs = new ResizeObserver(() => {
-          if (measure()) paint(plates);
-        });
-        obs.observe(host);
-      }
+      rafId = requestAnimationFrame(start);
     });
     return () => {
       cancelled = true;

@@ -155,6 +155,45 @@ export function consumeOAuthErrorFromWindow(): string | null {
   return message;
 }
 
+/**
+ * Synchronously checks whether the browser may already have a stored Supabase session or an
+ * in-flight OAuth/email callback, so signed-out visitors render SignIn without waiting on GoTrue.
+ */
+export function mayHaveStoredSession(
+  location: { search: string; hash: string } = typeof window !== "undefined" ? window.location : { search: "", hash: "" },
+  storage?: Pick<Storage, "length" | "key" | "getItem"> | null
+): boolean {
+  const search = new URLSearchParams(location.search.startsWith("?") ? location.search.slice(1) : location.search);
+  const hash = new URLSearchParams(location.hash.startsWith("#") ? location.hash.slice(1) : location.hash);
+  if (
+    search.has("code") ||
+    search.has("token_hash") ||
+    hash.has("access_token") ||
+    hash.has("refresh_token") ||
+    hash.has("code")
+  ) {
+    return true;
+  }
+  let store = storage;
+  if (store === undefined) {
+    try {
+      store = typeof window !== "undefined" ? window.localStorage : null;
+    } catch {
+      return true;
+    }
+  }
+  if (!store) return true;
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key && key.startsWith("sb-") && key.endsWith("-auth-token") && store.getItem(key)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 function safeSessionStorage(): Storage | null {
   try {
     return typeof window !== "undefined" ? window.sessionStorage : null;

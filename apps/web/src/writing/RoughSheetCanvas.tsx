@@ -485,7 +485,7 @@ function Canvas({ scene, revision, onSceneChange, initialData, escapeRef, onPale
       <p id={helpId} className="sr-only">Use Tab to reach the sheet tools. In a text box, Escape finishes editing.</p>
       <span role="status" className="sr-only">{announcement}</span>
       {textElements.length > 0 && (
-        <ul role="list" aria-label="Rough sheet text" className="sr-only">
+        <ul aria-label="Rough sheet text" className="sr-only">
           {textElements.map((text, index) => <li key={index}>{text}</li>)}
         </ul>
       )}

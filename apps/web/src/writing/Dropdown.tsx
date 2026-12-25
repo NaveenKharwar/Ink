@@ -218,6 +218,7 @@ export function Dropdown<T extends string>({
             ref={list}
             id={listId}
             role="listbox"
+            tabIndex={-1}
             aria-label={label}
             onKeyDown={onListKey}
             style={{ top: coords.top, left: coords.left, minWidth: coords.width }}

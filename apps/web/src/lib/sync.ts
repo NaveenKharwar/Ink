@@ -15,7 +15,8 @@ export type SyncResult = {
   serverVector?: Uint8Array;
 };
 
-const NOTHING = Y.encodeStateVector(new Y.Doc());
+let emptyStateVector: Uint8Array | null = null;
+const emptyVector = () => (emptyStateVector ??= Y.encodeStateVector(new Y.Doc()));
 const isEmpty = (update: Uint8Array) => update.length === 2 && update[0] === 0 && update[1] === 0;
 
 // A 4xx answer is final, except for the ones that pass: signed out for a moment (401), too slow
@@ -31,7 +32,7 @@ export function createSync(buffer: Buffer, api: SyncApi) {
 
   // Send what the server has not seen; get back what this device has not seen.
   async function send(piece: BufferedPiece) {
-    const news = Y.diffUpdate(piece.state, piece.serverVector ?? NOTHING);
+    const news = Y.diffUpdate(piece.state, piece.serverVector ?? emptyVector());
     const out = await api.sync(piece.id, {
       ...(isEmpty(news) ? {} : { update: toBase64(news) }),
       stateVector: toBase64(Y.encodeStateVectorFromUpdate(piece.state))

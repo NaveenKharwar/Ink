@@ -37,31 +37,32 @@ test("effectiveScheme follows device preference when untouched and honours expli
 
 test("onboarding drafts persist per writer, restore after refresh, and isolate accounts", () => {
   const storage = memoryStorage();
-  writeOnboardingDraft("writer-a", { step: 1, penName: "Mira", includeStarter: false }, storage);
-  writeOnboardingDraft("writer-b", { step: 2, penName: "Kabir", includeStarter: true }, storage);
+  writeOnboardingDraft("writer-a", { step: 1, penName: "Mira", includeStarter: false, scheme: "saffron" }, storage);
+  writeOnboardingDraft("writer-b", { step: 2, penName: "Kabir", includeStarter: true, scheme: null }, storage);
 
-  assert.deepEqual(readOnboardingDraft("writer-a", "", storage), { step: 1, penName: "Mira", includeStarter: false });
-  assert.deepEqual(readOnboardingDraft("writer-b", "", storage), { step: 2, penName: "Kabir", includeStarter: true });
-  assert.deepEqual(readOnboardingDraft("writer-c", "Meera", storage), { step: 0, penName: "Meera", includeStarter: true });
+  assert.deepEqual(readOnboardingDraft("writer-a", "", storage), { step: 1, penName: "Mira", includeStarter: false, scheme: "saffron" });
+  assert.deepEqual(readOnboardingDraft("writer-b", "", storage), { step: 2, penName: "Kabir", includeStarter: true, scheme: null });
+  assert.deepEqual(readOnboardingDraft("writer-c", "Meera", storage), { step: 0, penName: "Meera", includeStarter: true, scheme: null });
 });
 
 test("corrupt or out-of-range stored drafts fall back safely", () => {
   const storage = memoryStorage();
   storage.setItem(onboardingStorageKey("writer-a"), "{bad json");
-  assert.deepEqual(readOnboardingDraft("writer-a", "Mira", storage), { step: 0, penName: "Mira", includeStarter: true });
+  assert.deepEqual(readOnboardingDraft("writer-a", "Mira", storage), { step: 0, penName: "Mira", includeStarter: true, scheme: null });
 
-  storage.setItem(onboardingStorageKey("writer-a"), JSON.stringify({ step: 99, penName: "A".repeat(90) }));
+  storage.setItem(onboardingStorageKey("writer-a"), JSON.stringify({ step: 99, penName: "A".repeat(90), scheme: "invalid" }));
   const restored = readOnboardingDraft("writer-a", "", storage);
   assert.equal(restored.step, 0);
   assert.equal(restored.penName.length, 60);
   assert.equal(restored.includeStarter, true);
+  assert.equal(restored.scheme, null);
 });
 
 test("clearOnboardingDraft and clearAllOnboardingDrafts remove only onboarding keys", () => {
   const storage = memoryStorage();
   storage.setItem("other-key", "keep");
-  writeOnboardingDraft("writer-a", { step: 1, penName: "Mira", includeStarter: true }, storage);
-  writeOnboardingDraft("writer-b", { step: 2, penName: "Kabir", includeStarter: false }, storage);
+  writeOnboardingDraft("writer-a", { step: 1, penName: "Mira", includeStarter: true, scheme: null }, storage);
+  writeOnboardingDraft("writer-b", { step: 2, penName: "Kabir", includeStarter: false, scheme: "paper" }, storage);
 
   clearOnboardingDraft("writer-a", storage);
   assert.equal(storage.getItem(onboardingStorageKey("writer-a")), null);
