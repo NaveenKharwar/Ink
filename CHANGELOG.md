@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.0](https://github.com/NaveenKharwar/Ink/compare/v0.12.0...v0.13.0) (2026-12-26)
+
+
+### Features
+
+* **history:** add piece version history and restore ([#158](https://github.com/NaveenKharwar/Ink/issues/158)) ([34fa5da](https://github.com/NaveenKharwar/Ink/commit/34fa5da1c809f9ee292b1900123cb20cc6c8acc6))
+* **ops:** add privacy-scrubbed diagnostics and metrics ([#161](https://github.com/NaveenKharwar/Ink/issues/161)) ([98795f7](https://github.com/NaveenKharwar/Ink/commit/98795f7944f10188b673660b476faa681f54890e))
+
+
+### Bug Fixes
+
+* **web:** remove tour keyboard and pdf viewer E2E races ([#157](https://github.com/NaveenKharwar/Ink/issues/157)) ([71302dc](https://github.com/NaveenKharwar/Ink/commit/71302dc054c93413d1805f01e03d81091d679c15))
+
+
+### Performance Improvements
+
+* **web:** optimize entry bundle, assets, and accessibility ([#159](https://github.com/NaveenKharwar/Ink/issues/159)) ([e84cf82](https://github.com/NaveenKharwar/Ink/commit/e84cf82afc6b48f8532f2e8cd5424b961696a80f))
+
 ## [0.12.0](https://github.com/NaveenKharwar/Ink/compare/v0.11.1...v0.12.0) (2026-12-22)
 
 
