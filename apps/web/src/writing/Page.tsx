@@ -17,7 +17,7 @@ import { LinkCard } from "./LinkCard";
 import { PicturePicker } from "./PicturePicker";
 import { PictureView } from "./PictureView";
 import { SlashMenu } from "./SlashMenu";
-import { StyleCards } from "./StyleCards";
+import { hasSeenStyleFolio, STYLES, StyleCards } from "./StyleCards";
 import type { OpenedPiece } from "../lib/openPiece";
 import { pieceAddress } from "../lib/route";
 import { Toolbar } from "./Toolbar";
@@ -293,11 +293,9 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const style: PieceStyle = (previewStyles ? preview : null) ?? chosen ?? "poem";
   const [firstLine, setFirstLine] = useState("");
 
-  // Typing on the blank page without picking a style writes in the style the blank page is
-  // showing, a poem until another window is chosen (phone). (An older piece with words but no
-  // style just reads as a poem; opening it writes nothing.)
-  const [leaning, setLeaning] = useState<PieceStyle>("poem");
-  const leaningRef = useRef(leaning);
+  // No default style is selected on a blank page until the writer taps Poem, Story, or Notes.
+  const [leaning, setLeaning] = useState<PieceStyle | null>(null);
+  const leaningRef = useRef<PieceStyle | null>(leaning);
   useEffect(() => {
     leaningRef.current = leaning;
   }, [leaning]);
@@ -312,7 +310,9 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     setWords(countWords(text));
     setFirstLine(openingLine(text));
     setEmpty(!hasWords);
-    if (typed && hasWords && wasEmpty.current && !chosenRef.current) setStyle(leaningRef.current);
+    if (typed && hasWords && wasEmpty.current && !chosenRef.current) {
+      setStyle(leaningRef.current ?? "poem");
+    }
     wasEmpty.current = !hasWords;
   };
 
@@ -664,6 +664,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     editor.commands.focus();
   };
   const showCards = chosen === null && empty && !previewStyles;
+  const [folioOpen, setFolioOpen] = useState(() => !hasSeenStyleFolio(userId));
+  useEffect(() => {
+    if (!showCards) setFolioOpen(false);
+  }, [showCards]);
+  const neutralBlank = showCards && leaning === null;
+  const activeStyleMeta = leaning ? STYLES.find((s) => s.value === leaning) ?? null : null;
 
   // Phone keyboard: the app screen shrinks to the part still showing (see WritingScreen), so the
   // writing ends where the keyboard begins; bring the cursor back into view when it opens.
@@ -794,11 +800,17 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           />
         </div>
       </div>
-      {!wide && toolbar}
+      {!wide && !showCards && toolbar}
       <FadeScroll ref={scroller} scrollbar="visible" onClickCapture={(event) => {
         const target = event.target;
         const view = editor.view;
         if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
+        if (neutralBlank && !target.closest("button, a, [role=dialog], [role=listbox]")) {
+          event.preventDefault();
+          event.stopPropagation();
+          setFolioOpen(true);
+          return;
+        }
         const last = view.dom.lastElementChild;
         if (style === "notes" && last && event.clientY >= last.getBoundingClientRect().bottom &&
             !target.closest("button, a, input, textarea, [data-study-widget], [role=dialog], [role=listbox]")) {
@@ -818,12 +830,36 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             target.matches("[data-writing-content], [data-writing-content] > div")) {
           editor.commands.focus("end");
         }
-      }} className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} relative z-0 grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
-        {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
-        <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />
-        <div data-writing-content lang={language === "en" || language === "hi" ? language : undefined} className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
-          <div className="mx-auto max-w-[640px]">
+      }} className={`ink-editor ${neutralBlank ? "style-neutral" : `style-${chosen ?? leaning ?? style}`} ${showCards ? "is-blank" : ""} relative z-0 grow overscroll-y-contain ${showCards ? (wide ? "pb-24" : "pb-20") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
+        {/* The cover sits across the whole paper, above the writing, and scrolls away with it.
+            On an untouched blank page, hide "Add a cover" until a style is committed or word 1. */}
+        {(!showCards || Boolean(cover)) && (
+          <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />
+        )}
+        <div
+          data-writing-content
+          lang={language === "en" || language === "hi" ? language : undefined}
+          onFocusCapture={(event) => {
+            if (neutralBlank && event.target instanceof Element && event.target.closest(".ProseMirror")) {
+              editor.commands.blur();
+              setFolioOpen(true);
+            }
+          }}
+          className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : showCards ? "pt-12 wide:pt-14" : "pt-3 wide:pt-4"}`}
+        >
+          <div className="relative mx-auto max-w-[640px]">
+            {showCards && leaning === "poem" && (
+              <span aria-hidden="true" className="pointer-events-none absolute top-[6px] -left-5 h-[26px] w-[3px] rounded-full bg-[var(--stanza)] transition-opacity duration-200 motion-reduce:transition-none wide:-left-[calc(3px+var(--bar-gap))]" />
+            )}
             <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
+            {showCards && folioOpen && activeStyleMeta && (
+              <p
+                aria-hidden="true"
+                className={`pointer-events-none mt-1 mb-0 font-serif text-[16px] leading-[1.6] text-ink-muted opacity-45 transition-[opacity,text-indent] duration-250 motion-reduce:transition-none ${leaning === "story" ? "indent-[1.5em]" : ""}`}
+              >
+                {activeStyleMeta.sample}
+              </p>
+            )}
             <LinkCard editor={editor} />
             {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
             <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />
@@ -831,11 +867,20 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
               <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
             </>}
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
-            <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
           </div>
         </div>
       </FadeScroll>
-      {wide && toolbar}
+      <StyleCards
+        shown={showCards}
+        wide={wide}
+        userId={userId}
+        open={folioOpen}
+        onOpenChange={setFolioOpen}
+        onPick={changeStyle}
+        selected={leaning}
+        onSelect={setLeaning}
+      />
+      {wide && !showCards && toolbar}
       {pictures.picking && (
         <PicturePicker wide={wide} purpose="notes" onClose={pictures.closePicker} onPick={(id) => pictures.insert(id)} />
       )}
