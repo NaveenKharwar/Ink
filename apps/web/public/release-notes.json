@@ -1,4 +1,9 @@
 {
+  "0.13.0": [
+    "Browse earlier versions of any piece in a full-page History view. Step through the timeline, pick a date and time, switch between Changes and Clean reading views, and restore a whole version or an individual part.",
+    "History tracks text, titles, inline pictures, PDFs, and rough sheets together so you can bring back a removed attachment or see what moved between saves.",
+    "Smaller assets and faster initial loading help Ink open sooner, with accessibility improvements and onboarding that follows your device appearance."
+  ],
   "0.12.0": [
     "New accounts can start with a sample poem, short story, and welcome note so the notebook feels lived in from the first visit. You can turn this off during onboarding.",
     "Echoes now requires stronger word overlap when falling back to shared words, and shows a quiet notice whenever it uses shared-word matching."
