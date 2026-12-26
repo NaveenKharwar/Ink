@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 test.use({ hasTouch: true });
 
@@ -7,12 +7,7 @@ test("a touch reader chooses Finger or Stylus before marking a PDF", async ({ pa
   await page.setViewportSize({ width: 390, height: 820 });
   await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
-  const styles = page.getByRole("group", { name: "How do you want to write?" });
-  const notesWindow = styles.locator("button[aria-pressed]").filter({ hasText: "Notes" });
-  if (await notesWindow.count()) {
-    await notesWindow.click();
-    await styles.getByRole("button", { name: /^Notes .+/ }).click();
-  } else await styles.getByRole("button", { name: /^Notes/ }).click();
+  await chooseStyle(page, "Notes");
   await page.locator(".ProseMirror").fill("A note");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/pdf");

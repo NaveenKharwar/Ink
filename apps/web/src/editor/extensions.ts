@@ -117,22 +117,22 @@ export function enter(editor: Editor): boolean {
 }
 
 /** The piece's writing style, kept on the editor so its keys and input rules can follow it. */
-export function styleOf(editor: Editor): PieceStyle {
+export function styleOf(editor: Editor): PieceStyle | null {
   return editor.storage.stanzaKeys.style;
 }
 
 // Tab indents a poem's lines. In a list (Notes) it nests the item instead, which the list's
 // own keys do, so it is left to them; in Story and Notes outside lists, Tab moves focus naturally.
 function tab(editor: Editor, direction: 1 | -1): boolean {
-  if (editor.isActive("listItem")) return false;
+  if (editor.isEmpty || editor.isActive("listItem")) return false;
   if (styleOf(editor) !== "poem") return false;
   return direction === 1 ? editor.commands.indentLines() : editor.commands.outdentLines();
 }
 
-const StanzaKeys = Extension.create<Record<string, never>, { style: PieceStyle }>({
+const StanzaKeys = Extension.create<Record<string, never>, { style: PieceStyle | null }>({
   name: "stanzaKeys",
   addStorage() {
-    return { style: "poem" };
+    return { style: null };
   },
   addProseMirrorPlugins() {
     return [new Plugin({
@@ -167,12 +167,12 @@ declare module "@tiptap/core" {
     stanzaKeys: { indentLines: () => ReturnType; outdentLines: () => ReturnType };
   }
   interface Storage {
-    stanzaKeys: { style: PieceStyle };
+    stanzaKeys: { style: PieceStyle | null };
   }
 }
 
 /** Tells the editor's keys and input rules which style the piece is written in. */
-export function setEditorStyle(editor: Editor, style: PieceStyle) {
+export function setEditorStyle(editor: Editor, style: PieceStyle | null) {
   editor.storage.stanzaKeys.style = style;
   // Refresh decorations (such as the blank-page placeholder) when style changes.
   if (editor.view && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
@@ -327,7 +327,11 @@ export const writingExtensions = [
   Picture,
   TrailingNode,
   Placeholder.configure({
-    placeholder: ({ editor }) => (styleOf(editor) === "poem" ? "Start writing…" : "Start writing, or type /…")
+    placeholder: ({ editor }) => {
+      const style = styleOf(editor);
+      if (!style) return "";
+      return style === "poem" ? "Start writing…" : "Start writing, or type / for tools…";
+    }
   }),
   StanzaKeys,
   StanzaBars,

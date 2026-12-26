@@ -1,11 +1,12 @@
 import { devices } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 // A phone: a touch screen, where small controls get a 44px hit area (touch-44).
 test.use({ ...devices["Pixel 7"] });
 
 test("on a touch screen the link card's link, Edit and Remove are 44px to tap", async ({ page }) => {
   await signIn(page);
+  await chooseStyle(page, "Poem");
   await page.locator(".ProseMirror").click();
   await page.keyboard.type("Touch test web");
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);

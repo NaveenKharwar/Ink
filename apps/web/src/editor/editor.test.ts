@@ -5,7 +5,22 @@ import { Editor, getSchema } from "@tiptap/core";
 import { EditorState, NodeSelection, Plugin, type Transaction } from "@tiptap/pm/state";
 import { docToPlainText } from "@ink/schemas";
 import { countCharacters, countWords } from "./counts.ts";
-import { enter, setEditorStyle, writingExtensions } from "./extensions.ts";
+import { enter, setEditorStyle, styleOf, writingExtensions } from "./extensions.ts";
+
+test("the editor starts without a style and a choice never rewrites the document", () => {
+  const editor = new Editor({ extensions: writingExtensions, content: { type: "doc", content: [
+    { type: "paragraph", content: [{ type: "text", text: "- unchanged" }, { type: "hardBreak" }, { type: "text", text: "  text" }] }
+  ] } });
+  const before = editor.getJSON();
+  assert.equal(styleOf(editor), null);
+  assert.equal(enter(editor), false);
+  for (const style of ["notes", "poem", "story", null] as const) {
+    setEditorStyle(editor, style);
+    assert.equal(styleOf(editor), style);
+    assert.deepEqual(editor.getJSON(), before);
+  }
+  editor.destroy();
+});
 
 test("Notes exits an empty list item after a second Enter", () => {
   const editor = new Editor({ extensions: writingExtensions, content: { type: "doc", content: [

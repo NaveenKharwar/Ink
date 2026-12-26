@@ -75,9 +75,10 @@ function viewFromAddress(): View {
   return blank();
 }
 
-function readRemembered(key: string): boolean {
+function readRemembered(key: string): boolean | null {
   try {
-    return localStorage.getItem(key) === "1";
+    const value = localStorage.getItem(key);
+    return value === null ? null : value === "1";
   } catch {
     return false;
   }
@@ -120,7 +121,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const progress = useMemo(() => tourFor(userId), [userId]);
   const [invited, setInvited] = useState(() => invite && progress.invited());
   // The first desktop landing reveals the menu without saving an open preference.
-  const [preferredMenu, rememberMenu] = useRememberedOpen("ink-menu-open", firstLanding && wide);
+  const [savedMenu, rememberMenu] = useRememberedOpen("ink-menu-open", firstLanding && wide);
+  const preferredMenu = savedMenu ?? false;
   const [tour, setTour] = useState(() => {
     const step = progress.resume();
     return step ? tourLayout(step, preferredMenu) : null;
@@ -128,7 +130,10 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // The walkthrough borrows the live controls. Only the normal shell owns device preferences.
   const [preferredPanel, rememberPanel] = useRememberedOpen(`ink:panel-open:${userId}`);
   const menuOpen = tour?.menu ?? preferredMenu;
-  const panelOpen = tour?.panel ?? preferredPanel;
+  const [writingId, setWritingId] = useState<string | null>(null);
+  const fresh = view.kind === "piece" && !view.target.open;
+  const choosing = fresh && writingId !== view.target.id && !tour;
+  const panelOpen = tour?.panel ?? (!choosing && (preferredPanel ?? fresh));
   const setMenuOpen = useCallback((menu: boolean) => {
     if (tour) setTour({ ...tour, menu });
     else rememberMenu(menu);
@@ -228,20 +233,20 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       } else if (focusPos === "panel") {
         setFocusPos("page");
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
+          pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
         });
       } else {
         if (tour) setTour({ ...tour, focus: false });
         else setFocusMode(false);
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
+          pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
         });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [inFocus, focusPos, focusPanelOpen, searchOpen, tour]);
-  const echoesPieceId = pieceMissing ? null : openPieceId;
+  const echoesPieceId = pieceMissing || choosing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
   const [saveTick, setSaveTick] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -548,7 +553,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     requestAnimationFrame(() => {
       const main = pageMain.current;
       if (!main) return;
-      const target = main.querySelector<HTMLElement>(".ProseMirror") ?? main.querySelector<HTMLElement>("h1[tabindex], button[aria-label='Open menu']") ?? main;
+      const target = main.querySelector<HTMLElement>("[data-style-heading], .ProseMirror") ?? main.querySelector<HTMLElement>("h1[tabindex], button[aria-label='Open menu']") ?? main;
       if (target === main) target.tabIndex = -1;
       target.focus({ preventScroll: true });
     });
@@ -703,6 +708,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             : undefined
         }
         onBridgeChange={setPieceBridge}
+        onWritingChange={setWritingId}
         onMenu={onMenu}
         inFocus={inFocus}
         onFocusChange={(focus) => {
@@ -725,9 +731,9 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // the PieceView and TipTap editor instance across the 1200px breakpoint and Focus mode.
   const useTrack = !wide;
   const effectivePos: PhonePos = inFocus ? focusPos : pos;
-  const order: PhonePos[] = pieceShown ? ["menu", "page", "panel"] : ["menu", "page"];
+  const order: PhonePos[] = pieceShown && !choosing ? ["menu", "page", "panel"] : ["menu", "page"];
   const readerShown = !wide && view.kind === "piece" && tabs.length > 0;
-  const desktopPanelShown = wide && pieceShown && (!inFocus ? shell.panelVisible : focusReader ? !!focusLayout?.panelVisible : focusPos === "panel");
+  const desktopPanelShown = wide && !choosing && pieceShown && (!inFocus ? shell.panelVisible : focusReader ? !!focusLayout?.panelVisible : focusPos === "panel");
   const effectiveMenuVisible = wide && !inFocus && menuVisible;
 
   const onPointerDown = (e: PointerEvent) => {
@@ -853,7 +859,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             >
               <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
             </div>
-            <div inert={effectivePos !== "panel"} className="h-full">
+            <div inert={effectivePos !== "panel" || choosing} className="h-full">
               <EchoesPanel
                 key={echoesPieceId ?? "none"}
                 touring={!!tour}

@@ -1,16 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 // Writes a new piece in the given style and waits until it is saved; returns its id.
 async function write(page: Page, style: "Poem" | "Notes", text: string) {
   await page.goto("/");
-  const styles = page.getByRole("group", { name: "How do you want to write?" });
-  if (style === "Notes") {
-    const window = styles.locator("button[aria-pressed]").filter({ hasText: "Notes" });
-    if (await window.count()) await window.click();
-    else await styles.getByRole("button", { name: /^Notes/ }).click();
-  }
-  await page.locator(".ProseMirror").click();
+  await chooseStyle(page, style);
   await page.keyboard.type(text);
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("button", { name: `Writing style: ${style}` })).toBeVisible();

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 const SAMPLE = fileURLToPath(new URL("../../api/bruno/4 Pictures/sample.jpg", import.meta.url));
 
@@ -16,6 +16,7 @@ test("a writer drops a cover picture, sees it on the Files page and deletes it",
   const before = await count();
 
   await page.goto("/");
+  await chooseStyle(page, "Story");
   // Listen before choosing the file: the uploads can finish before the crop dialog shows.
   const uploads: string[] = [];
   page.on("response", (r) => {

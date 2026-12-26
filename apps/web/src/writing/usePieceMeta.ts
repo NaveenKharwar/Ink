@@ -3,7 +3,7 @@ import { META_FIELD, pieceCover, pieceLanguage, pieceStyle } from "@ink/schemas"
 import { useCallback, useEffect, useState } from "react";
 import type * as Y from "yjs";
 
-/** `style` is null until the writer picks one (or starts typing); such a piece reads as a poem. */
+/** A blank page has no style. Saved pieces that predate styles read as poems. */
 export type PieceSettings = {
   title: string | null;
   language: PieceLanguage;

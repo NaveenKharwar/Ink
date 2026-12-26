@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 const SAMPLE = fileURLToPath(new URL("../../api/bruno/4 Pictures/sample.jpg", import.meta.url));
 
@@ -22,6 +22,7 @@ async function upload(page: Page, button: string) {
 test("when picture space is full, a piece's picture picker says where to make room", async ({ page }) => {
   await signIn(page);
   await spaceIsFull(page);
+  await chooseStyle(page, "Notes");
   await page.getByRole("button", { name: "Add a cover" }).click();
   await upload(page, "Upload a picture");
   await expect(page.getByText("Your pictures have used all their space. Delete some on the Files page to add more.")).toBeVisible();

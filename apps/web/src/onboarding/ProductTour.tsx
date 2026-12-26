@@ -6,8 +6,8 @@ import { stops, type Stop } from "./tourState";
 const notes: Record<Stop, { title: string; body: string; hint?: string }> = {
   styles: {
     title: "Writing styles",
-    body: "Choose Poem for stanzas, Story for book paragraphs, or Notes for headings and lists. Switch anytime without altering your words.",
-    hint: "Try switching Poem, Story, or Notes above."
+    body: "Poem keeps lines together in stanzas. Story indents paragraphs. Notes gives you headings and lists.",
+    hint: "Preview a style above. Your writing stays the same."
   },
   library: {
     title: "Seasons, not folders",

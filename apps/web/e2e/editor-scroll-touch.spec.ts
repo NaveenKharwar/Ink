@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 test.use({ ...devices["Pixel 7"] });
 
@@ -13,6 +13,7 @@ test("a viewport change while scrolling up does not return to the cursor", async
     Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
   });
   await signIn(page);
+  await chooseStyle(page, "Poem");
   const editor = page.locator(".ProseMirror");
   await editor.click();
   await page.keyboard.insertText(Array.from({ length: 70 }, (_, i) => `A line on the page ${i + 1}`).join("\n"));
