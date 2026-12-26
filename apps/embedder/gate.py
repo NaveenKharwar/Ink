@@ -46,3 +46,12 @@ class PriorityGate:
             with self._cond:
                 self._busy = False
                 self._cond.notify_all()
+
+    def stats(self) -> dict[str, int]:
+        """Current concurrency snapshot (counts only, never writer content)."""
+        with self._cond:
+            return {
+                "in_flight": 1 if self._busy else 0,
+                "waiting_high": len(self._high),
+                "waiting_normal": len(self._normal),
+            }

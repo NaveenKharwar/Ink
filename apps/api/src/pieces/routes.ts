@@ -149,7 +149,7 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
         // A search the writer has moved on from (the dialog drops it) stops waiting for the embedder.
         const gone = new AbortController();
         request.raw.once("close", () => { if (!reply.raw.writableEnded) gone.abort(); });
-        const [vector] = await meaning.embedder.embed([query.data.q], gone.signal);
+        const [vector] = await meaning.embedder.embed([query.data.q], gone.signal, request.id);
         const found = vector ? await meaning.repo.closeTo(request.userId, vector, rows.map((r) => r.id), MIN_CLOSE_SIMILARITY, CLOSE_LIMIT) : [];
         close = found.map(({ id, text, language, style, isFragment, createdAt, updatedAt }) => ({
           id, language, style, isFragment, createdAt, updatedAt, firstLine: { text: openingLines(text)[0] ?? "", marks: [] }, match: null, titleMatch: null

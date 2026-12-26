@@ -12,6 +12,7 @@ const QUIET_SECONDS = 30;
 export interface EmbeddingQueue {
   enqueue(pieceId: string): Promise<void>;
   stop(): Promise<void>;
+  pendingCount?(): Promise<number | null>;
 }
 
 const SWEEP_EVERY_MS = 15 * 60 * 1000;
@@ -34,7 +35,7 @@ export function singleSweep(sweep: () => Promise<void>): () => Promise<void> {
   };
 }
 
-export const noEmbeddingQueue: EmbeddingQueue = { enqueue: async () => {}, stop: async () => {} };
+export const noEmbeddingQueue: EmbeddingQueue = { enqueue: async () => {}, stop: async () => {}, pendingCount: async () => null };
 
 export async function startEmbeddingQueue(
   pool: pg.Pool,
@@ -69,6 +70,14 @@ export async function startEmbeddingQueue(
   void sweep();
   return {
     enqueue,
+    pendingCount: async () => {
+      try {
+        const queue = await boss.getQueue(QUEUE);
+        return queue ? queue.queuedCount + queue.activeCount : 0;
+      } catch {
+        return null;
+      }
+    },
     stop: async () => {
       clearInterval(timer);
       await boss.stop({ graceful: true });

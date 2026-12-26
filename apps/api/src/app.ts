@@ -1,9 +1,10 @@
 import { fileLibraryResponse } from "@ink/schemas";
-import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import { registerDevAuthRoutes, type DevAuthDeps } from "./account/dev-auth.js";
 import { registerAccountDeletionRoutes, registerAccountRoutes, type AccountDeps } from "./account/routes.js";
+import { registerMetricsRoute, type Diagnostics } from "./diagnostics.js";
 import { noEmbeddingQueue, type EmbeddingQueue } from "./embeddings/queue.js";
+import type { ErrorReporter } from "./error-sink.js";
 import type { ExportRepo } from "./export/repo.js";
 import { registerExportRoutes } from "./export/routes.js";
 import { registerFeedbackRoutes, type FeedbackDeps } from "./feedback/routes.js";
@@ -13,7 +14,7 @@ import { registerDocumentRoutes } from "./documents/routes.js";
 import type { DocumentsRepo } from "./documents/repo.js";
 import { registerDocs } from "./docs.js";
 import { registerErrorHandling } from "./errors.js";
-import { loggerOptions, type LogStream } from "./logging.js";
+import { loggerOptions, resolveRequestId, type LogStream } from "./logging.js";
 import { memoryRateLimits, tooMany, type RateLimits } from "./rate-limit.js";
 import type { PiecesRepo } from "./pieces/repo.js";
 import { registerPieceRoutes } from "./pieces/routes.js";
@@ -51,20 +52,32 @@ export type AppDeps = {
   devAuth?: DevAuthDeps;
   documents?: DocumentsRepo;
   palmExperiment?: PalmExperimentRepo;
+  /** Privacy-scrubbed rolling request/error/memory metrics. */
+  diagnostics?: Diagnostics;
+  /** Operator secret gating GET /api/internal/metrics. Unset keeps the route unmounted. */
+  metricsSecret?: string;
+  /** Optional privacy-scrubbed outbound error reporter for 5xx server failures. */
+  errorReporter?: ErrorReporter;
   /** Receives registered routes when checking the API contract. */
   onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, documents, palmExperiment, onRoute }: AppDeps) {
-  // Every request gets its own id (not a counter that restarts), so one failure can be found across log lines.
-  const app = Fastify({ logger: loggerOptions(logger), genReqId: () => randomUUID() });
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, documents, palmExperiment, diagnostics, metricsSecret, errorReporter, onRoute }: AppDeps) {
+  // Every request carries a safe trace ID (propagated or generated) across API and embedder logs.
+  const app = Fastify({ logger: loggerOptions(logger), genReqId: (req) => resolveRequestId(req.headers["x-request-id"]) });
   if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
   app.addHook("onSend", async (request, reply) => void reply.header("x-request-id", request.id));
+  if (diagnostics) {
+    app.addHook("onResponse", async (request, reply) => {
+      diagnostics.recordRequest(request.method, request.routeOptions.url ?? "unmatched", reply.statusCode, reply.elapsedTime);
+    });
+  }
   app.decorateRequest("userId", "");
-  registerErrorHandling(app);
+  registerErrorHandling(app, diagnostics, errorReporter);
 
   if (docs) await registerDocs(app);
   registerHealthRoutes(app);
+  if (diagnostics && metricsSecret) registerMetricsRoute(app, metricsSecret, diagnostics);
   // The page the delete link opens works without signing in: the link itself is the proof.
   if (account) registerAccountDeletionRoutes(app, account, deletionProtection);
   if (devAuth) registerDevAuthRoutes(app, devAuth);

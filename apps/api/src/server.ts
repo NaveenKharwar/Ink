@@ -8,11 +8,13 @@ import { pgSessionCheck, supabaseTokenVerifier, withLiveSession } from "./auth.j
 import { pgDocumentsRepo } from "./documents/repo.js";
 import { supabaseDocumentStore } from "./documents/store.js";
 import { createPool } from "./db.js";
-import { httpEmbeddingProvider } from "./embeddings/http.js";
+import { createDiagnostics } from "./diagnostics.js";
+import { fetchEmbedderMetrics, httpEmbeddingProvider } from "./embeddings/http.js";
+import { httpErrorReporter, noErrorReporter } from "./error-sink.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
 import { loadEnv, palmCountsEnabled, resolveOnboardingRolloutAt } from "./env.js";
-import { fileLogStream } from "./logging.js";
+import { fileLogStream, scrubText } from "./logging.js";
 import { pgPiecesRepo } from "./pieces/repo.js";
 import { pgPicturesRepo } from "./pictures/repo.js";
 import { pgRateLimits } from "./rate-limit.js";
@@ -59,6 +61,23 @@ const accountRepo = pgAccountRepo(pool);
 
 const palmExperimentRepo = pgPalmExperimentRepo(pool);
 const palmExperiment = palmCountsEnabled(env.PALM_EXPERIMENT_COUNTS_ENABLED, localDevAuthEnabled) ? palmExperimentRepo : undefined;
+const logStream = logFile
+  ? fileLogStream(logFile, { maxBytes: env.LOG_MAX_BYTES, maxFiles: env.LOG_MAX_FILES })
+  : undefined;
+const diagnostics = createDiagnostics({
+  queuePending: () => embeddings.pendingCount?.() ?? Promise.resolve(null),
+  embedderMetrics: env.EMBEDDER_URL ? () => fetchEmbedderMetrics(env.EMBEDDER_URL!, env.EMBEDDER_SECRET) : undefined
+});
+let reportSinkError = (message: string) => {
+  warnings.push(message);
+};
+const errorReporter = env.ERROR_REPORT_DSN
+  ? httpErrorReporter(env.ERROR_REPORT_DSN, {
+      environment: env.NODE_ENV,
+      allowInsecureHttp: env.NODE_ENV !== "production",
+      onError: (message) => reportSinkError(message)
+    })
+  : noErrorReporter;
 const app = await buildApp({
   palmExperiment,
   documents,
@@ -72,7 +91,10 @@ const app = await buildApp({
   verify: withLiveSession(supabaseTokenVerifier(env.SUPABASE_URL), pgSessionCheck(pool)),
   embeddings,
   meaning,
-  logger: logFile ? fileLogStream(logFile) : true,
+  logger: logStream ?? true,
+  diagnostics,
+  metricsSecret: env.METRICS_SECRET,
+  errorReporter,
   docs: development,
   account: {
     repo: accountRepo,
@@ -94,6 +116,7 @@ const app = await buildApp({
     : undefined
 });
 for (const message of warnings) app.log.warn(message);
+reportSinkError = (message) => app.log.warn({ message: scrubText(message) }, "Error reporter failed");
 if (!localDevMail && env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
 
 const alertBacklog = !localDevMail && env.OPERATOR_ALERT_EMAIL && env.RESEND_API_KEY ? backlogAlert(mailer, env.OPERATOR_ALERT_EMAIL) : null;
@@ -133,13 +156,25 @@ const documentSweep = setInterval(sweepDocuments, 60_000);
 documentSweep.unref();
 sweepDocuments();
 
+const metricsInterval = env.LOG_METRICS_INTERVAL_SECONDS
+  ? setInterval(() => {
+      void diagnostics.snapshot().then(
+        (metrics) => app.log.info({ metrics }, "Operational metrics summary"),
+        () => {}
+      );
+    }, env.LOG_METRICS_INTERVAL_SECONDS * 1000)
+  : null;
+metricsInterval?.unref();
+
 app.addHook("onClose", async () => {
   clearInterval(pictureSweep);
   clearInterval(palmSweep);
   clearInterval(documentSweep);
+  if (metricsInterval) clearInterval(metricsInterval);
   await documentCleanup;
   await embeddings.stop();
   await pool.end();
+  logStream?.close?.();
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

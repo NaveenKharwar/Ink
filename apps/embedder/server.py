@@ -6,15 +6,19 @@ A text longer than the model reads at once (512 tokens) is read in parts and the
 are averaged (see parts.py), so the whole of a long piece counts, not only its opening.
 Send X-Embedder-Priority: high for live search requests so they run ahead of the background queue.
 GET  /health                     ->  {"ok": true, "model": "..."}
+GET  /metrics                    ->  {"rss_mb": ..., "in_flight": ..., "waiting_high": ..., "waiting_normal": ...}
 
 Listens on localhost unless EMBEDDER_HOST says otherwise (a private Tailscale or internal network
-address, never a public one). When EMBEDDER_SECRET is set, every POST /embed request must carry it
-in the X-Embedder-Secret header; a non-local address without a secret refuses to start. Uses BGE-M3,
-run locally behind Waitress.
+address, never a public one). When EMBEDDER_SECRET is set, every POST /embed and GET /metrics
+request must carry it in the X-Embedder-Secret header; a non-local address without a secret refuses
+to start. Uses BGE-M3, run locally behind Waitress.
 """
 import hmac
 import json
 import os
+import re
+import resource
+import sys
 import time
 
 from huggingface_hub import snapshot_download
@@ -121,19 +125,48 @@ STATUS_TEXT = {
     413: "413 Content Too Large",
 }
 
+REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
-def _json_response(start_response, status, body):
+
+def _request_id(environ):
+    raw = environ.get("HTTP_X_REQUEST_ID", "")
+    return raw if REQUEST_ID_RE.match(raw) else None
+
+
+def _rss_mb():
+    """Current resident memory in MiB (falls back to peak RSS off Linux)."""
+    try:
+        with open("/proc/self/status", "r", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("VmRSS:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return round(int(parts[1]) / 1024, 1)
+    except OSError:
+        pass
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    divisor = 1024 * 1024 if sys.platform == "darwin" else 1024
+    return round(rss / divisor, 1)
+
+
+def _json_response(start_response, status, body, *, request_id=None, no_store=False):
     data = json.dumps(body).encode()
-    start_response(STATUS_TEXT[status], [("Content-Type", "application/json"), ("Content-Length", str(len(data)))])
+    headers = [("Content-Type", "application/json"), ("Content-Length", str(len(data)))]
+    if request_id:
+        headers.append(("X-Request-Id", request_id))
+    if no_store:
+        headers.append(("Cache-Control", "no-store"))
+    start_response(STATUS_TEXT[status], headers)
     return [data]
 
 
-def _log_request(method, path, status, started, detail=""):
+def _log_request(method, path, status, started, detail="", request_id=None):
     """Log request metadata only (method, path, status, counts, duration); never writer text."""
     ms = int((time.monotonic() - started) * 1000)
     level = "WARN" if status >= 400 else "INFO"
     status_tone = "green" if status < 400 else "yellow" if status < 500 else "red"
-    suffix = f" {detail}" if detail else ""
+    parts = [part for part in (f"req_id={request_id}" if request_id else "", detail) if part]
+    suffix = f" {' '.join(parts)}" if parts else ""
     log(level, f"{method} {path} {paint(str(status), status_tone)}{suffix} {paint(f'{ms}ms', 'dim')}")
 
 
@@ -141,37 +174,50 @@ def app(environ, start_response):
     started = time.monotonic()
     method = environ.get("REQUEST_METHOD", "")
     path = environ.get("PATH_INFO", "")
+    req_id = _request_id(environ)
 
     if method == "GET" and path == "/health":
-        return _json_response(start_response, 200, {"ok": True, "model": MODEL})
+        return _json_response(start_response, 200, {"ok": True, "model": MODEL}, request_id=req_id)
+
+    if method == "GET" and path == "/metrics":
+        if SECRET and not hmac.compare_digest(environ.get("HTTP_X_EMBEDDER_SECRET", ""), SECRET):
+            _log_request(method, path, 401, started, request_id=req_id)
+            return _json_response(start_response, 401, {"error": "unauthorized"}, request_id=req_id, no_store=True)
+        return _json_response(
+            start_response,
+            200,
+            {"rss_mb": _rss_mb(), **encode_gate.stats()},
+            request_id=req_id,
+            no_store=True,
+        )
 
     if method != "POST" or path != "/embed":
-        _log_request(method, path, 404, started)
-        return _json_response(start_response, 404, {"error": "not found"})
+        _log_request(method, path, 404, started, request_id=req_id)
+        return _json_response(start_response, 404, {"error": "not found"}, request_id=req_id)
 
     if SECRET and not hmac.compare_digest(environ.get("HTTP_X_EMBEDDER_SECRET", ""), SECRET):
-        _log_request(method, path, 401, started)
-        return _json_response(start_response, 401, {"error": "unauthorized"})
+        _log_request(method, path, 401, started, request_id=req_id)
+        return _json_response(start_response, 401, {"error": "unauthorized"}, request_id=req_id)
 
     raw_length = environ.get("CONTENT_LENGTH") or ""
     if raw_length:
         try:
             length = int(raw_length)
         except ValueError:
-            _log_request(method, path, 400, started)
-            return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'})
+            _log_request(method, path, 400, started, request_id=req_id)
+            return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'}, request_id=req_id)
         if length < 0:
-            _log_request(method, path, 400, started)
-            return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'})
+            _log_request(method, path, 400, started, request_id=req_id)
+            return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'}, request_id=req_id)
         if length > MAX_BODY:
-            _log_request(method, path, 413, started)
-            return _json_response(start_response, 413, {"error": "too large"})
+            _log_request(method, path, 413, started, request_id=req_id)
+            return _json_response(start_response, 413, {"error": "too large"}, request_id=req_id)
         raw = environ["wsgi.input"].read(length)
     else:
         raw = environ["wsgi.input"].read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
-            _log_request(method, path, 413, started)
-            return _json_response(start_response, 413, {"error": "too large"})
+            _log_request(method, path, 413, started, request_id=req_id)
+            return _json_response(start_response, 413, {"error": "too large"}, request_id=req_id)
 
     try:
         texts = json.loads(raw)["texts"]
@@ -179,14 +225,14 @@ def app(environ, start_response):
     except (ValueError, KeyError, TypeError):
         ok = False
     if not ok:
-        _log_request(method, path, 400, started)
-        return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'})
+        _log_request(method, path, 400, started, request_id=req_id)
+        return _json_response(start_response, 400, {"error": f'send {{"texts": [1 to {MAX_TEXTS} strings]}}'}, request_id=req_id)
 
     high = environ.get("HTTP_X_EMBEDDER_PRIORITY", "").lower() == "high"
     vectors = embed(texts, high=high)
     priority = "high" if high else "normal"
-    _log_request(method, path, 200, started, f"priority={priority} texts={len(texts)}")
-    return _json_response(start_response, 200, {"model": MODEL, "vectors": vectors})
+    _log_request(method, path, 200, started, f"priority={priority} texts={len(texts)}", request_id=req_id)
+    return _json_response(start_response, 200, {"model": MODEL, "vectors": vectors}, request_id=req_id)
 
 
 if __name__ == "__main__":
