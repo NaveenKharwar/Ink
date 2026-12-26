@@ -1,0 +1,33 @@
+meta {
+  name: Export rejects an invalid token
+  type: http
+  seq: 75
+}
+
+get {
+  url: {{baseUrl}}/api/export
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}x
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("export rejects a malformed bearer token without revealing writer data", () => {
+    const body = JSON.stringify(res.body);
+    expect(res.status).to.equal(401);
+    expect(bru.interpolate("{{otherPieceId}}")).to.have.length(36);
+    expect(body).to.not.include(bru.interpolate("{{otherPieceId}}"));
+    expect(body).to.not.include('"items"');
+  });
+}
+
+docs {
+  A tampered or malformed bearer token cannot export writing. Expect 401 and no writer data.
+}
