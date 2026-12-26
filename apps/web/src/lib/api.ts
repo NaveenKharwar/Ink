@@ -22,11 +22,13 @@ import { reportTrouble, troubleOf } from "./trouble";
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly requestId: string | null;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, requestId: string | null = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -61,7 +63,7 @@ async function send(path: string, { quiet = false, writer, ...init }: Init = {})
     const trouble = troubleOf(res.status, quiet);
     if (trouble) reportTrouble(trouble);
     const err = ((await res.json().catch(() => null)) ?? {}) as { error?: string; message?: string };
-    throw new ApiError(res.status, err.error ?? "unknown", err.message ?? res.statusText);
+    throw new ApiError(res.status, err.error ?? "unknown", err.message ?? res.statusText, res.headers.get("x-request-id"));
   }
   return res;
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalClientIp } from "./client-ip.js";
+import { parseErrorDsn } from "./error-sink.js";
 
 const envSchema = z.object({
   // Unset means production: certificate checks and no API docs. `pnpm dev` sets development.
@@ -23,6 +24,13 @@ const envSchema = z.object({
   EMBED_QUIET_SECONDS: z.coerce.number().int().positive().optional(),
   // A file the API appends its log lines to (ids, scores and errors, never writing). Development defaults to logs/api.log; elsewhere unset means terminal only.
   LOG_FILE: z.string().min(1).optional(),
+  LOG_MAX_BYTES: z.coerce.number().int().positive().optional(),
+  LOG_MAX_FILES: z.coerce.number().int().positive().max(100).optional(),
+  LOG_METRICS_INTERVAL_SECONDS: z.coerce.number().int().positive().optional(),
+  // Optional operator-only secret gating GET /api/internal/metrics (16+ characters). Unset leaves the route unmounted.
+  METRICS_SECRET: z.string().min(16).optional(),
+  // Optional self-hosted GlitchTip/Sentry DSN for privacy-scrubbed 5xx error envelopes. Unset disables outbound reporting.
+  ERROR_REPORT_DSN: z.string().url().optional(),
   // Where the web app lives ("https://app.example"), for the link in the delete-account email. Development defaults to http://localhost:5173.
   APP_URL: z.string().url().optional(),
   // Sends the delete-account and feedback emails (Resend, the same sender as the sign-in emails). Development without it prints them in the terminal.
@@ -87,6 +95,13 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (tooBroad.length > 0) throw new Error(`Invalid environment. EMBEDDER_PRIVATE_HOSTS: ${tooBroad.join(", ")} needs two or more parts (like .railway.internal)`);
   if (EMBEDDER_URL && !isPrivateEmbedder(EMBEDDER_URL, privateHosts)) {
     throw new Error("Invalid environment. EMBEDDER_URL: must be localhost, a Tailscale (100.64.0.0/10) address or a name under EMBEDDER_PRIVATE_HOSTS");
+  }
+  if (result.data.ERROR_REPORT_DSN) {
+    try {
+      parseErrorDsn(result.data.ERROR_REPORT_DSN);
+    } catch (err) {
+      throw new Error(`Invalid environment. ${(err as Error).message}`);
+    }
   }
   return result.data;
 }

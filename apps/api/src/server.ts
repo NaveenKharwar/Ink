@@ -8,7 +8,9 @@ import { pgSessionCheck, supabaseTokenVerifier, withLiveSession } from "./auth.j
 import { pgDocumentsRepo } from "./documents/repo.js";
 import { supabaseDocumentStore } from "./documents/store.js";
 import { createPool } from "./db.js";
-import { httpEmbeddingProvider } from "./embeddings/http.js";
+import { createDiagnostics } from "./diagnostics.js";
+import { fetchEmbedderMetrics, httpEmbeddingProvider } from "./embeddings/http.js";
+import { httpErrorReporter, noErrorReporter } from "./error-sink.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
 import { loadEnv, palmCountsEnabled, resolveOnboardingRolloutAt } from "./env.js";
@@ -59,6 +61,19 @@ const accountRepo = pgAccountRepo(pool);
 
 const palmExperimentRepo = pgPalmExperimentRepo(pool);
 const palmExperiment = palmCountsEnabled(env.PALM_EXPERIMENT_COUNTS_ENABLED, localDevAuthEnabled) ? palmExperimentRepo : undefined;
+const logStream = logFile
+  ? fileLogStream(logFile, { maxBytes: env.LOG_MAX_BYTES, maxFiles: env.LOG_MAX_FILES })
+  : undefined;
+const diagnostics = createDiagnostics({
+  queuePending: () => embeddings.pendingCount?.() ?? Promise.resolve(null),
+  embedderMetrics: env.EMBEDDER_URL ? () => fetchEmbedderMetrics(env.EMBEDDER_URL!, env.EMBEDDER_SECRET) : undefined
+});
+const errorReporter = env.ERROR_REPORT_DSN
+  ? httpErrorReporter(env.ERROR_REPORT_DSN, {
+      environment: env.NODE_ENV,
+      onError: (message) => warnings.push(message)
+    })
+  : noErrorReporter;
 const app = await buildApp({
   palmExperiment,
   documents,
@@ -72,7 +87,10 @@ const app = await buildApp({
   verify: withLiveSession(supabaseTokenVerifier(env.SUPABASE_URL), pgSessionCheck(pool)),
   embeddings,
   meaning,
-  logger: logFile ? fileLogStream(logFile) : true,
+  logger: logStream ?? true,
+  diagnostics,
+  metricsSecret: env.METRICS_SECRET,
+  errorReporter,
   docs: development,
   account: {
     repo: accountRepo,
@@ -133,13 +151,25 @@ const documentSweep = setInterval(sweepDocuments, 60_000);
 documentSweep.unref();
 sweepDocuments();
 
+const metricsInterval = env.LOG_METRICS_INTERVAL_SECONDS
+  ? setInterval(() => {
+      void diagnostics.snapshot().then(
+        (metrics) => app.log.info({ metrics }, "Operational metrics summary"),
+        () => {}
+      );
+    }, env.LOG_METRICS_INTERVAL_SECONDS * 1000)
+  : null;
+metricsInterval?.unref();
+
 app.addHook("onClose", async () => {
   clearInterval(pictureSweep);
   clearInterval(palmSweep);
   clearInterval(documentSweep);
+  if (metricsInterval) clearInterval(metricsInterval);
   await documentCleanup;
   await embeddings.stop();
   await pool.end();
+  logStream?.close?.();
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

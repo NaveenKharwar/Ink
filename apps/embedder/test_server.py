@@ -54,6 +54,60 @@ class WaitressServerTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertIn("error", body)
 
+    def test_metrics_reports_numeric_state_and_enforces_secret(self):
+        with urllib.request.urlopen(self.base + "/metrics") as response:
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            body = json.load(response)
+            self.assertIsInstance(body["rss_mb"], (int, float))
+            self.assertGreaterEqual(body["rss_mb"], 0)
+            self.assertEqual(body["in_flight"], 0)
+            self.assertEqual(body["waiting_high"], 0)
+            self.assertEqual(body["waiting_normal"], 0)
+
+        saved = server.SECRET
+        server.SECRET = "a-secret-of-sixteen-plus"
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                urllib.request.urlopen(self.base + "/metrics")
+            self.assertEqual(denied.exception.code, 401)
+            denied.exception.close()
+
+            req = urllib.request.Request(self.base + "/metrics", headers={"X-Embedder-Secret": "a-secret-of-sixteen-plus"})
+            with urllib.request.urlopen(req) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn("rss_mb", json.load(response))
+        finally:
+            server.SECRET = saved
+
+        gate = PriorityGate()
+        self.assertEqual(gate.stats(), {"in_flight": 0, "waiting_high": 0, "waiting_normal": 0})
+        with gate.turn(high=True):
+            self.assertEqual(gate.stats(), {"in_flight": 1, "waiting_high": 0, "waiting_normal": 0})
+
+    def test_request_id_echoes_valid_ids_and_drops_invalid_ones(self):
+        with mock.patch.object(server, "embed", return_value=[[0.0, 1.0]]), mock.patch.object(server, "log") as log_mock:
+            valid = urllib.request.Request(
+                self.base + "/embed",
+                data=b'{"texts":["private draft line"]}',
+                headers={"Content-Type": "application/json", "X-Request-Id": "trace-abc_123456"},
+            )
+            with urllib.request.urlopen(valid) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers.get("X-Request-Id"), "trace-abc_123456")
+
+            logged = " ".join(str(call) for call in log_mock.call_args_list)
+            self.assertIn("req_id=trace-abc_123456", logged)
+            self.assertNotIn("private draft line", logged)
+
+            invalid = urllib.request.Request(
+                self.base + "/embed",
+                data=b'{"texts":["a"]}',
+                headers={"Content-Type": "application/json", "X-Request-Id": "bad id!"},
+            )
+            with urllib.request.urlopen(invalid) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIsNone(response.headers.get("X-Request-Id"))
+
     def test_bad_requests_and_secret_check(self):
         for body in [{"texts": []}, {"texts": "one"}, {"texts": [1]}, {"words": ["a"]}, {"texts": ["a"] * 33}, b"not json"]:
             status, answer = self.post(body)
