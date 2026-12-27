@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/NaveenKharwar/Ink/compare/v0.13.0...v0.14.0) (2026-12-27)
+
+
+### Features
+
+* **writing:** make writing the easiest thing to do in Ink ([#163](https://github.com/NaveenKharwar/Ink/issues/163)) ([11a7a8b](https://github.com/NaveenKharwar/Ink/commit/11a7a8b453a426fac18888c5d2f5a36637e1c76b))
+
 ## [0.13.0](https://github.com/NaveenKharwar/Ink/compare/v0.12.0...v0.13.0) (2026-12-26)
 
 
