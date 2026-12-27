@@ -25,6 +25,7 @@ export function starterImageForScheme(scheme: Scheme): string {
 }
 
 export const STARTER_IMAGE_PATH = STARTER_IMAGES_BY_SCHEME.night;
+const WELCOME_COVER_PATH = "/onboarding/welcome-cover.webp";
 const FALLBACK_IMAGE_SIZE = { width: 1000, height: 667 };
 
 /** Compute a cover crop rectangle matching Ink's banner aspect ratio (`COVER_ASPECT`). */
@@ -52,6 +53,7 @@ export function defaultCoverCrop(width: number, height: number): PieceCover["cro
 
 export type StarterIds = {
   pictureId: string;
+  welcomeCoverId: string;
   poemId: string;
   storyId: string;
   noteId: string;
@@ -60,6 +62,7 @@ export type StarterIds = {
 export function createStarterIds(makeId: () => string = newId): StarterIds {
   return {
     pictureId: makeId(),
+    welcomeCoverId: makeId(),
     poemId: makeId(),
     storyId: makeId(),
     noteId: makeId()
@@ -250,7 +253,7 @@ export type StarterImportDeps = {
   scheme?: Scheme;
   fetchImage?: (imagePath: string) => Promise<Blob>;
   measureImage?: (blob: Blob) => Promise<{ width: number; height: number }>;
-  uploadPicture: (file: Blob) => Promise<{ id: string; uploaded: Promise<void> }>;
+  uploadPicture: (file: Blob, id: string) => Promise<{ id: string; uploaded: Promise<void> }>;
   getPreview: (id: string) => string | null;
   syncPiece: (id: string, input: SyncPieceInput) => Promise<unknown>;
 };
@@ -285,20 +288,19 @@ export async function importStarterContent(
   const measureImage = deps.measureImage ?? measureBlob;
   const { uploadPicture, getPreview, syncPiece } = deps;
 
-  onProgress({ percent: 10, label: "Adding cover image…" });
-  const blob = await fetchImage(imagePath);
+  onProgress({ percent: 10, label: "Adding cover images…" });
+  const [blob, welcomeBlob] = await Promise.all([fetchImage(imagePath), fetchImage(WELCOME_COVER_PATH)]);
   const dimensions = await measureImage(blob);
-  const uploaded = await uploadPicture(blob);
-  await uploaded.uploaded;
-  const pictureId = uploaded.id;
-  const preview = getPreview(pictureId);
-  const cover: PieceCover = {
-    id: pictureId,
-    crop: defaultCoverCrop(dimensions.width, dimensions.height),
-    style: "crisp",
-    ...(preview ? { preview } : {})
-  };
-  onProgress({ percent: 25, label: "Cover image added" });
+  async function uploadCover(file: Blob, id: string, crop: PieceCover["crop"], style: PieceCover["style"]): Promise<PieceCover> {
+    const uploaded = await uploadPicture(file, id);
+    await uploaded.uploaded;
+    const preview = getPreview(uploaded.id);
+    return { id: uploaded.id, crop, style, ...(preview ? { preview } : {}) };
+  }
+
+  const cover = await uploadCover(blob, ids.pictureId, defaultCoverCrop(dimensions.width, dimensions.height), "crisp");
+  const welcomeCover = await uploadCover(welcomeBlob, ids.welcomeCoverId, { x: 0, y: 0, width: 100, height: 100 }, "deckled");
+  onProgress({ percent: 25, label: "Cover images added" });
 
   const steps: Array<{ key: "poem" | "story" | "note"; id: string; percent: number; startLabel: string; doneLabel: string }> = [
     { key: "poem", id: ids.poemId, percent: 50, startLabel: "Adding sample poem…", doneLabel: "Sample poem added" },
@@ -308,8 +310,8 @@ export async function importStarterContent(
 
   for (const step of steps) {
     onProgress({ percent: step.percent - 15, label: step.startLabel });
-    const pieceCover: PieceCover = step.key === "note" ? { ...cover, style: "deckled" } : cover;
-    const update = buildStarterDoc(STARTER_PIECES[step.key], pictureId, pieceCover);
+    const pieceCover = step.key === "note" ? welcomeCover : cover;
+    const update = buildStarterDoc(STARTER_PIECES[step.key], cover.id, pieceCover);
     await syncPiece(step.id, {
       update: toBase64(update),
       stateVector: "AA=="
@@ -317,5 +319,5 @@ export async function importStarterContent(
     onProgress({ percent: step.percent, label: step.doneLabel });
   }
 
-  return { ...ids, pictureId };
+  return { ...ids, pictureId: cover.id, welcomeCoverId: welcomeCover.id };
 }

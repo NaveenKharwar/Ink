@@ -144,10 +144,9 @@ function load(id: string, size: PictureSize): Promise<string> {
  * can be used straight away; `uploaded` settles when the picture is safely stored (and rejects
  * with a PictureError if it couldn't be).
  */
-export async function addPicture(file: Blob): Promise<{ id: string; uploaded: Promise<void> }> {
+export async function addPicture(file: Blob, id = newId()): Promise<{ id: string; uploaded: Promise<void> }> {
   if (!navigator.onLine) throw new PictureError("offline");
   const picture = await preparePicture(file);
-  const id = newId();
   const fullUrl = URL.createObjectURL(picture.full);
   const smallUrl = URL.createObjectURL(picture.small);
   previews.set(id, picture.preview);
