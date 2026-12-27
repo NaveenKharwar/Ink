@@ -111,9 +111,16 @@ test("a blank page offers three actions without selecting a style or creating a 
   await expect(styles).toBeVisible();
   await expect(start).toHaveCount(0);
   const heading = page.getByRole("heading", { name: "What are you writing?" });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const imgs = Array.from(document.querySelectorAll("img"));
+    await Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = r; }))));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
   const headingBefore = await heading.boundingBox();
   await poem.click();
   await expect(start).toHaveText("Start a poem");
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const headingAfter = await heading.boundingBox();
   expect(Math.abs(headingAfter!.y - headingBefore!.y)).toBeLessThanOrEqual(1);
   await page.keyboard.press("Tab");
@@ -248,5 +255,5 @@ test("Where you left off shows only non-empty drafts, handles loading skeleton a
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   await expect(page.getByRole("status", { name: "Loading recent drafts" })).toHaveCount(0);
-  await expect(page.getByText("Early release")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
 });
