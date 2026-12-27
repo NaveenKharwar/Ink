@@ -93,6 +93,16 @@ for (const profile of profiles) {
         await scan(page, info, profile.name, "welcome");
         await page.getByRole("button", { name: "Skip to writing" }).click();
       }
+      const notes = page.getByRole("button", { name: /^Notes.*Headings/ });
+      await expect(notes).toHaveAttribute("aria-pressed", "false");
+      await scan(page, info, profile.name, "style-drawer");
+      if (profile.touch) await notes.tap();
+      else await notes.click();
+      await expect(notes).toHaveAttribute("aria-pressed", "true");
+      await scan(page, info, profile.name, "style-preview");
+      const start = page.getByRole("button", { name: "Start a note" });
+      if (profile.touch) await start.tap();
+      else await start.click();
       await expect(page.locator(".ProseMirror")).toBeVisible();
       await scan(page, info, profile.name, "writing");
       await page.goto("/all");
@@ -146,7 +156,12 @@ test("a writer signs in, saves and reopens writing by keyboard at 320 CSS pixels
     await page.keyboard.press("Enter");
   }
 
+  await tabTo(page, page.getByRole("button", { name: /^Story.*paragraphs/ }));
+  await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("button", { name: "Start a story" }));
+  await page.keyboard.press("Enter");
   const editor = page.getByRole("textbox", { name: "Your writing" });
+  await expect(editor).toBeFocused();
   await tabTo(page, editor);
   const word = `keyboard${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const line = `A synthetic writing test ${word}`;
@@ -160,7 +175,7 @@ test("a writer signs in, saves and reopens writing by keyboard at 320 CSS pixels
 
     // Reload the entry page to exercise search and reopen using persisted writing.
     await page.goto("/");
-    await expect(editor).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeVisible();
     await page.keyboard.press("Control+k");
     const search = page.getByRole("dialog", { name: "Search your writing" });
     const query = search.getByRole("combobox", { name: "Search" });

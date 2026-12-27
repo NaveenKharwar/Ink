@@ -59,6 +59,7 @@ type Props = {
   onPanelToggle: () => void;
   historyOpen?: boolean;
   onHistoryToggle?: () => void;
+  onWritingChange?: (id: string | null) => void;
   onBridgeChange?: (bridge: PieceBridge | null) => void;
   onMenu: () => void;
   /** A short sentence about something that just happened ("Piece deleted"), shown in the top bar for a moment. */
@@ -75,7 +76,7 @@ const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-lab
 const studyMarksMeta = "study-marks";
 const studySizeMeta = "study-size";
 
-export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, historyOpen = false, onHistoryToggle, onBridgeChange, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
+export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, historyOpen = false, onHistoryToggle, onBridgeChange, onWritingChange, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
   const [studyPreview] = useState(() => {
     const preference = sessionStorage.getItem("ink-study-preview");
     if (preference !== null) return preference === "1";
@@ -98,7 +99,6 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const onStart = useCallback(() => window.history.replaceState(null, "", pieceAddress(pieceId)), [pieceId]);
   const save = usePieceSave(pieceId, userId, ydoc, { initial: opened ?? undefined, onStart });
   const [words, setWords] = useState(0);
-  const [empty, setEmpty] = useState(true);
   const finishing = useFinishedPrompt(pieceId, ydoc, { finished: opened?.finished ?? false, words, save: save.state });
   const { title, language, style: chosen, cover, setTitle, setLanguage, setStyle, setCover } = usePieceMeta(ydoc);
   useEffect(() => {
@@ -284,36 +284,23 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     onBridgeChange(bridge);
     return () => onBridgeChange(null);
   }, [onBridgeChange, ydoc, save.flush, save.applyRemote, setTitle]);
-  // A piece nobody has given a style reads as a poem.
+  // Only existing pieces can have the legacy implicit Poem style.
   // A tour selection previews the real editor without changing shared document metadata.
   const [preview, setPreview] = useState<PieceStyle | null>(null);
   useEffect(() => {
     if (!previewStyles) setPreview(null);
   }, [previewStyles]);
-  const style: PieceStyle = (previewStyles ? preview : null) ?? chosen ?? "poem";
+  const needsStyle = !opened && chosen === null;
+  const showEchoes = !needsStyle || touring;
+  useLayoutEffect(() => {
+    onWritingChange?.(needsStyle ? null : pieceId);
+  }, [needsStyle, pieceId, onWritingChange]);
+  const style = (previewStyles ? preview : null) ?? chosen ?? (opened ? "poem" : null);
   const [firstLine, setFirstLine] = useState("");
-
-  // Typing on the blank page without picking a style writes in the style the blank page is
-  // showing, a poem until another window is chosen (phone). (An older piece with words but no
-  // style just reads as a poem; opening it writes nothing.)
-  const [leaning, setLeaning] = useState<PieceStyle>("poem");
-  const leaningRef = useRef(leaning);
-  useEffect(() => {
-    leaningRef.current = leaning;
-  }, [leaning]);
-  const chosenRef = useRef(chosen);
-  useEffect(() => {
-    chosenRef.current = chosen;
-  }, [chosen]);
-  const wasEmpty = useRef(false);
-  const refresh = (doc: EditorDoc, typed: boolean) => {
+  const refresh = (doc: EditorDoc) => {
     const text = docToPlainText(doc);
-    const hasWords = Boolean(text.trim());
     setWords(countWords(text));
     setFirstLine(openingLine(text));
-    setEmpty(!hasWords);
-    if (typed && hasWords && wasEmpty.current && !chosenRef.current) setStyle(leaningRef.current);
-    wasEmpty.current = !hasWords;
   };
 
   // Pictures pasted or dropped into a Notes piece go to the picture adder (made after the editor).
@@ -328,11 +315,22 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       ...(studyPreview ? [StudyWidgets] : []),
       Collaboration.configure({ document: ydoc })
     ],
-    // Focus at the start when opening an existing piece so the cover and opening stay in view,
-    // and at the end on a new blank page.
-    autofocus: touring ? false : opened ? "start" : "end",
+    autofocus: !touring && opened ? "start" : false,
     editorProps: {
       attributes: EDITOR_ATTRIBUTES,
+      // Handle Escape before the editor uses it to select the parent block.
+      handleKeyDown(view, event) {
+        if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+            touring || event.target !== view.dom) return false;
+        if (inFocus) {
+          onFocusChange?.(false);
+          return true;
+        }
+        if (style !== "poem") return false;
+        const button = view.dom.closest("main")?.querySelector<HTMLButtonElement>('[data-tour="styles"]');
+        button?.focus();
+        return !!button;
+      },
       handleClickOn: (view, pos, _node, _nodePos, event) => {
         const target = event.target;
         if (!(target instanceof Element) || !target.closest("a[href]")) return false;
@@ -351,8 +349,8 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         return true;
       }
     },
-    onCreate: ({ editor: e }) => refresh(e.getJSON() as EditorDoc, false),
-    onUpdate: ({ editor: e }) => refresh(e.getJSON() as EditorDoc, true)
+    onCreate: ({ editor: e }) => refresh(e.getJSON() as EditorDoc),
+    onUpdate: ({ editor: e }) => refresh(e.getJSON() as EditorDoc)
   });
 
   const studyDocuments = ydoc.getMap(STUDY_DOCUMENTS_FIELD);
@@ -649,21 +647,20 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     onPictureFiles.current = (files) => void pictures.addFiles(files);
   }, [pictures]);
 
-  // The editor's keys and input rules follow the style, including a change from another device.
-  useEffect(() => {
+  const focusOnPick = useRef(false);
+  useLayoutEffect(() => {
     setEditorStyle(editor, style);
-  }, [editor, style]);
+    if (focusOnPick.current && !needsStyle) {
+      focusOnPick.current = false;
+      editor.view.focus();
+    }
+  }, [editor, style, needsStyle]);
 
-  // The writer picks or switches a style. Only the look, the keys and the tool bar change: what
-  // is written stays exactly as it is (a list in a poem is still a list), so switching back
-  // loses nothing.
   const changeStyle = (next: PieceStyle) => {
     if (previewStyles) return setPreview(next);
-    setEditorStyle(editor, next);
+    focusOnPick.current = true;
     setStyle(next);
-    editor.commands.focus();
   };
-  const showCards = chosen === null && empty && !previewStyles;
 
   // Phone keyboard: the app screen shrinks to the part still showing (see WritingScreen), so the
   // writing ends where the keyboard begins; bring the cursor back into view when it opens.
@@ -676,7 +673,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
 
   // The tool bar: under the top bar on phones (clear of the keyboard), floating at the bottom of
   // the paper on desktop.
-  const toolbar = (
+  const toolbar = !needsStyle && style && (
     <Toolbar
       editor={editor}
       style={style}
@@ -724,7 +721,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       }
       caretAnchorTop.current = null;
     }
-    if (wide && editor && !touring) {
+    if (wide && editor && !touring && !needsStyle) {
       requestAnimationFrame(() => {
         if (!editor.isDestroyed) editor.view.dom.focus({ preventScroll: true });
       });
@@ -750,7 +747,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             {save.state === "unsafe" ? "Not saved" : save.state === "refused" ? "Not synced" : "On this device"}
           </span>
         )}
-        <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />
+        {showEchoes && <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} compact />}
         <button
           type="button"
           onClick={() => toggleFocus(false)}
@@ -779,11 +776,12 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             onRename={setTitle}
             language={language}
             onLanguage={setLanguage}
-            style={showCards ? null : style}
+            style={style}
+            previewStyles={previewStyles}
             onStyle={changeStyle}
             save={save.state}
             panelOpen={panelOpen}
-            onPanelToggle={onPanelToggle}
+            onPanelToggle={showEchoes ? onPanelToggle : undefined}
             historyOpen={historyOpen}
             onHistoryToggle={onHistoryToggle}
             showMenuButton={showMenuButton}
@@ -794,6 +792,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           />
         </div>
       </div>
+      {needsStyle && !touring && <StyleCards inFocus={inFocus} onPick={changeStyle} />}
       {!wide && toolbar}
       <FadeScroll ref={scroller} scrollbar="visible" onClickCapture={(event) => {
         const target = event.target;
@@ -818,20 +817,22 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             target.matches("[data-writing-content], [data-writing-content] > div")) {
           editor.commands.focus("end");
         }
-      }} className={`ink-editor style-${style} ${showCards ? "is-blank" : ""} relative z-0 grow overscroll-y-contain ${showCards ? (wide ? "pb-[110px]" : "pb-3") : wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
-        {/* The cover sits across the whole paper, above the writing, and scrolls away with it. */}
-        <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />
-        <div data-writing-content lang={language === "en" || language === "hi" ? language : undefined} className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}>
-          <div className="mx-auto max-w-[640px]">
+      }} inert={needsStyle} className={`ink-editor style-${style ?? "neutral"} ${needsStyle && !(previewStyles && preview) ? "hidden" : ""} relative z-0 grow overscroll-y-contain ${wide ? "pb-[40vh]" : "pb-[35vh]"}`}>
+        {!needsStyle && <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />}
+        <div
+          data-writing-content
+          lang={language === "en" || language === "hi" ? language : undefined}
+          className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}
+        >
+          <div className="relative mx-auto max-w-[640px]">
             <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
             <LinkCard editor={editor} />
             {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
-            <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />
+            {style && <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />}
             {studyPreview && style === "notes" && <>
               <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
             </>}
             {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
-            <StyleCards shown={showCards} wide={wide} scrollArea={scroller} onPick={changeStyle} selected={leaning} onSelect={setLeaning} />
           </div>
         </div>
       </FadeScroll>

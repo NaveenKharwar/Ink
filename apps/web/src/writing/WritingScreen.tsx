@@ -14,9 +14,15 @@ import { NARROW_PAPER, READER_GAP, desktopLayout, sheetRoom } from "../lib/besid
 import { useViewportWidth } from "../lib/useViewportWidth";
 import { useWide } from "../lib/layout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { STYLE_ORDER, STYLE_PLURAL } from "../lib/styleFilter";
+import { FadeScroll } from "../ui/FadeScroll";
+import { MenuCount, MenuLabel, MenuRow } from "../ui/MenuRow";
+import { RecentWritingSkeleton } from "../ui/Skeleton";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
+import { StyleIcon } from "./icons";
+import { MarginNotices } from "./MarginNotices";
 import { clearHistoryPdfPreviews, HistoryScreen } from "./HistoryScreen";
 import { clearRoughSheetThumbnails } from "./RoughSheetThumbnail";
 import { PicturesPage } from "./PicturesPage";
@@ -51,6 +57,7 @@ const PHONE_OFFSET: Record<PhonePos, string> = {
 };
 
 const typingInPage = () => !!document.activeElement?.closest(".ProseMirror");
+const EARLY_RELEASE_DISMISSED_KEY = "ink-early-release-dismissed";
 
 // What the address says to show: a blank page, a piece to open, or All writing. A piece that
 // cannot exist (`/p/nonsense`) is shown as not found, like someone else's piece; any other
@@ -75,9 +82,10 @@ function viewFromAddress(): View {
   return blank();
 }
 
-function readRemembered(key: string): boolean {
+function readRemembered(key: string): boolean | null {
   try {
-    return localStorage.getItem(key) === "1";
+    const value = localStorage.getItem(key);
+    return value === null ? null : value === "1";
   } catch {
     return false;
   }
@@ -120,7 +128,8 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const progress = useMemo(() => tourFor(userId), [userId]);
   const [invited, setInvited] = useState(() => invite && progress.invited());
   // The first desktop landing reveals the menu without saving an open preference.
-  const [preferredMenu, rememberMenu] = useRememberedOpen("ink-menu-open", firstLanding && wide);
+  const [savedMenu, rememberMenu] = useRememberedOpen("ink-menu-open", firstLanding && wide);
+  const preferredMenu = savedMenu ?? false;
   const [tour, setTour] = useState(() => {
     const step = progress.resume();
     return step ? tourLayout(step, preferredMenu) : null;
@@ -128,7 +137,10 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // The walkthrough borrows the live controls. Only the normal shell owns device preferences.
   const [preferredPanel, rememberPanel] = useRememberedOpen(`ink:panel-open:${userId}`);
   const menuOpen = tour?.menu ?? preferredMenu;
-  const panelOpen = tour?.panel ?? preferredPanel;
+  const [writingId, setWritingId] = useState<string | null>(null);
+  const fresh = view.kind === "piece" && !view.target.open;
+  const choosing = fresh && writingId !== view.target.id && !tour;
+  const panelOpen = tour?.panel ?? (!choosing && (preferredPanel ?? fresh));
   const setMenuOpen = useCallback((menu: boolean) => {
     if (tour) setTour({ ...tour, menu });
     else rememberMenu(menu);
@@ -228,20 +240,20 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       } else if (focusPos === "panel") {
         setFocusPos("page");
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
+          pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
         });
       } else {
         if (tour) setTour({ ...tour, focus: false });
         else setFocusMode(false);
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>(".ProseMirror")?.focus({ preventScroll: true });
+          pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
         });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [inFocus, focusPos, focusPanelOpen, searchOpen, tour]);
-  const echoesPieceId = pieceMissing ? null : openPieceId;
+  const echoesPieceId = pieceMissing || choosing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
   const [saveTick, setSaveTick] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -290,6 +302,19 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
   const library = useLibrary(userId);
+  const [showEarlyRelease, setShowEarlyRelease] = useState(() => {
+    try {
+      return localStorage.getItem(EARLY_RELEASE_DISMISSED_KEY) !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const dismissEarlyRelease = () => {
+    setShowEarlyRelease(false);
+    try { localStorage.setItem(EARLY_RELEASE_DISMISSED_KEY, "1"); } catch { /* Storage may be unavailable. */ }
+  };
+  const tourInMargin = wide && choosing && !inFocus && invited;
+  const earlyReleaseInMargin = wide && choosing && !inFocus && showEarlyRelease;
   const pieceDates = usePieceDates(openPieceId, library.items);
   // Moving to another screen adds a step to the history; narrowing All writing again replaces the
   // step, so Back leaves the list instead of undoing each choice.
@@ -449,9 +474,24 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     [groups]
   );
   const recent = useMemo(
-    () => [...(library.items ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5),
+    () =>
+      (library.items ?? [])
+        .filter((item) => {
+          if (item.status !== "draft") return false;
+          const hasTitle = Boolean(item.title?.trim());
+          const hasBody = item.lines.some((line) => line.trim().length > 0);
+          return hasTitle || hasBody;
+        })
+        .sort((a, b) => (a.updatedAt === b.updatedAt ? b.id.localeCompare(a.id) : b.updatedAt.localeCompare(a.updatedAt))),
     [library.items]
   );
+  const recentLoading = wide && choosing && !inFocus && library.items === null && !library.failed;
+  const recentByStyle = wide && choosing && !inFocus
+    ? STYLE_ORDER.map((style) => ({
+        style,
+        items: recent.filter((item) => (item.style ?? "poem") === style).slice(0, 2)
+      })).filter(({ items }) => items.length > 0)
+    : [];
 
   const activeSeason = view.kind === "all" ? view.season : null;
   const activeFilter = view.kind === "all" ? view.filter : null;
@@ -548,14 +588,13 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     requestAnimationFrame(() => {
       const main = pageMain.current;
       if (!main) return;
-      const target = main.querySelector<HTMLElement>(".ProseMirror") ?? main.querySelector<HTMLElement>("h1[tabindex], button[aria-label='Open menu']") ?? main;
+      const target = main.querySelector<HTMLElement>("[data-style-heading], .ProseMirror") ?? main.querySelector<HTMLElement>("h1[tabindex], button[aria-label='Open menu']") ?? main;
       if (target === main) target.tabIndex = -1;
       target.focus({ preventScroll: true });
     });
   };
   const sidebarProps = {
     showLibrary: tour?.step === "library",
-    invitation: invited && !tour ? { start: () => visit("styles"), dismiss } : undefined,
     name: account.penName ?? account.email,
     screen: menuScreen,
     seasons,
@@ -571,7 +610,22 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     onPictures: openPictures,
     onSeason: (key: string) => openAll(key),
     onFilter: (status: PieceStatus) => openAll(null, status),
-    onProfile: openProfile
+    onProfile: openProfile,
+    notices: !wide
+      ? {
+          showTour: invited,
+          showEarlyRelease,
+          onTour: () => visit("styles"),
+          onDismissTour: () => {
+            pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
+            dismiss();
+          },
+          onDismissEarlyRelease: () => {
+            pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
+            dismissEarlyRelease();
+          }
+        }
+      : undefined
   };
 
   const onMenu = () => {
@@ -703,6 +757,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             : undefined
         }
         onBridgeChange={setPieceBridge}
+        onWritingChange={setWritingId}
         onMenu={onMenu}
         inFocus={inFocus}
         onFocusChange={(focus) => {
@@ -715,7 +770,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     })();
 
   const search = searchOpen && (
-    <SearchDialog wide={wide} recent={recent} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
+    <SearchDialog wide={wide} recent={recent.slice(0, 5)} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
   );
 
   // Phone: the part of the screen actually showing (the keyboard can cover the rest).
@@ -725,9 +780,9 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // the PieceView and TipTap editor instance across the 1200px breakpoint and Focus mode.
   const useTrack = !wide;
   const effectivePos: PhonePos = inFocus ? focusPos : pos;
-  const order: PhonePos[] = pieceShown ? ["menu", "page", "panel"] : ["menu", "page"];
+  const order: PhonePos[] = pieceShown && !choosing ? ["menu", "page", "panel"] : ["menu", "page"];
   const readerShown = !wide && view.kind === "piece" && tabs.length > 0;
-  const desktopPanelShown = wide && pieceShown && (!inFocus ? shell.panelVisible : focusReader ? !!focusLayout?.panelVisible : focusPos === "panel");
+  const desktopPanelShown = wide && !choosing && pieceShown && (!inFocus ? shell.panelVisible : focusReader ? !!focusLayout?.panelVisible : focusPos === "panel");
   const effectiveMenuVisible = wide && !inFocus && menuVisible;
 
   const onPointerDown = (e: PointerEvent) => {
@@ -853,7 +908,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
             >
               <Sidebar phone {...sidebarProps} onClose={() => setPos("page")} />
             </div>
-            <div inert={effectivePos !== "panel"} className="h-full">
+            <div inert={effectivePos !== "panel" || choosing} className="h-full">
               <EchoesPanel
                 key={echoesPieceId ?? "none"}
                 touring={!!tour}
@@ -910,6 +965,65 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         >
           <Sidebar {...sidebarProps} onClose={shell.closeMenu} />
         </div>
+      )}
+      {(recentLoading || tourInMargin || earlyReleaseInMargin || recentByStyle.length > 0) && (
+        <aside
+          aria-label={recentByStyle.length === 0 ? (recentLoading ? "Recent drafts" : tourInMargin ? "Getting started" : "Early release") : undefined}
+          aria-labelledby={recentByStyle.length > 0 ? "where-you-left-off" : undefined}
+          inert={searchOpen || historyOpen}
+          className="fixed top-14 right-0 bottom-3 z-20 flex w-[var(--sheet-width)] flex-col overflow-hidden px-3 pt-4 pb-4"
+        >
+          {recentLoading && (
+            <div className="min-h-0 grow pb-3">
+              <RecentWritingSkeleton />
+            </div>
+          )}
+          {!recentLoading && recentByStyle.length > 0 && (
+            <FadeScroll scrollbar="scrolling" className="-mx-3 min-h-0 grow px-3 pb-3">
+              <MenuLabel><span id="where-you-left-off">Where you left off</span></MenuLabel>
+              <div className="mt-0.5 flex flex-col gap-3.5">
+                {recentByStyle.map(({ style, items }) => (
+                  <section key={style} aria-labelledby={`recent-${style}`}>
+                    <div className="flex items-center gap-3 px-3 py-1.5 text-[0.875rem] font-medium text-ink">
+                      <span className="flex w-4 shrink-0 justify-center text-ink-muted">
+                        <StyleIcon style={style} size={15} />
+                      </span>
+                      <h3 id={`recent-${style}`} className="m-0 min-w-0 grow text-[0.875rem] font-medium leading-5 text-ink">{STYLE_PLURAL[style]}</h3>
+                      <MenuCount>{items.length}</MenuCount>
+                    </div>
+                    <ul className="m-0 mt-0.5 ml-[19px] flex list-none flex-col gap-0.5 border-l border-line pl-2">
+                      {items.map((item) => (
+                        <li key={item.id}>
+                          <MenuRow href={pieceAddress(item.id)} onClick={() => openPiece(item.id)} className="min-h-8 wide:min-h-8">
+                            <span className="block truncate font-serif text-[0.875rem] leading-5">{item.title?.trim() || item.lines.find((line) => line.trim()) || "Untitled"}</span>
+                          </MenuRow>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </FadeScroll>
+          )}
+          {(tourInMargin || earlyReleaseInMargin) && (
+            <div className="mt-auto shrink-0">
+              <MarginNotices
+                showTour={tourInMargin}
+                showEarlyRelease={earlyReleaseInMargin}
+                withTopDivider={recentLoading || recentByStyle.length > 0}
+                onTour={() => visit("styles")}
+                onDismissTour={() => {
+                  pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                  dismiss();
+                }}
+                onDismissEarlyRelease={() => {
+                  pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                  dismissEarlyRelease();
+                }}
+              />
+            </div>
+          )}
+        </aside>
       )}
       {wide && (
         <div

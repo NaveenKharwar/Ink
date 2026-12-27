@@ -1,39 +1,47 @@
 import type { PieceStyle } from "@ink/schemas";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "../ui/Button";
+import { ConnectionsMark } from "./ConnectionsMark";
+import { SearchIcon } from "./icons";
 
 /**
  * Each style's art, in layers of the same size so they line up: the still `painting`, and an
- * optional cut-out `piece` (the flower, the lamp's flame, the cup) that moves on hover. `at` is
- * where the moving part sits, in % of the picture (the flower's stem base, the flame, the cup's
- * rim). Motion on hover: Poem's flower sways in the air, Story's lamp flickers and glows,
- * Notes' cup lets out steam. The painting under a moving cut-out is painted without it (the
- * empty pot, the unlit lamp), so nothing is doubled.
+ * optional cut-out `piece` (the flower, the lamp's flame, the cup) that moves gently. `at` is
+ * where the moving part sits, in % of the picture.
  */
 type Art = { painting: string; piece?: string; motion: "sway" | "flicker" | "steam"; at: { x: number; y: number } };
-export const STYLES: Array<{ value: PieceStyle; label: string; hint: string; art: Art }> = [
+export const STYLES: Array<{ value: PieceStyle; label: string; hint: string; start: string; art: Art }> = [
   {
     value: "poem",
     label: "Poem",
     hint: "Lines and stanzas",
+    start: "Start a poem",
     art: { painting: "/styles/poem.webp", piece: "/styles/poem-flower.webp", motion: "sway", at: { x: 51, y: 61 } }
   },
   {
     value: "story",
     label: "Story",
-    hint: "Paragraphs, like a book · /",
+    hint: "Indented paragraphs",
+    start: "Start a story",
     art: { painting: "/styles/story.webp", piece: "/styles/story-flame.webp", motion: "flicker", at: { x: 49.5, y: 58 } }
   },
-  { value: "notes", label: "Notes", hint: "Headings, lists, links · /", art: { painting: "/styles/notes.webp", motion: "steam", at: { x: 50, y: 58 } } }
+  {
+    value: "notes",
+    label: "Notes",
+    hint: "Headings and lists",
+    start: "Start a note",
+    art: { painting: "/styles/notes.webp", motion: "steam", at: { x: 50, y: 58 } }
+  }
 ];
 
-// The picture on a card: the painting, the moving cut-out, and what code adds on top (the
-// lamp's glow, the cup's steam). Everything moves only while the card is hovered or focused.
-function StyleArt({ art }: { art: Art }) {
+function StyleThumbArt({ art }: { art: Art }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span aria-hidden="true" className="style-card-art" />;
   const at = { "--at-x": `${art.at.x}%`, "--at-y": `${art.at.y}%` } as React.CSSProperties;
   return (
     <span aria-hidden="true" className={`style-card-art motion-${art.motion}`} style={at}>
-      <img src={art.painting} alt="" />
-      {art.piece && <img src={art.piece} alt="" className="style-card-piece" />}
+      <img src={art.painting} decoding="async" fetchPriority="high" onError={() => setFailed(true)} alt="" className="block h-full w-full object-cover" />
+      {art.piece && <img src={art.piece} decoding="async" onError={() => setFailed(true)} alt="" className="style-card-piece pointer-events-none absolute inset-0 block h-full w-full object-cover" />}
       {art.motion === "flicker" && <span className="style-card-glow" />}
       {art.motion === "steam" && (
         <svg className="style-card-steam" viewBox="0 0 60 90" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
@@ -46,162 +54,173 @@ function StyleArt({ art }: { art: Art }) {
   );
 }
 
-// How long the cards take to fade once the writer starts (instant with reduced motion).
-const FADE_MS = 300;
+export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onPick: (style: PieceStyle) => void }) {
+  const [selected, setSelected] = useState<PieceStyle | null>(null);
+  const [notice, setNotice] = useState("");
+  const drawer = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const current = STYLES.find(({ value }) => value === selected);
 
-type Props = {
-  shown: boolean;
-  wide: boolean;
-  scrollArea?: RefObject<HTMLDivElement | null>;
-  /** Writes in this style now (a tapped card, or the tapped stage). */
-  onPick: (style: PieceStyle) => void;
-  /** Narrow rows: the style the stage shows, and so the one typing makes. */
-  selected: PieceStyle;
-  onSelect: (style: PieceStyle) => void;
-};
-
-// Under "Start writing…" on a blank page: the three ways to write. Picking one sets the
-// piece's style; typing straight away writes in the selected one (a poem until another is
-// chosen). The cards fade out after the first word. Each is tall and unboxed: its frame melts
-// into the page toward the top, and it stays quiet until hovered, when it shows fully and its
-// painting moves gently (see .style-card).
-export function StyleCards({ shown, wide, scrollArea, onPick, selected, onSelect }: Props) {
-  // Stay in the page while fading out, then leave it.
-  const [present, setPresent] = useState(shown);
-  useEffect(() => {
-    if (shown) return setPresent(true);
-    const t = setTimeout(() => setPresent(false), FADE_MS);
-    return () => clearTimeout(t);
-  }, [shown]);
-  const box = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(!wide);
-  const [room, setRoom] = useState<number>();
+  // Keep the choices in view when the paper shrinks or the preview grows.
   useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    let observedEditor: HTMLDivElement | null = null;
-    const measure = () => {
-      setNarrow(el.clientWidth < ROW_MIN_PX);
-      const editor = scrollArea?.current;
-      if (!editor) return;
-      if (editor !== observedEditor) {
-        if (observedEditor) observer.unobserve(observedEditor);
-        observer.observe(editor);
-        observedEditor = editor;
+    const root = drawer.current;
+    const panel = sheet.current;
+    if (!root || !panel) return;
+    if (notice) {
+      root.scrollTop = 0;
+      return;
+    }
+    const align = () => {
+      const available = root.clientHeight - parseFloat(getComputedStyle(root).paddingTop);
+      if (panel.clientHeight <= available) {
+        root.scrollTop = root.scrollHeight;
+      } else if (!panel.contains(document.activeElement)) {
+        root.scrollTop = root.scrollHeight - panel.offsetHeight;
       }
-      // Measure from the end of the preceding content, independent of the picker margin and scroll position.
-      const margin = parseFloat(getComputedStyle(el).marginTop);
-      const top = el.getBoundingClientRect().top - margin + editor.scrollTop;
-      const bottom = Math.min(editor.getBoundingClientRect().bottom, window.innerHeight);
-      setRoom(Math.max(0, Math.floor(bottom - top)));
     };
-    let frame = 0;
-    const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
-    };
-    const observer = new ResizeObserver(schedule);
-    observer.observe(el);
-    if (el.parentElement) observer.observe(el.parentElement);
-    measure();
-    window.addEventListener("resize", measure);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [present, scrollArea]);
-  if (!present) return null;
+    align();
+    const resize = new ResizeObserver(align);
+    resize.observe(root);
+    resize.observe(panel);
+    return () => resize.disconnect();
+  }, [selected, notice]);
 
-  const fade = `transition-opacity duration-300 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`;
+  // Leave shortcuts, title editing, menus and the clipboard contents alone.
+  useEffect(() => {
+    const onInput = (event: KeyboardEvent | ClipboardEvent | CompositionEvent) => {
+      const root = drawer.current;
+      if (!root || event.defaultPrevented || root.closest("[inert]")) return;
+      if (event.target !== document.body && !root.contains(event.target as Node)) return;
+      if (document.querySelector('[role="dialog"], dialog[open], [role="menu"], [role="listbox"]')) return;
+      if (event instanceof KeyboardEvent) {
+        if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+        if (event.key === "Escape" && current) {
+          event.preventDefault();
+          root.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+          setSelected(null);
+          setNotice("");
+          return;
+        }
+        // A space in an attempted sentence must not activate the focused button.
+        if (notice && event.key === " ") event.preventDefault();
+        if (event.key.length !== 1 || event.key === " ") return;
+      }
+      const action = current?.start ?? "Choose a style";
+      setNotice(event.type === "paste" ? action + ", then paste again." : action + " before typing.");
+    };
+    document.addEventListener("keydown", onInput);
+    document.addEventListener("paste", onInput);
+    document.addEventListener("compositionstart", onInput);
+    return () => {
+      document.removeEventListener("keydown", onInput);
+      document.removeEventListener("paste", onInput);
+      document.removeEventListener("compositionstart", onInput);
+    };
+  }, [current, notice]);
+
   return (
-    <div ref={box} role="group" aria-label="How do you want to write?" inert={!shown}
-      className={`style-picker ${fade}`} data-compact={room !== undefined && room < 335}
-      style={room === undefined ? undefined : { "--picker-room": `${room}px` } as React.CSSProperties}>
-      {narrow ? (
-        <StyleStage selected={selected} onSelect={onSelect} onPick={onPick} />
-      ) : (
-        <div className={`style-picker-row grid grid-cols-3 ${wide ? "gap-5" : "gap-3"}`}>
-          {STYLES.map((s) => (
-            <button key={s.value} type="button" onClick={() => onPick(s.value)} className={`${cardClass} relative bg-transparent`}>
-              <StyleCardFace style={s} />
+    <div className="style-start" data-focus={inFocus} ref={drawer}>
+      <div className="style-preview" role="status">
+        {notice ? <p className="m-0 font-sans text-[13px] leading-[1.55] text-ink-muted">{notice}</p> : (
+          <>
+            {selected === null && (
+              <ul className="m-0 mx-auto flex max-w-[340px] list-none flex-col gap-3.5 p-0 font-sans text-[12px] leading-[1.45] text-ink-muted">
+                <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 items-center justify-center text-ink-muted" aria-hidden="true">
+                    <SearchIcon size={14} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-medium text-ink-muted">
+                      <span>Search</span>
+                      <kbd className="hidden font-sans text-[11px] font-normal tracking-[0.01em] text-ink-muted wide:[@media(pointer:fine)]:inline">
+                        · {typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K"}
+                      </kbd>
+                    </div>
+                    <p className="mt-0.5 mb-0 font-normal text-ink-muted">
+                      <span className="hidden wide:[@media(pointer:fine)]:inline">Find by word or meaning, in any language</span>
+                      <span className="inline wide:[@media(pointer:fine)]:hidden">Open the menu to search in any language</span>
+                    </p>
+                  </div>
+                </li>
+                <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 items-center justify-center font-mono text-[13px] leading-none text-ink-muted" aria-hidden="true">/</span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-ink-muted">Slash commands</div>
+                    <p className="mt-0.5 mb-0 font-normal text-ink-muted">
+                      <span className="hidden wide:[@media(pointer:fine)]:inline">Type / in Story or Notes for headings and lists</span>
+                      <span className="inline wide:[@media(pointer:fine)]:hidden">Tap / in Story or Notes for headings and lists</span>
+                    </p>
+                  </div>
+                </li>
+                <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 items-center justify-center text-ink-muted" aria-hidden="true">
+                    <ConnectionsMark state="rest" size={14} tone="muted" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-ink-muted">Echoes</div>
+                    <p className="mt-0.5 mb-0 font-normal text-ink-muted">
+                      <span className="hidden wide:[@media(pointer:fine)]:inline">Open while writing to see related pieces</span>
+                      <span className="inline wide:[@media(pointer:fine)]:hidden">Tap while writing to see related pieces</span>
+                    </p>
+                  </div>
+                </li>
+              </ul>
+            )}
+            {selected === "poem" && (
+              <p className="m-0 border-l-[3px] border-stanza pl-5 font-sans text-[13px] leading-[1.6] text-ink-muted">
+                Enter starts a new line.<br />A blank line starts a new stanza.
+              </p>
+            )}
+            {selected === "story" && (
+              <div className="border-l border-line pl-4 font-sans text-[13px] leading-[1.6] text-ink-muted">
+                <p className="m-0">Enter starts a new paragraph.</p>
+                <p className="m-0 indent-[1.5em]">The first line indents like this.</p>
+              </div>
+            )}
+            {selected === "notes" && (
+              <div className="border-l border-line pl-4 font-sans text-[13px] leading-[1.6] text-ink-muted">
+                <p className="m-0 font-medium">Type / to add</p>
+                <ul className="m-0 mt-0.5 list-disc pl-[1.4em]">
+                  <li>Headings and lists</li>
+                  <li>Pictures and quotes</li>
+                </ul>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      <div className="style-drawer" ref={sheet} onPointerDown={(event) => event.stopPropagation()}>
+        <h2 tabIndex={-1} data-style-heading="" className="font-display text-[1.1875rem] leading-[1.3] font-normal text-balance text-ink">What are you writing?</h2>
+        <div className="style-choices" role="group" aria-label="How do you want to write?">
+          {STYLES.map(({ value, label, hint, art }) => (
+            <button
+              key={value}
+              type="button"
+              className="style-card"
+              aria-pressed={value === selected}
+              onFocus={() => setNotice("")}
+              onClick={() => {
+                setNotice("");
+                setSelected(value === selected ? null : value);
+              }}
+            >
+              <StyleThumbArt art={art} />
+              {value === selected && <span aria-hidden="true" className="style-check">✓</span>}
+              <span className="style-caption">
+                <span className="style-name">{label}</span>
+                <span className="style-hint">{hint}</span>
+              </span>
             </button>
           ))}
         </div>
-      )}
-    </div>
-  );
-}
-
-// The narrowest the three cards may sit side by side: about 200px each. Anything narrower (a
-// phone, or a desktop page squeezed by the menu and the panel) gets the stage and windows.
-const ROW_MIN_PX = 600;
-
-const cardClass =
-  "style-card flex cursor-pointer flex-col rounded-md border-0 p-0 text-left text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-
-function StyleCardFace({ style }: { style: (typeof STYLES)[number] }) {
-  return (
-    <>
-      <StyleArt art={style.art} />
-      <span className="style-card-label block px-4 pb-4">
-        <span className="block font-display text-[20px] leading-[26px]">{style.label}</span>
-        <span className="mt-0.5 block text-[13px] leading-[18px] text-ink-muted">{style.hint}</span>
-      </span>
-    </>
-  );
-}
-
-// Narrow rows: today's card is the stage, one painting whole with its own motion playing; the
-// three styles sit under it as small arched windows.
-// Tapping a window crossfades the stage to that style; tapping the stage writes in it.
-function StyleStage({ selected, onSelect, onPick }: Pick<Props, "selected" | "onSelect" | "onPick">) {
-  return (
-    <div>
-      <div className="style-picker-stage relative">
-        {STYLES.map((s) => {
-          const on = s.value === selected;
-          return (
-            <button
-              key={s.value}
-              type="button"
-              tabIndex={on ? 0 : -1}
-              aria-hidden={!on || undefined}
-              onClick={() => onPick(s.value)}
-              className={`${cardClass} absolute inset-0 transition-opacity duration-[420ms] motion-reduce:transition-none ${
-                on ? "is-live opacity-100" : "pointer-events-none opacity-0"
-              }`}
-            >
-              <StyleCardFace style={s} />
-            </button>
-          );
-        })}
-      </div>
-      <div className="style-picker-windows grid grid-cols-3">
-        {STYLES.map((s) => {
-          const on = s.value === selected;
-          return (
-            <button
-              key={s.value}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onSelect(s.value)}
-              className={`flex min-h-11 cursor-pointer flex-col items-center gap-2 border-0 bg-transparent px-0 pt-1 pb-0 font-display text-[15px] transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                on ? "text-ink" : "text-ink-muted"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`style-picker-window block overflow-hidden rounded-t-[36px] rounded-b-lg outline-accent transition-[opacity,outline-width] duration-200 motion-reduce:transition-none ${
-                  on ? "opacity-100 outline-2 outline-offset-[3px]" : "opacity-[.72] outline-0"
-                }`}
-              >
-                <img src={s.art.painting} alt="" className="block h-full w-full object-cover" />
-              </span>
-              {s.label}
-            </button>
-          );
-        })}
+        <div className="style-action" data-selected={Boolean(current)}>
+          <span className="style-action-note text-[12.5px] text-ink-muted">You can switch anytime</span>
+          {current && (
+            <Button look="main" className="style-action-button" onFocus={() => setNotice("")} onClick={() => onPick(current.value)}>
+              {current.start}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

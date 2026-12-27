@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { Locator } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 const sample = fileURLToPath(new URL("../../api/bruno/4 Pictures/sample.jpg", import.meta.url));
 
@@ -19,6 +19,7 @@ async function visibleArea(frame: Locator) {
 test("a saved cover keeps the crop frame across screen sizes and reopens with the same crop", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
+  await chooseStyle(page, "Poem");
   await page.locator(".ProseMirror").click();
   await page.keyboard.type("A piece with a cover");
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);

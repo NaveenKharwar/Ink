@@ -1,15 +1,10 @@
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 test("rough sheet gestures do not move the phone to the menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 });
   await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
-  const styles = page.getByRole("group", { name: "How do you want to write?" });
-  const notesWindow = styles.locator("button[aria-pressed]").filter({ hasText: "Notes" });
-  if (await notesWindow.count()) {
-    await notesWindow.click();
-    await styles.getByRole("button", { name: /^Notes .+/ }).click();
-  } else await styles.getByRole("button", { name: /^Notes/ }).click();
+  await chooseStyle(page, "Notes");
   const editor = page.locator(".ProseMirror");
   await expect(editor).toHaveAttribute("spellcheck", "true");
   await editor.fill("A note");

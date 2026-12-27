@@ -37,3 +37,15 @@ export async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveTitle(/Writing, Ink/, { timeout: 20_000 });
 }
+
+export async function chooseStyle(page: Page, style: "Poem" | "Story" | "Notes") {
+  const drawer = page.getByRole("group", { name: "How do you want to write?" });
+  const card = drawer.getByRole("button", { name: new RegExp("^" + style + " ") });
+  await card.click();
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("textbox", { name: "Your writing" })).toHaveCount(0);
+  const start = { Poem: "Start a poem", Story: "Start a story", Notes: "Start a note" };
+  await page.getByRole("button", { name: start[style], exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Your writing" })).toBeFocused();
+  await expect(drawer).toHaveCount(0);
+}

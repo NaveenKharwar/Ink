@@ -32,12 +32,13 @@ type Props = {
   onLanguage: (language: PieceLanguage) => void;
   /** The piece's writing style, switchable any time; null while the blank page offers the cards. */
   style: PieceStyle | null;
+  previewStyles?: boolean;
   onStyle: (style: PieceStyle) => void;
   save: SaveState;
   /** Echoes is open (the mark stays put, joined). */
   panelOpen: boolean;
   /** Opens the panel, or closes it if it is open. */
-  onPanelToggle: () => void;
+  onPanelToggle?: () => void;
   /** Piece history tab is open in the right panel (desktop icon state). */
   historyOpen?: boolean;
   /** Opens or toggles the History tab on desktop when the piece exists on the server. */
@@ -64,6 +65,7 @@ export function TopBar({
   language,
   onLanguage,
   style,
+  previewStyles,
   onStyle,
   save,
   panelOpen,
@@ -77,7 +79,7 @@ export function TopBar({
   onFocus
 }: Props) {
   return (
-    <div className={`flex shrink-0 items-center justify-between gap-2 ${!wide || !hasCover ? "border-b border-line" : ""} ${wide ? "h-14 pr-4 pl-4" : "h-[52px] pr-1.5 pl-1"}`}>
+    <div className={`flex shrink-0 items-center justify-between gap-2 ${!wide || !hasCover ? "border-b border-line" : ""} ${wide ? "h-14 pr-4 pl-4" : "writing-header h-[52px] pr-1.5 pl-1"}`}>
       <div className={`flex min-w-0 flex-1 items-center ${wide ? "gap-2.5" : "gap-1.5"}`}>
         {showMenuButton && (
           <button type="button" onClick={onMenu} aria-label="Open menu" className={`touch-44 h-10 w-10 shrink-0 ${iconButton}`}>
@@ -100,7 +102,7 @@ export function TopBar({
         )}
         {wide && !note && dates && <span className="min-w-0 truncate pl-1 text-[13px] text-ink-muted">{dates}</span>}
       </div>
-      <div className={`flex shrink-0 items-center text-[13px] text-ink-muted ${wide ? "gap-2" : "gap-1"}`}>
+      <div className={`flex shrink-0 items-center text-[13px] text-ink-muted ${wide ? "gap-2" : "gap-[6px]"}`}>
         {wide && save !== "idle" && (
           <>
             <span aria-live="polite">{SAVE_LONG[save]}</span>
@@ -109,16 +111,17 @@ export function TopBar({
             </span>
           </>
         )}
-        {style && (
+        {(style || previewStyles) && (
           <Dropdown
             label="Writing style"
             tourTarget="styles"
             value={style}
             options={STYLES}
             onChange={onStyle}
+            restoreFocusOnPick={previewStyles ?? false}
             placement="down"
             align="end"
-            display={<span className="font-medium text-ink">{STYLES.find((s) => s.value === style)?.label}</span>}
+            display={<span className="font-medium text-ink">{STYLES.find((s) => s.value === style)?.label ?? "Style"}</span>}
           />
         )}
         {/* Phone: the tool bar has no room for the language, so it is chosen here, shown short. */}
@@ -150,7 +153,7 @@ export function TopBar({
             <HistoryIcon />
           </button>
         )}
-        <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} />
+        {onPanelToggle && <ConnectionsButton open={panelOpen} onToggle={onPanelToggle} />}
         {onFocus && (
           <button
             type="button"
@@ -209,7 +212,7 @@ function PieceName({
           cancelled.current = false;
           setEditing(true);
         }}
-        className="touch-44 min-w-0 cursor-text truncate rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-ink decoration-line-strong underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="touch-44 min-w-0 cursor-text truncate rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-ink decoration-ink-subtle underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {shown}
       </button>

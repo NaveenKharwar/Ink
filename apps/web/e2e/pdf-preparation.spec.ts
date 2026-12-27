@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { optimizePdf } from "../src/writing/preparePdf";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 test("a writer inspects split and compressed copies before saving", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -130,7 +130,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(page.getByRole("button", { name: "Open Study source compressed.pdf", exact: true })).toBeVisible();
 
   await page.goto("/");
-  await page.getByRole("button", { name: /Notes.*Headings/ }).click();
+  await chooseStyle(page, "Notes");
   await addBlock();
   await page.getByRole("button", { name: "Saved PDFs" }).click();
   const source = page.getByRole("button", { name: "Study source.pdf", exact: true });

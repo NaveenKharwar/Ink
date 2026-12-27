@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 const token = (page: Page) =>
   page.evaluate(() => {
@@ -15,6 +15,7 @@ test("an open piece shows its dates: in the top bar on desktop, at the foot of E
   await signIn(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
+  await chooseStyle(page, "Poem");
   await page.locator(".ProseMirror").click();
   await page.keyboard.type(`A dated piece ${Date.now()}`);
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);

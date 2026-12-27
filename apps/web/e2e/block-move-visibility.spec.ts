@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 async function samplePdf() {
   const pdf = await PDFDocument.create();
@@ -13,7 +13,7 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
-  await page.getByRole("button", { name: /Notes.*Headings/ }).click();
+  await chooseStyle(page, "Notes");
   await page.locator(".ProseMirror").fill("A paragraph before the PDF");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/pdf");
@@ -98,7 +98,7 @@ test("moving writing blocks keeps them clear of the formatting toolbar", async (
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
-  await page.getByRole("button", { name: /Notes.*Headings/ }).click();
+  await chooseStyle(page, "Notes");
   const editor = page.locator(".ProseMirror");
   await editor.fill(Array.from({ length: 35 }, (_, i) => `Move visibility line ${i + 1}`).join("\n"));
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);

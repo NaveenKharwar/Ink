@@ -7,13 +7,14 @@ type Props = {
   hovered?: boolean;
   cue?: boolean;
   size?: number;
+  tone?: "accent" | "muted";
 };
 
 // The mark for Echoes: three accent ink-drop dots joined by hairline threads.
 // Still at rest after a single 2.4s cue when closed or entering Focus mode; on pointer
 // hover (when reduced motion is off), the three corners orbit in 3D perspective;
 // pressed or open settles at -12°.
-export function ConnectionsMark({ state, hovered = false, cue = false, size = 28 }: Props) {
+export function ConnectionsMark({ state, hovered = false, cue = false, size = 28, tone = "accent" }: Props) {
   const joined = isJoined(state);
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const orbiting = (state === "hover" || (hovered && state !== "press") || (cue && !joined)) && !reduced;
@@ -46,7 +47,7 @@ export function ConnectionsMark({ state, hovered = false, cue = false, size = 28
       viewBox="0 0 24 24"
       aria-hidden="true"
       style={{ transformOrigin: "50% 56%" }}
-      className={`text-accent transition-transform duration-[480ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+      className={`${tone === "muted" ? "text-ink-muted" : "text-accent"} transition-transform duration-[480ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         joined ? "-rotate-12" : "rotate-0"
       }`}
     >

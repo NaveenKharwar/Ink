@@ -6,6 +6,7 @@ import { FadeScroll } from "../ui/FadeScroll";
 import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
 import { MenuCount, MenuDivider, MenuFoot, MenuLabel, MenuRow } from "../ui/MenuRow";
 import { ChevronIcon, CloseIcon, DocumentIcon, FolderIcon, PencilIcon, SearchIcon, SeasonIcon } from "./icons";
+import { MarginNotices } from "./MarginNotices";
 
 // Which screen is open. "write" is a new page (the only time Write is marked); "piece" is a saved
 // piece, marked by its season instead.
@@ -15,7 +16,6 @@ export type SeasonLink = { key: string; label: string; divider: string | null; c
 
 type Props = {
   phone?: boolean;
-  invitation?: { start: () => void; dismiss: () => void } | undefined;
   /** Who is signed in: the pen name, else the email. */
   name: string;
   screen: Screen;
@@ -40,11 +40,17 @@ type Props = {
   onSeason: (key: string) => void;
   onFilter: (status: PieceStatus) => void;
   onProfile: () => void;
+  notices?: {
+    showTour: boolean;
+    showEarlyRelease: boolean;
+    onTour: () => void;
+    onDismissTour: () => void;
+    onDismissEarlyRelease: () => void;
+  };
 };
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const YEARS_KEY = "ink-menu-years";
-const EARLY_RELEASE_DISMISSED_KEY = "ink-early-release-dismissed";
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 const MOD_KEY = isMac ? "⌘" : "Ctrl";
 
@@ -64,13 +70,6 @@ export function Sidebar(props: Props) {
   const { phone = false, name, screen, seasons, activeSeason, activeFilter, counts, loaded, failed = false, onRetry, onClose, onSearch, onWrite, onAll, onPictures, onSeason, onFilter, onProfile } = props;
   const [openYears, setOpenYears] = useState(readOpenYears);
   const [justOpenedYear, setJustOpenedYear] = useState<string | null>(null);
-  const [showEarlyRelease, setShowEarlyRelease] = useState(() => {
-    try {
-      return localStorage.getItem(EARLY_RELEASE_DISMISSED_KEY) !== "1";
-    } catch {
-      return true;
-    }
-  });
   useEffect(() => {
     try {
       localStorage.setItem(YEARS_KEY, JSON.stringify(openYears));
@@ -278,45 +277,12 @@ export function Sidebar(props: Props) {
         )}
       </FadeScroll>
 
-      {showEarlyRelease && (
-        <div className="shrink-0">
-          <MenuDivider className="mb-2.5" />
-          <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-            <div className="min-w-0">
-              <div className="text-[13.5px] font-medium text-ink">Early release</div>
-              <div className="text-[12px] leading-4 text-ink-muted">All current features are free to use.</div>
-            </div>
-            <button type="button" aria-label="Dismiss early release note" onClick={(event) => {
-              event.currentTarget.closest("nav")?.querySelector<HTMLElement>('[href="/profile"]')?.focus();
-              setShowEarlyRelease(false);
-              try { localStorage.setItem(EARLY_RELEASE_DISMISSED_KEY, "1"); } catch { /* Storage may be unavailable. */ }
-            }} className={`touch-44 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:text-ink ${focusRing}`}>
-              <CloseIcon />
-            </button>
-          </div>
+      {/* Secondary notices (when right margin is hidden below 1200px) and the Profile row. */}
+      {props.notices && (props.notices.showTour || props.notices.showEarlyRelease) && (
+        <div className="shrink-0 bg-sheet pt-1">
+          <MarginNotices withTopDivider {...props.notices} />
         </div>
       )}
-
-      {props.invitation && (
-        <div className="shrink-0">
-          <MenuDivider className="mb-2.5" />
-          <div className="flex items-center justify-between gap-1 rounded-md px-2 py-1.5 hover:bg-row-hover">
-            <button type="button" onClick={props.invitation.start}
-              className={`flex min-h-11 min-w-0 grow cursor-pointer flex-col justify-center rounded-md border-0 bg-transparent p-0 text-left wide:min-h-0 ${focusRing}`}>
-              <span className="text-[13.5px] font-medium text-ink">Take a quick tour</span>
-              <span className="text-[12px] leading-4 text-ink-muted">5 quiet stops · 1 min</span>
-            </button>
-            <button type="button" aria-label="Dismiss tour invitation" onClick={(event) => {
-              event.currentTarget.closest("nav")?.querySelector<HTMLElement>('[href="/profile"]')?.focus();
-              props.invitation?.dismiss();
-            }} className={`touch-44 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:text-ink ${focusRing}`}>
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* The way to the profile: quiet monogram, the writer's name, "Profile" under it, and a chevron. */}
       <MenuFoot>
         <MenuRow
           href={PROFILE}

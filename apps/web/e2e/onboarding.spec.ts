@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 const url = process.env.SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -57,9 +57,15 @@ async function openMenu(page: Page) {
 test("a returning writer can replay from Notebook without changing the piece or the Echoes preference", async ({ page, problems }) => {
   await signIn(page);
   const mark = button(page, "Show echoes");
-  await expect(mark).toHaveAttribute("aria-pressed", "false");
+  await expect(mark).toHaveCount(0);
+  await chooseStyle(page, "Poem");
+  await expect(mark).toHaveAttribute("aria-pressed", "true");
   await mark.click();
   await page.reload();
+  await expect(mark).toHaveCount(0);
+  await chooseStyle(page, "Poem");
+  await expect(mark).toHaveAttribute("aria-pressed", "false");
+  await mark.click();
   await expect(mark).toHaveAttribute("aria-pressed", "true");
   const editor = page.locator(".ProseMirror");
   await editor.fill("A temporary browser test");
@@ -186,13 +192,14 @@ test.describe("local writer journeys", () => {
     await button(page, "Open your first page").click();
     await expect(button(page, "Open menu")).toBeInViewport();
     await page.goForward();
-    await expect(page.locator(".ProseMirror")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeVisible();
     await expect(page.locator("#notebook-pen-name")).toHaveCount(0);
     await page.goBack();
-    await expect(page.locator(".ProseMirror")).toBeVisible();
-    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeVisible();
+    await expect(button(page, "Show echoes")).toHaveCount(0);
     await expect(button(page, /Take a quick tour/)).not.toBeInViewport();
     await openMenu(page);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toBeVisible();
     await expect(page.getByRole("link", { name: "Mira Profile" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "saffron");
     await expect(folio(page, 1)).toHaveCount(0);
@@ -217,6 +224,8 @@ test.describe("local writer journeys", () => {
     await button(page, "Focus").click();
     await expect(button(page, "Exit focus")).toBeVisible();
     await button(page, "Start writing").click();
+    await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeFocused();
+    await chooseStyle(page, "Notes");
     await expect(page.locator(".ProseMirror")).toBeFocused();
     await page.reload();
     await openMenu(page);
@@ -226,6 +235,7 @@ test.describe("local writer journeys", () => {
   });
 
   test("starter content imports with progress bar and opens All writing on Start", async ({ page, problems }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     const user = { email: randomUUID() + "@ci.test", password: randomUUID(), email_confirm: true };
     const { id } = await fixture("users", user);
     await password(page, user.email, user.password);
@@ -242,6 +252,16 @@ test.describe("local writer journeys", () => {
     await expect(page.getByText("The Ferryman’s Lantern")).toBeVisible();
     await expect(page.getByText("Welcome to Ink")).toBeVisible();
     expect(await page.evaluate((writer) => localStorage.getItem("ink:panel-open:" + writer), id)).toBe("1");
+    const open = button(page, "Open menu");
+    if (await open.isVisible()) await open.click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Write", exact: true }).click();
+    const margin = page.getByRole("complementary", { name: "Where you left off" });
+    await expect(margin.getByRole("region", { name: "Notes" })).toBeInViewport();
+    const invitation = margin.getByRole("button", { name: /Take a quick tour/ });
+    await expect(invitation).toBeInViewport();
+    await expect(button(page, /Take a quick tour/)).toHaveCount(1);
+    await invitation.click();
+    await expect(folio(page, 1)).toBeFocused();
     expect(problems).toEqual([]);
   });
 
@@ -254,15 +274,22 @@ test.describe("local writer journeys", () => {
     await password(page, first.email, first.password);
     await page.locator("#notebook-pen-name").fill("First");
     await button(page, "Skip to writing").click();
-    await expect(button(page, /Take a quick tour/)).toBeInViewport();
-    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
+    const tourMargin = page.getByRole("complementary", { name: "Getting started" });
+    const desktopTour = tourMargin.getByRole("button", { name: /Take a quick tour/ });
+    await expect(desktopTour).toBeInViewport();
+    await expect(button(page, /Take a quick tour/)).toHaveCount(1);
+    await expect(button(page, "Show echoes")).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("ink-menu-open"))).toBeNull();
     await button(page, "Close menu").click();
     await page.reload();
     await expect(button(page, "Open menu")).toBeInViewport();
-    await button(page, "Show echoes").click();
+    await expect(desktopTour).toBeInViewport();
+    await tourMargin.getByRole("button", { name: "Dismiss tour invitation" }).click();
+    await expect(desktopTour).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeFocused();
+    await chooseStyle(page, "Story");
+    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "true");
     await openMenu(page);
-    await button(page, "Dismiss tour invitation").click();
     await page.reload();
     await expect(page.getByRole("link", { name: "First Profile" })).toBeVisible();
     await expect(button(page, /Take a quick tour/)).toHaveCount(0);
@@ -277,8 +304,8 @@ test.describe("local writer journeys", () => {
     await password(page, second.email, second.password);
     await expect(page.locator("#notebook-pen-name")).toHaveValue("");
     await button(page, "Skip to writing").click();
-    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
-    await button(page, /Take a quick tour/).click();
+    await expect(button(page, "Show echoes")).toHaveCount(0);
+    await desktopTour.click();
     await button(page, "Skip").click();
     await expect(folio(page, 1)).toHaveCount(0);
     await page.goto("/profile");
@@ -316,11 +343,12 @@ test.describe("local writer journeys", () => {
     await expect(folio(page, 4)).toBeVisible();
     await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "true");
     await button(page, "Exit tour").click();
-    await expect(button(page, "Show echoes")).toHaveAttribute("aria-pressed", "false");
+    await expect(button(page, "Show echoes")).toHaveCount(0);
     expect(await page.evaluate((writer) => localStorage.getItem("ink:panel-open:" + writer), id)).toBeNull();
     const device = await browser.newPage({ baseURL: baseURL! });
     try {
       await password(device, user.email, user.password);
+      await chooseStyle(device, "Story");
       await expect(device.locator(".ProseMirror")).toBeVisible();
       await expect(device.locator("#notebook-pen-name")).toHaveCount(0);
       await expect(button(device, "Open menu")).toBeInViewport();

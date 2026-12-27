@@ -5,13 +5,13 @@ import { stops, type Stop } from "./tourState";
 
 const notes: Record<Stop, { title: string; body: string; hint?: string }> = {
   styles: {
-    title: "Writing styles",
-    body: "Choose Poem for stanzas, Story for book paragraphs, or Notes for headings and lists. Switch anytime without altering your words.",
-    hint: "Try switching Poem, Story, or Notes above."
+    title: "Choose how you write",
+    body: "On a blank page, pick Poem (lines and stanzas), Story (indented paragraphs), or Notes (headings and lists). Press Start to begin, or switch styles anytime from the top bar without losing a word.",
+    hint: "Select a style to preview it, then start writing."
   },
   library: {
     title: "Seasons, not folders",
-    body: "Find All writing and Pictures in your Library. Ink gathers your writing by season, so returning to older work feels like opening a journal from last monsoon or winter."
+    body: "Find All writing and Files in your Library. Ink gathers your writing by season, so returning to older work feels like opening a journal from last monsoon or winter."
   },
   search: {
     title: "Search by word or meaning",
@@ -87,7 +87,8 @@ export function ProductTour({ step, wide, panel, onStep, onEnd }: Props) {
       setRect((old) => old?.x === next?.x && old?.y === next?.y && old?.width === next?.width && old?.height === next?.height ? old : next);
       if (wide && next) {
         const beside = next.left < 320;
-        const top = beside ? next.top - 8 : next.bottom + 16;
+        const fitsBelow = next.bottom + 16 + el.offsetHeight <= bounds.height - 24;
+        const top = beside ? next.top - 8 : fitsBelow ? next.bottom + 16 : next.top - el.offsetHeight - 16;
         el.style.top = `${Math.max(12, Math.min(bounds.height - el.offsetHeight - 24, top))}px`;
         el.style.left = `${Math.max(24, Math.min(bounds.width - 364, beside ? next.right + 16 : next.right - 340))}px`;
       } else {

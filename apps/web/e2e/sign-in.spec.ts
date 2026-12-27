@@ -1,4 +1,4 @@
-import { expect, signIn, test } from "./watch";
+import { chooseStyle, expect, signIn, test } from "./watch";
 
 test("the sign-in page loads under the security policy", async ({ page, problems }) => {
   const response = await page.goto("/");
@@ -19,6 +19,7 @@ test("the sign-in page loads under the security policy", async ({ page, problems
 
 test("a writer signs in with their password and reaches the writing page", async ({ page, problems }) => {
   await signIn(page);
+  await chooseStyle(page, "Poem");
   await expect(page.locator(".ProseMirror")).toBeVisible();
   expect(problems).toEqual([]);
 });

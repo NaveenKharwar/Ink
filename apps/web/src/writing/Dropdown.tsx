@@ -9,7 +9,7 @@ type Props<T extends string> = {
   /** What the choice is, for screen readers ("Language"). */
   label: string;
   tourTarget?: string;
-  value: T;
+  value: T | null;
   options: DropdownOption<T>[];
   onChange: (value: T) => void;
   /** Opens above the button (a bar at the bottom) or below it (a bar at the top). */
@@ -122,7 +122,7 @@ export function Dropdown<T extends string>({
   const pick = (next: T) => {
     setOpen(false);
     if (next !== value) onChange(next);
-    if (restoreFocusOnPick) button.current?.focus();
+    if (restoreFocusOnPick || next === value) button.current?.focus();
   };
 
   const onListKey = (e: React.KeyboardEvent) => {
@@ -191,7 +191,7 @@ export function Dropdown<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        aria-label={`${label}: ${chosen?.label ?? value}${abbreviation ? `, ${abbreviation}` : ""}`}
+        aria-label={`${label}: ${chosen?.label ?? value ?? "Choose"}${abbreviation ? `, ${abbreviation}` : ""}`}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -205,7 +205,7 @@ export function Dropdown<T extends string>({
           open ? "bg-surface-hover text-ink" : "bg-transparent text-ink/80 hover:bg-row-hover hover:text-ink"
         }`}
       >
-        <span>{display ?? chosen?.label ?? value}</span>
+        <span>{display ?? chosen?.label ?? value ?? "Choose"}</span>
         <span className="text-ink-muted">
           <ChevronIcon size={12} up={placement === "up" ? !open : open} />
         </span>
