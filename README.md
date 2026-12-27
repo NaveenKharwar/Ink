@@ -14,7 +14,7 @@ A private place to write poems, stories and notes, and rediscover what you’ve 
 
 A line you save today might belong in a poem you write months later. Ink brings related pieces from your own archive back beside the page.
 
-![The Ink editor with a note open, the seasonal archive on the left, and related pieces in Echoes on the right.](./docs/images/desktop-window.webp)
+![The Ink editor showing the Welcome to Ink note, with the seasonal archive on the left and a related piece in Echoes on the right.](./docs/images/desktop-window.webp)
 
 ## How it works
 
