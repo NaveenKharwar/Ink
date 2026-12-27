@@ -57,9 +57,6 @@ type Props = {
 };
 
 // The same slide as Ink's side sheets (360ms, same curve); with reduced motion it moves at once.
-// Room kept between the tools and the words/save group when they share one line.
-const GROUP_GAP = 24;
-
 const SLIDE = "transition-[translate,opacity] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none";
 
 function Tool({
@@ -241,37 +238,24 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     ]
   };
 
-  // Desktop: when the tools and the words/save group don't fit on one line (Notes on a narrow paper), the bar
-  // becomes two rows: the tools spread evenly on top, then a thin line, then word count and
-  // save state at either end. Decided by measuring what the groups need, not by screen size.
   const bar = useRef<HTMLDivElement>(null);
-  const tools = useRef<HTMLDivElement>(null);
-  const meta = useRef<HTMLDivElement>(null);
-  const [twoRows, setTwoRows] = useState(false);
-  useLayoutEffect(() => {
+  // Keep notices clear of the floating toolbar as its rendered height changes.
+  useEffect(() => {
     const el = bar.current;
     const paper = el?.closest("main");
-    if (!el || !paper) return;
-    const measure = () => {
-      if (!tools.current || !meta.current) return;
-      // Measure natural widths of tools and meta items (excluding dividers), then add
-      // divider + gap budget so twoRows never oscillates.
-      const kidsOf = (group: HTMLElement) =>
-        ([...group.children] as HTMLElement[]).filter((c) => c.getAttribute("aria-hidden") !== "true");
-      const toolsKids = kidsOf(tools.current);
-      const toolsWidth = toolsKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, toolsKids.length - 1) * 6;
-      const metaKids = kidsOf(meta.current);
-      const metaWidth = metaKids.reduce((w, c) => w + c.offsetWidth, 0) + Math.max(0, metaKids.length - 1) * 29;
-      const cs = getComputedStyle(el);
-      const maxBarWidth = paper.clientWidth - 2 * (12 + 16);
-      const room = maxBarWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      setTwoRows(toolsWidth + metaWidth + GROUP_GAP > room);
+    if (!el || !paper || !wide || tucked) return;
+    const update = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      paper.style.setProperty("--ink-toolbar-clearance", `${h + 36}px`);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(paper);
-    return () => observer.disconnect();
-  }, [words, save, wide, style, language, active.h1, active.h2, active.h3]);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      paper.style.removeProperty("--ink-toolbar-clearance");
+    };
+  }, [wide, tucked]);
 
   // Word count, language (desktop; on phone it is in the top bar) and save state, separated by even gaps and dividers.
   const metaItems: Array<{ key: string; node: ReactNode }> = [
@@ -287,7 +271,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   if (wide) {
     metaItems.push({
       key: "language",
-      node: <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" pill={!twoRows} />
+      node: <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" pill />
     });
   }
   // Desktop shows save status in TopBar; phone keeps it in Toolbar since TopBar omits it there.
@@ -331,7 +315,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         placement={wide ? "up" : "down"}
         align="start"
         restoreFocusOnPick={false}
-        pill={wide && !twoRows}
+        pill={wide}
         display={<span className="font-medium text-ink">{BLOCK_OPTIONS.find((o) => o.value === currentBlock)?.label}</span>}
       />
       <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-line" />
@@ -422,30 +406,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     );
   }
 
-  // Keep the paper's `--ink-toolbar-clearance` synced with the floating bar's live height
-  // so anything anchored at the bottom of the paper (like UpdateNotice) clears it automatically.
-  useEffect(() => {
-    const el = bar.current;
-    const paper = el?.closest("main");
-    if (!el || !paper || !wide || tucked) {
-      paper?.style.removeProperty("--ink-toolbar-clearance");
-      return;
-    }
-    const update = () => {
-      const h = Math.ceil(el.getBoundingClientRect().height);
-      paper.style.setProperty("--ink-toolbar-clearance", `${h + 36}px`);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      paper.style.removeProperty("--ink-toolbar-clearance");
-    };
-  }, [wide, tucked]);
-
-  // Desktop: compact centered floating pill at the bottom of the paper (expands to a two-row bar
-  // when Notes' many tools need extra room on a narrow paper).
+  // Scroll formatting within the pill when the paper narrows, leaving metadata in view.
   return (
     <>
       <div
@@ -454,17 +415,11 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         aria-label="Formatting"
         onKeyDown={onToolbarKeyDown}
         inert={tucked}
-        className={`absolute z-10 bottom-3.5 left-1/2 box-border flex -translate-x-1/2 flex-wrap items-center border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-glass)] backdrop-blur-md backdrop-saturate-110 ${SLIDE} ${
-          twoRows
-            ? "w-[calc(100%-2*(var(--scrollbar-w)+16px))] min-h-14 rounded-bar px-3 py-1"
-            : "w-max max-w-[calc(100%-2*(var(--scrollbar-w)+16px))] min-h-12 gap-3 rounded-full px-2.5 py-1"
-        } ${
+        className={`absolute z-10 bottom-3.5 left-1/2 box-border flex min-h-12 w-max max-w-[calc(100%-2*(var(--scrollbar-w)+16px))] -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2.5 shadow-[var(--shadow-glass)] backdrop-blur-md backdrop-saturate-110 ${SLIDE} ${
           tucked ? "pointer-events-none translate-y-[calc(100%+20px)] opacity-0" : "translate-y-0 opacity-100"
         }`}
       >
-        {/* In two rows (Notes' many tools on a narrow paper) the tools spread across the top and
-            scroll sideways only if even that is too narrow. */}
-        <div ref={tools} className={`flex items-center gap-1 ${twoRows ? "w-full justify-between overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : ""}`}>
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-1 p-1 [scrollbar-width:thin]">
           {blockPicker}
           {toolButtons}
         </div>
@@ -472,12 +427,12 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
         {pictureNotice}
         {highlightPanel}
         {removeHighlight}
-        {!twoRows && <div aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />}
-        <div ref={meta} className={`flex items-center ${twoRows ? "mt-1 h-10 w-full justify-between border-t border-line px-1" : "gap-3 text-[13px]"}`}>
+        <div aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />
+        <div className="flex shrink-0 items-center gap-3 text-[13px]">
           {metaItems.map((item, i) => (
             <Fragment key={item.key}>
               {/* On one line, a thin divider sits between neighbours (never at the ends). */}
-              {i > 0 && !twoRows && <div aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />}
+              {i > 0 && <div aria-hidden="true" className="h-5 w-px shrink-0 bg-line" />}
               {item.node}
             </Fragment>
           ))}
