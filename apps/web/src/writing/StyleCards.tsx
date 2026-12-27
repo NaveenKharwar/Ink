@@ -1,6 +1,8 @@
 import type { PieceStyle } from "@ink/schemas";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../ui/Button";
+import { ConnectionsMark } from "./ConnectionsMark";
+import { SearchIcon } from "./icons";
 
 /**
  * Each style's art, in layers of the same size so they line up: the still `painting`, and an
@@ -59,7 +61,7 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
   const sheet = useRef<HTMLDivElement>(null);
   const current = STYLES.find(({ value }) => value === selected);
 
-  // Keep the action in view when the paper shrinks or the preview grows.
+  // Keep the choices in view when the paper shrinks or the preview grows.
   useLayoutEffect(() => {
     const root = drawer.current;
     const panel = sheet.current;
@@ -68,7 +70,6 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
       root.scrollTop = 0;
       return;
     }
-    if (!selected) return;
     const align = () => {
       const available = root.clientHeight - parseFloat(getComputedStyle(root).paddingTop);
       if (panel.clientHeight <= available) {
@@ -120,19 +121,66 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
   return (
     <div className="style-start" data-focus={inFocus} ref={drawer}>
       <div className="style-preview" role="status">
-        {notice ? <p>{notice}</p> : (
+        {notice ? <p className="m-0 font-sans text-[13px] leading-[1.55] text-ink-muted">{notice}</p> : (
           <>
-            {selected === "poem" && <p>Enter starts a new line.<br />A blank line starts a new stanza.</p>}
+            {selected === null && (
+              <ul className="m-0 mx-auto flex max-w-[360px] list-none flex-col gap-5 border-l border-line p-0 pl-5 font-sans text-[12.5px] leading-[1.45] text-ink-muted">
+                <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3">
+                  <span className="mt-0.5 flex h-4 w-[18px] items-center justify-center text-ink-muted" aria-hidden="true">
+                    <SearchIcon size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 font-medium text-ink-muted">
+                      <span>Search</span>
+                      <kbd className="hidden rounded-sm border border-line bg-sheet px-1 py-0.5 font-sans text-[10.5px] leading-none font-normal text-ink-muted wide:[@media(pointer:fine)]:inline">
+                        {typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K"}
+                      </kbd>
+                    </div>
+                    <p className="mt-0.5 mb-0 text-ink-muted">
+                      <span className="hidden wide:[@media(pointer:fine)]:inline">Find by word or meaning, in any language</span>
+                      <span className="inline wide:[@media(pointer:fine)]:hidden">Open the menu to search in any language</span>
+                    </p>
+                  </div>
+                </li>
+                <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3">
+                  <span className="mt-0.5 flex h-4 w-[18px] items-center justify-center font-mono text-[14px] leading-none text-ink-muted" aria-hidden="true">/</span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-ink-muted">Slash commands</div>
+                    <p className="mt-0.5 mb-0 text-ink-muted">
+                      <span className="hidden wide:[@media(pointer:fine)]:inline">Type / in Story or Notes for headings and lists</span>
+                      <span className="inline wide:[@media(pointer:fine)]:hidden">Tap / in Story or Notes for headings and lists</span>
+                    </p>
+                  </div>
+                </li>
+                <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3">
+                  <span className="mt-0.5 flex h-4 w-[18px] items-center justify-center text-ink-muted" aria-hidden="true">
+                    <ConnectionsMark state="rest" size={16} tone="muted" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-medium text-ink-muted">Echoes</div>
+                    <p className="mt-0.5 mb-0 text-ink-muted">
+                      <span className="hidden wide:[@media(pointer:fine)]:inline">Open while writing to see related pieces</span>
+                      <span className="inline wide:[@media(pointer:fine)]:hidden">Tap while writing to see related pieces</span>
+                    </p>
+                  </div>
+                </li>
+              </ul>
+            )}
+            {selected === "poem" && (
+              <p className="m-0 border-l-[3px] border-stanza pl-5 font-sans text-[13px] leading-[1.6] text-ink-muted">
+                Enter starts a new line.<br />A blank line starts a new stanza.
+              </p>
+            )}
             {selected === "story" && (
-              <div>
-                <p>Enter starts a new paragraph.</p>
-                <p className="indent-[1.5em]">The first line indents like this.</p>
+              <div className="border-l border-line pl-4 font-sans text-[13px] leading-[1.6] text-ink-muted">
+                <p className="m-0">Enter starts a new paragraph.</p>
+                <p className="m-0 indent-[1.5em]">The first line indents like this.</p>
               </div>
             )}
             {selected === "notes" && (
-              <div>
-                <p className="font-medium">Type / to add</p>
-                <ul className="list-disc pl-[1.4em]">
+              <div className="border-l border-line pl-4 font-sans text-[13px] leading-[1.6] text-ink-muted">
+                <p className="m-0 font-medium">Type / to add</p>
+                <ul className="m-0 mt-0.5 list-disc pl-[1.4em]">
                   <li>Headings and lists</li>
                   <li>Pictures and quotes</li>
                 </ul>
@@ -142,7 +190,7 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
         )}
       </div>
       <div className="style-drawer" ref={sheet} onPointerDown={(event) => event.stopPropagation()}>
-        <h2 tabIndex={-1} data-style-heading="" className="font-display text-xl font-normal text-balance">What are you writing?</h2>
+        <h2 tabIndex={-1} data-style-heading="" className="font-display text-[1.1875rem] leading-[1.3] font-normal text-balance text-ink">What are you writing?</h2>
         <div className="style-choices" role="group" aria-label="How do you want to write?">
           {STYLES.map(({ value, label, hint, art }) => (
             <button
@@ -165,12 +213,17 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
             </button>
           ))}
         </div>
-        <div className="style-action">
-          {current ? (
-            <Button look="main" className="w-full" onFocus={() => setNotice("")} onClick={() => onPick(current.value)}>
-              {current.start}
-            </Button>
-          ) : <p>Choose a style to begin. You can switch later.</p>}
+        <div className="style-action-shell" data-open={Boolean(current)}>
+          <div className="style-action-inner">
+            {current && (
+              <div className="style-action">
+                <span className="style-action-note text-[12.5px] text-ink-muted">You can switch anytime</span>
+                <Button look="main" className="style-action-button" onFocus={() => setNotice("")} onClick={() => onPick(current.value)}>
+                  {current.start}
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

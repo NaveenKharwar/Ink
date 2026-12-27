@@ -14,9 +14,12 @@ import { NARROW_PAPER, READER_GAP, desktopLayout, sheetRoom } from "../lib/besid
 import { useViewportWidth } from "../lib/useViewportWidth";
 import { useWide } from "../lib/layout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { STYLE_ORDER, STYLE_PLURAL } from "../lib/styleFilter";
+import { MenuRow } from "../ui/MenuRow";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
+import { CloseIcon } from "./icons";
 import { clearHistoryPdfPreviews, HistoryScreen } from "./HistoryScreen";
 import { clearRoughSheetThumbnails } from "./RoughSheetThumbnail";
 import { PicturesPage } from "./PicturesPage";
@@ -51,6 +54,7 @@ const PHONE_OFFSET: Record<PhonePos, string> = {
 };
 
 const typingInPage = () => !!document.activeElement?.closest(".ProseMirror");
+const EARLY_RELEASE_DISMISSED_KEY = "ink-early-release-dismissed";
 
 // What the address says to show: a blank page, a piece to open, or All writing. A piece that
 // cannot exist (`/p/nonsense`) is shown as not found, like someone else's piece; any other
@@ -295,6 +299,19 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const menuVisible = wide ? shell.menuVisible : menuOpen;
   const swipeStart = useRef<number | null>(null);
   const library = useLibrary(userId);
+  const [showEarlyRelease, setShowEarlyRelease] = useState(() => {
+    try {
+      return localStorage.getItem(EARLY_RELEASE_DISMISSED_KEY) !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const dismissEarlyRelease = () => {
+    setShowEarlyRelease(false);
+    try { localStorage.setItem(EARLY_RELEASE_DISMISSED_KEY, "1"); } catch { /* Storage may be unavailable. */ }
+  };
+  const tourInMargin = wide && choosing && !inFocus && invited;
+  const earlyReleaseInMargin = wide && choosing && !inFocus && showEarlyRelease;
   const pieceDates = usePieceDates(openPieceId, library.items);
   // Moving to another screen adds a step to the history; narrowing All writing again replaces the
   // step, so Back leaves the list instead of undoing each choice.
@@ -454,9 +471,15 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     [groups]
   );
   const recent = useMemo(
-    () => [...(library.items ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5),
+    () => [...(library.items ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [library.items]
   );
+  const recentByStyle = wide && choosing && !inFocus
+    ? STYLE_ORDER.map((style) => ({
+        style,
+        items: recent.filter((item) => (item.style ?? "poem") === style).slice(0, 2)
+      })).filter(({ items }) => items.length > 0)
+    : [];
 
   const activeSeason = view.kind === "all" ? view.season : null;
   const activeFilter = view.kind === "all" ? view.filter : null;
@@ -560,7 +583,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   };
   const sidebarProps = {
     showLibrary: tour?.step === "library",
-    invitation: invited && !tour ? { start: () => visit("styles"), dismiss } : undefined,
     name: account.penName ?? account.email,
     screen: menuScreen,
     seasons,
@@ -721,7 +743,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     })();
 
   const search = searchOpen && (
-    <SearchDialog wide={wide} recent={recent} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
+    <SearchDialog wide={wide} recent={recent.slice(0, 5)} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
   );
 
   // Phone: the part of the screen actually showing (the keyboard can cover the rest).
@@ -916,6 +938,78 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         >
           <Sidebar {...sidebarProps} onClose={shell.closeMenu} />
         </div>
+      )}
+      {(tourInMargin || earlyReleaseInMargin || recentByStyle.length > 0) && (
+        <aside
+          aria-label={recentByStyle.length === 0 ? (tourInMargin ? "Getting started" : "Early release") : undefined}
+          aria-labelledby={recentByStyle.length > 0 ? "where-you-left-off" : undefined}
+          inert={searchOpen || historyOpen}
+          className="fixed top-14 right-0 bottom-3 z-20 w-[var(--sheet-width)] overflow-y-auto overscroll-y-contain px-5 pt-4 pb-4"
+        >
+          {recentByStyle.length > 0 && (
+            <>
+              <h2 id="where-you-left-off" className="m-0 mb-5 font-sans text-[12.5px] font-normal tracking-[0.01em] text-ink-muted">Where you left off</h2>
+              <div className="flex flex-col gap-5">
+                {recentByStyle.map(({ style, items }) => (
+                  <section key={style} aria-labelledby={`recent-${style}`}>
+                    <h3 id={`recent-${style}`} className="m-0 mb-1.5 font-sans text-[12px] font-medium text-ink-muted">{STYLE_PLURAL[style]}</h3>
+                    <ul className="m-0 -mx-2 list-none p-0">
+                      {items.map((item) => (
+                        <li key={item.id}>
+                          <MenuRow href={pieceAddress(item.id)} onClick={() => openPiece(item.id)} className="px-2">
+                            <span className="block truncate font-serif text-[14.5px] leading-[1.35]">{item.title || item.lines[0] || "Untitled"}</span>
+                          </MenuRow>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </>
+          )}
+          {(tourInMargin || earlyReleaseInMargin) && (
+            <div className={`flex flex-col gap-3 ${recentByStyle.length > 0 ? "mt-6 border-t border-line pt-4" : ""}`}>
+              {tourInMargin && (
+                <div className="flex items-start gap-1">
+                  <MenuRow tall onClick={() => visit("styles")} className="-ml-2 px-2 py-1.5">
+                    <span className="block text-[13.5px] font-medium leading-[1.35] text-ink">Take a quick tour</span>
+                    <span className="mt-0.5 block text-[12px] leading-4 text-ink-muted">5 quiet stops · 1 min</span>
+                  </MenuRow>
+                  <button
+                    type="button"
+                    aria-label="Dismiss tour invitation"
+                    onClick={() => {
+                      pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                      dismiss();
+                    }}
+                    className="touch-44 mt-0.5 -mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+                  >
+                    <CloseIcon size={14} />
+                  </button>
+                </div>
+              )}
+              {earlyReleaseInMargin && (
+                <div className="flex items-start gap-1">
+                  <div className="min-w-0 grow py-1">
+                    <div className="text-[13.5px] font-medium leading-[1.35] text-ink">Early release</div>
+                    <div className="mt-0.5 text-[12px] leading-4 text-ink-muted">Current features are free to use.</div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Dismiss early release note"
+                    onClick={() => {
+                      pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                      dismissEarlyRelease();
+                    }}
+                    className="touch-44 -mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+                  >
+                    <CloseIcon size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
       )}
       {wide && (
         <div

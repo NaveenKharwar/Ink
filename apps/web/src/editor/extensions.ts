@@ -327,11 +327,7 @@ export const writingExtensions = [
   Picture,
   TrailingNode,
   Placeholder.configure({
-    placeholder: ({ editor }) => {
-      const style = styleOf(editor);
-      if (!style) return "";
-      return style === "poem" ? "Start writing…" : "Start writing, or type / for tools…";
-    }
+    placeholder: ({ editor }) => (styleOf(editor) ? "Start writing…" : "")
   }),
   StanzaKeys,
   StanzaBars,

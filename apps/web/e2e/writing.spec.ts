@@ -1,6 +1,7 @@
 import { chooseStyle, expect, signIn, test } from "./watch";
 
 test("a writer writes a piece, it saves, and they delete it for good", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
   const line = `A browser test line ${Date.now()}`;
   await chooseStyle(page, "Poem");
@@ -12,6 +13,40 @@ test("a writer writes a piece, it saves, and they delete it for good", async ({ 
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
   await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
   const id = page.url().split("/p/")[1]!;
+
+  const title = `${line} ${"writing".repeat(16)}`;
+  await page.getByRole("button", { name: /^Rename:/ }).click();
+  const titleField = page.getByRole("textbox", { name: "Name of this piece" });
+  await titleField.fill(title);
+  await titleField.press("Enter");
+  await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
+
+  await page.goto("/");
+  await chooseStyle(page, "Notes");
+  const note = `A browser test note ${Date.now()}`;
+  await page.keyboard.insertText(note);
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/^Saved( just now)?$/)).toBeVisible({ timeout: 15_000 });
+  const noteId = page.url().split("/p/")[1]!;
+
+  await page.goto("/");
+  const recent = page.getByRole("complementary", { name: "Where you left off" });
+  const piece = recent.getByRole("region", { name: "Poems" }).getByRole("link", { name: title });
+  await expect(piece).toBeInViewport();
+  await expect(recent.getByRole("region", { name: "Notes" }).getByRole("link", { name: note })).toHaveAttribute("href", `/p/${noteId}`);
+  await expect(recent.getByText("Early release")).toBeInViewport();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toHaveCount(0);
+  await page.setViewportSize({ width: 1199, height: 900 });
+  await expect(recent).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /Take a quick tour/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(piece).toBeInViewport();
+  await piece.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/p/${id}$`));
+  await expect(recent).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Your writing" })).toHaveText(line);
 
   // On a wide screen Echoes may already be open (it is remembered); the mark's pressed state says which.
   const mark = page.getByRole("button", { name: "Show echoes" });
@@ -27,9 +62,16 @@ test("a writer writes a piece, it saves, and they delete it for good", async ({ 
     return (await fetch(`/api/pieces/${pieceId}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })).status;
   }, id);
   expect(status).toBe(404);
+  const noteCleanup = await page.evaluate(async (pieceId) => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("sb-") && k.endsWith("-auth-token"))!;
+    const token = JSON.parse(localStorage.getItem(key)!).access_token;
+    return (await fetch(`/api/pieces/${pieceId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } })).ok;
+  }, noteId);
+  expect(noteCleanup).toBe(true);
 });
 
 test("a blank page offers three actions without selecting a style or creating a piece", async ({ page, problems }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
   const styles = page.getByRole("group", { name: "How do you want to write?" });
   const editor = page.getByRole("textbox", { name: "Your writing" });
@@ -37,9 +79,12 @@ test("a blank page offers three actions without selecting a style or creating a 
   const poem = styles.getByRole("button", { name: /^Poem/ });
   const start = page.getByRole("button", { name: /^Start a / });
   const echoes = page.getByRole("button", { name: "Show echoes" });
+  const panel = page.getByRole("complementary", { name: "Echoes", includeHidden: true });
+  const recent = page.getByRole("complementary", { name: "Where you left off", includeHidden: true });
   await expect(styles.getByRole("button")).toHaveCount(3);
   await expect(styles.locator("[aria-pressed=false]")).toHaveCount(3);
   await expect(start).toHaveCount(0);
+  await expect(panel).not.toBeInViewport();
   await expect(echoes).toHaveCount(0);
   await expect(editor).toHaveCount(0);
   await story.focus();
@@ -50,6 +95,7 @@ test("a blank page offers three actions without selecting a style or creating a 
   await expect(page.getByText("Choose a style, then paste again.")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(start).toHaveText("Start a story");
+  await expect(panel).not.toBeInViewport();
   await expect(editor).toHaveCount(0);
   await expect(echoes).toHaveCount(0);
   await page.clock.fastForward(1500);
@@ -74,6 +120,8 @@ test("a blank page offers three actions without selecting a style or creating a 
   await expect(start).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(echoes).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toBeInViewport();
+  await expect(recent).toHaveCount(0);
   await expect(editor).toBeFocused();
   await expect(editor).toHaveText("");
   await expect(page.getByRole("button", { name: "Writing style: Story" })).toBeVisible();
@@ -95,6 +143,10 @@ test.describe("touch writing", () => {
     const heading = page.getByRole("heading", { name: "What are you writing?" });
     await expect(group).toBeVisible();
     await expect(group.locator("img")).toHaveCount(0);
+    await page.setViewportSize({ width: 667, height: 320 });
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(group).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await group.getByRole("button", { name: /^Story/ }).tap();
     await page.touchscreen.tap(190, 160);
     await expect(page.getByRole("button", { name: "Start a story" })).toBeVisible();
