@@ -16,11 +16,13 @@ import { useWide } from "../lib/layout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { STYLE_ORDER, STYLE_PLURAL } from "../lib/styleFilter";
 import { FadeScroll } from "../ui/FadeScroll";
-import { MenuCount, MenuDivider, MenuLabel, MenuRow } from "../ui/MenuRow";
+import { MenuCount, MenuLabel, MenuRow } from "../ui/MenuRow";
+import { RecentWritingSkeleton } from "../ui/Skeleton";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
-import { CloseIcon, CompassIcon, FlaskIcon, StyleIcon } from "./icons";
+import { StyleIcon } from "./icons";
+import { MarginNotices } from "./MarginNotices";
 import { clearHistoryPdfPreviews, HistoryScreen } from "./HistoryScreen";
 import { clearRoughSheetThumbnails } from "./RoughSheetThumbnail";
 import { PicturesPage } from "./PicturesPage";
@@ -472,9 +474,18 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     [groups]
   );
   const recent = useMemo(
-    () => [...(library.items ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    () =>
+      (library.items ?? [])
+        .filter((item) => {
+          if (item.status !== "draft") return false;
+          const hasTitle = Boolean(item.title?.trim());
+          const hasBody = item.lines.some((line) => line.trim().length > 0);
+          return hasTitle || hasBody;
+        })
+        .sort((a, b) => (a.updatedAt === b.updatedAt ? b.id.localeCompare(a.id) : b.updatedAt.localeCompare(a.updatedAt))),
     [library.items]
   );
+  const recentLoading = wide && choosing && !inFocus && library.items === null && !library.failed;
   const recentByStyle = wide && choosing && !inFocus
     ? STYLE_ORDER.map((style) => ({
         style,
@@ -599,7 +610,22 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     onPictures: openPictures,
     onSeason: (key: string) => openAll(key),
     onFilter: (status: PieceStatus) => openAll(null, status),
-    onProfile: openProfile
+    onProfile: openProfile,
+    notices: !wide
+      ? {
+          showTour: invited,
+          showEarlyRelease,
+          onTour: () => visit("styles"),
+          onDismissTour: () => {
+            pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
+            dismiss();
+          },
+          onDismissEarlyRelease: () => {
+            pageMain.current?.querySelector<HTMLElement>("[data-style-heading], .ProseMirror")?.focus({ preventScroll: true });
+            dismissEarlyRelease();
+          }
+        }
+      : undefined
   };
 
   const onMenu = () => {
@@ -940,14 +966,19 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           <Sidebar {...sidebarProps} onClose={shell.closeMenu} />
         </div>
       )}
-      {(tourInMargin || earlyReleaseInMargin || recentByStyle.length > 0) && (
+      {(recentLoading || tourInMargin || earlyReleaseInMargin || recentByStyle.length > 0) && (
         <aside
-          aria-label={recentByStyle.length === 0 ? (tourInMargin ? "Getting started" : "Early release") : undefined}
+          aria-label={recentByStyle.length === 0 ? (recentLoading ? "Recent drafts" : tourInMargin ? "Getting started" : "Early release") : undefined}
           aria-labelledby={recentByStyle.length > 0 ? "where-you-left-off" : undefined}
           inert={searchOpen || historyOpen}
           className="fixed top-14 right-0 bottom-3 z-20 flex w-[var(--sheet-width)] flex-col overflow-hidden px-3 pt-4 pb-4"
         >
-          {recentByStyle.length > 0 && (
+          {recentLoading && (
+            <div className="min-h-0 grow pb-3">
+              <RecentWritingSkeleton />
+            </div>
+          )}
+          {!recentLoading && recentByStyle.length > 0 && (
             <FadeScroll scrollbar="scrolling" className="-mx-3 min-h-0 grow px-3 pb-3">
               <MenuLabel><span id="where-you-left-off">Where you left off</span></MenuLabel>
               <div className="mt-0.5 flex flex-col gap-3.5">
@@ -964,7 +995,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                       {items.map((item) => (
                         <li key={item.id}>
                           <MenuRow href={pieceAddress(item.id)} onClick={() => openPiece(item.id)} className="min-h-8 wide:min-h-8">
-                            <span className="block truncate font-serif text-[0.875rem] leading-5">{item.title || item.lines[0] || "Untitled"}</span>
+                            <span className="block truncate font-serif text-[0.875rem] leading-5">{item.title?.trim() || item.lines.find((line) => line.trim()) || "Untitled"}</span>
                           </MenuRow>
                         </li>
                       ))}
@@ -976,57 +1007,20 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           )}
           {(tourInMargin || earlyReleaseInMargin) && (
             <div className="mt-auto shrink-0">
-              {recentByStyle.length > 0 && <MenuDivider className="mb-2" />}
-              <div className="flex flex-col gap-1">
-                {tourInMargin && (
-                  <div className="flex items-start gap-1">
-                    <MenuRow
-                      tall
-                      icon={<span className="mt-0.5 flex text-ink-muted"><CompassIcon size={16} /></span>}
-                      onClick={() => visit("styles")}
-                      className="items-start py-2"
-                    >
-                      <span className="block text-[0.875rem] font-medium leading-5 text-ink">Take a quick tour</span>
-                      <span className="mt-0.5 block text-[0.75rem] font-normal leading-4 text-ink-muted">5 quiet stops · 1 min</span>
-                    </MenuRow>
-                    <button
-                      type="button"
-                      aria-label="Dismiss tour invitation"
-                      onClick={() => {
-                        pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
-                        dismiss();
-                      }}
-                      className="touch-44 mt-0.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-                    >
-                      <CloseIcon size={14} />
-                    </button>
-                  </div>
-                )}
-                {earlyReleaseInMargin && (
-                  <div className="flex items-start gap-1">
-                    <div className="flex min-w-0 grow items-start gap-3 px-3 py-2">
-                      <span className="mt-0.5 flex w-4 shrink-0 justify-center text-ink-muted">
-                        <FlaskIcon size={16} />
-                      </span>
-                      <div className="min-w-0 grow">
-                        <div className="text-[0.875rem] font-medium leading-5 text-ink">Early release</div>
-                        <div className="mt-0.5 text-[0.75rem] font-normal leading-4 text-ink-muted">Current features are free to use.</div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="Dismiss early release note"
-                      onClick={() => {
-                        pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
-                        dismissEarlyRelease();
-                      }}
-                      className="touch-44 mt-0.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-                    >
-                      <CloseIcon size={14} />
-                    </button>
-                  </div>
-                )}
-              </div>
+              <MarginNotices
+                showTour={tourInMargin}
+                showEarlyRelease={earlyReleaseInMargin}
+                withTopDivider={recentLoading || recentByStyle.length > 0}
+                onTour={() => visit("styles")}
+                onDismissTour={() => {
+                  pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                  dismiss();
+                }}
+                onDismissEarlyRelease={() => {
+                  pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                  dismissEarlyRelease();
+                }}
+              />
             </div>
           )}
         </aside>

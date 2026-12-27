@@ -199,6 +199,7 @@ test.describe("local writer journeys", () => {
     await expect(button(page, "Show echoes")).toHaveCount(0);
     await expect(button(page, /Take a quick tour/)).not.toBeInViewport();
     await openMenu(page);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toBeVisible();
     await expect(page.getByRole("link", { name: "Mira Profile" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "saffron");
     await expect(folio(page, 1)).toHaveCount(0);

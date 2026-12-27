@@ -6,6 +6,7 @@ import { FadeScroll } from "../ui/FadeScroll";
 import { SidebarSeasonsSkeleton } from "../ui/Skeleton";
 import { MenuCount, MenuDivider, MenuFoot, MenuLabel, MenuRow } from "../ui/MenuRow";
 import { ChevronIcon, CloseIcon, DocumentIcon, FolderIcon, PencilIcon, SearchIcon, SeasonIcon } from "./icons";
+import { MarginNotices } from "./MarginNotices";
 
 // Which screen is open. "write" is a new page (the only time Write is marked); "piece" is a saved
 // piece, marked by its season instead.
@@ -39,6 +40,13 @@ type Props = {
   onSeason: (key: string) => void;
   onFilter: (status: PieceStatus) => void;
   onProfile: () => void;
+  notices?: {
+    showTour: boolean;
+    showEarlyRelease: boolean;
+    onTour: () => void;
+    onDismissTour: () => void;
+    onDismissEarlyRelease: () => void;
+  };
 };
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -269,7 +277,12 @@ export function Sidebar(props: Props) {
         )}
       </FadeScroll>
 
-      {/* The way to the profile: quiet monogram, the writer's name, "Profile" under it, and a chevron. */}
+      {/* Secondary notices (when right margin is hidden below 1200px) and the Profile row. */}
+      {props.notices && (props.notices.showTour || props.notices.showEarlyRelease) && (
+        <div className="shrink-0 bg-sheet pt-1">
+          <MarginNotices withTopDivider {...props.notices} />
+        </div>
+      )}
       <MenuFoot>
         <MenuRow
           href={PROFILE}

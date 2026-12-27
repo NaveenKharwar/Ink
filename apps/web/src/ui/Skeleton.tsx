@@ -115,6 +115,42 @@ export function SidebarSeasonsSkeleton() {
   );
 }
 
+/**
+ * Quiet placeholder mirroring "Where you left off" on the blank desktop page.
+ * Shown only while the initial uncached library fetch is in flight.
+ */
+export function RecentWritingSkeleton() {
+  const groups = [
+    { label: "w-14", rows: ["w-4/5", "w-3/5"] },
+    { label: "w-16", rows: ["w-2/3"] }
+  ];
+  return (
+    <div role="status" aria-label="Loading recent drafts">
+      <div className="px-3 pb-1.5">
+        <Skeleton className="h-3.5 w-28" />
+      </div>
+      <div className="mt-0.5 flex flex-col gap-3.5">
+        {groups.map((group, gi) => (
+          <div key={gi}>
+            <div className="flex items-center gap-3 px-3 py-1.5">
+              <Skeleton className="h-4 w-4 shrink-0 rounded-sm" />
+              <Skeleton className={`h-3.5 ${group.label}`} />
+              <Skeleton className="ml-auto h-3 w-3" />
+            </div>
+            <div className="mt-0.5 ml-[19px] flex flex-col gap-0.5 border-l border-line pl-2">
+              {group.rows.map((width, ri) => (
+                <div key={ri} className="flex min-h-8 items-center px-3">
+                  <Skeleton className={`h-3.5 ${width}`} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PicturesControlsSkeleton() {
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

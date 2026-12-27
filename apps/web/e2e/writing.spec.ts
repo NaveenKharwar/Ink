@@ -36,14 +36,17 @@ test("a writer writes a piece, it saves, and they delete it for good", async ({ 
   await expect(recent.getByRole("region", { name: "Notes" }).getByRole("link", { name: note })).toHaveAttribute("href", `/p/${noteId}`);
   await expect(recent.getByText("Early release")).toBeInViewport();
   await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toHaveCount(0);
+  await page.setViewportSize({ width: 1199, height: 900 });
+  await expect(recent).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toBeAttached();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(recent.getByText("Early release")).toBeInViewport();
   await recent.getByRole("button", { name: "Dismiss early release note" }).click();
   await expect(recent.getByText("Early release")).toHaveCount(0);
   await expect(recent.getByRole("separator")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeFocused();
   await page.setViewportSize({ width: 1199, height: 900 });
-  await expect(recent).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /Take a quick tour/ })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(piece).toBeInViewport();
   await piece.focus();
@@ -107,8 +110,12 @@ test("a blank page offers three actions without selecting a style or creating a 
   await page.reload();
   await expect(styles).toBeVisible();
   await expect(start).toHaveCount(0);
+  const heading = page.getByRole("heading", { name: "What are you writing?" });
+  const headingBefore = await heading.boundingBox();
   await poem.click();
   await expect(start).toHaveText("Start a poem");
+  const headingAfter = await heading.boundingBox();
+  expect(Math.abs(headingAfter!.y - headingBefore!.y)).toBeLessThanOrEqual(1);
   await page.keyboard.press("Tab");
   await expect(story).toBeFocused();
   await page.keyboard.press("Space");
@@ -202,4 +209,44 @@ test.describe("touch writing", () => {
     await expect(page.getByText("Piece deleted")).toBeVisible();
     expect(problems).toEqual([]);
   });
+});
+
+test("Where you left off shows only non-empty drafts, handles loading skeleton and errors", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const now = new Date().toISOString();
+  const older = new Date(Date.now() - 60_000).toISOString();
+  const oldest = new Date(Date.now() - 120_000).toISOString();
+  const items = [
+    { id: "00000000-0000-4000-8000-000000000001", title: "Finished poem", status: "finished", lines: ["Should hide"], language: "en", style: "poem", isFragment: false, includeInMemory: true, createdAt: now, updatedAt: now },
+    { id: "00000000-0000-4000-8000-000000000002", title: null, status: "draft", lines: ["   "], language: "en", style: "poem", isFragment: false, includeInMemory: true, createdAt: now, updatedAt: now },
+    { id: "00000000-0000-4000-8000-000000000003", title: "Titled empty story", status: "draft", lines: [], language: "en", style: "story", isFragment: false, includeInMemory: true, createdAt: oldest, updatedAt: now },
+    { id: "00000000-0000-4000-8000-000000000004", title: null, status: "draft", lines: ["Newest poem"], language: "en", style: null, isFragment: false, includeInMemory: true, createdAt: oldest, updatedAt: now },
+    { id: "00000000-0000-4000-8000-000000000005", title: null, status: "draft", lines: ["Second poem"], language: "en", style: "poem", isFragment: false, includeInMemory: true, createdAt: oldest, updatedAt: older },
+    { id: "00000000-0000-4000-8000-000000000006", title: null, status: "draft", lines: ["Third poem excluded"], language: "en", style: "poem", isFragment: false, includeInMemory: true, createdAt: oldest, updatedAt: oldest }
+  ];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/library", async (route) => {
+    await gate;
+    await route.fulfill({ json: { items } });
+  });
+  await signIn(page);
+  await expect(page.getByRole("status", { name: "Loading recent drafts" })).toBeVisible();
+  await expect(page.getByText("Early release")).toBeVisible();
+  release();
+  const recent = page.getByRole("complementary", { name: "Where you left off" });
+  await expect(recent.getByRole("region", { name: "Poems" }).getByRole("link")).toHaveCount(2);
+  await expect(recent.getByRole("link", { name: "Newest poem" })).toBeVisible();
+  await expect(recent.getByRole("link", { name: "Second poem" })).toBeVisible();
+  await expect(recent.getByRole("link", { name: "Third poem excluded" })).toHaveCount(0);
+  await expect(recent.getByRole("link", { name: "Finished poem" })).toHaveCount(0);
+  await expect(recent.getByRole("link", { name: "Untitled" })).toHaveCount(0);
+  await expect(recent.getByRole("region", { name: "Stories" }).getByRole("link", { name: "Titled empty story" })).toBeVisible();
+  await expect(recent.getByRole("region", { name: "Notes" })).toHaveCount(0);
+  await page.unroute("**/api/library");
+  await page.route("**/api/library", (route) => route.fulfill({ status: 500, json: { error: "failed" } }));
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect(page.getByRole("status", { name: "Loading recent drafts" })).toHaveCount(0);
+  await expect(page.getByText("Early release")).toBeVisible();
 });

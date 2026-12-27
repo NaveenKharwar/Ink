@@ -40,8 +40,8 @@ function StyleThumbArt({ art }: { art: Art }) {
   const at = { "--at-x": `${art.at.x}%`, "--at-y": `${art.at.y}%` } as React.CSSProperties;
   return (
     <span aria-hidden="true" className={`style-card-art motion-${art.motion}`} style={at}>
-      <img src={art.painting} onError={() => setFailed(true)} alt="" className="block h-full w-full object-cover" />
-      {art.piece && <img src={art.piece} onError={() => setFailed(true)} alt="" className="style-card-piece pointer-events-none absolute inset-0 block h-full w-full object-cover" />}
+      <img src={art.painting} decoding="async" fetchPriority="high" onError={() => setFailed(true)} alt="" className="block h-full w-full object-cover" />
+      {art.piece && <img src={art.piece} decoding="async" onError={() => setFailed(true)} alt="" className="style-card-piece pointer-events-none absolute inset-0 block h-full w-full object-cover" />}
       {art.motion === "flicker" && <span className="style-card-glow" />}
       {art.motion === "steam" && (
         <svg className="style-card-steam" viewBox="0 0 60 90" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
@@ -124,41 +124,41 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
         {notice ? <p className="m-0 font-sans text-[13px] leading-[1.55] text-ink-muted">{notice}</p> : (
           <>
             {selected === null && (
-              <ul className="m-0 mx-auto flex max-w-[360px] list-none flex-col gap-5 border-l border-line p-0 pl-5 font-sans text-[12.5px] leading-[1.45] text-ink-muted">
-                <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3">
-                  <span className="mt-0.5 flex h-4 w-[18px] items-center justify-center text-ink-muted" aria-hidden="true">
-                    <SearchIcon size={15} />
+              <ul className="m-0 mx-auto flex max-w-[340px] list-none flex-col gap-3.5 p-0 font-sans text-[12px] leading-[1.45] text-ink-muted">
+                <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 items-center justify-center text-ink-muted" aria-hidden="true">
+                    <SearchIcon size={14} />
                   </span>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 font-medium text-ink-muted">
+                    <div className="flex items-center gap-1.5 font-medium text-ink-muted">
                       <span>Search</span>
-                      <kbd className="hidden rounded-sm border border-line bg-sheet px-1 py-0.5 font-sans text-[10.5px] leading-none font-normal text-ink-muted wide:[@media(pointer:fine)]:inline">
-                        {typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K"}
+                      <kbd className="hidden font-sans text-[11px] font-normal tracking-[0.01em] text-ink-muted wide:[@media(pointer:fine)]:inline">
+                        · {typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent) ? "⌘K" : "Ctrl K"}
                       </kbd>
                     </div>
-                    <p className="mt-0.5 mb-0 text-ink-muted">
+                    <p className="mt-0.5 mb-0 font-normal text-ink-muted">
                       <span className="hidden wide:[@media(pointer:fine)]:inline">Find by word or meaning, in any language</span>
                       <span className="inline wide:[@media(pointer:fine)]:hidden">Open the menu to search in any language</span>
                     </p>
                   </div>
                 </li>
-                <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3">
-                  <span className="mt-0.5 flex h-4 w-[18px] items-center justify-center font-mono text-[14px] leading-none text-ink-muted" aria-hidden="true">/</span>
+                <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 items-center justify-center font-mono text-[13px] leading-none text-ink-muted" aria-hidden="true">/</span>
                   <div className="min-w-0">
                     <div className="font-medium text-ink-muted">Slash commands</div>
-                    <p className="mt-0.5 mb-0 text-ink-muted">
+                    <p className="mt-0.5 mb-0 font-normal text-ink-muted">
                       <span className="hidden wide:[@media(pointer:fine)]:inline">Type / in Story or Notes for headings and lists</span>
                       <span className="inline wide:[@media(pointer:fine)]:hidden">Tap / in Story or Notes for headings and lists</span>
                     </p>
                   </div>
                 </li>
-                <li className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3">
-                  <span className="mt-0.5 flex h-4 w-[18px] items-center justify-center text-ink-muted" aria-hidden="true">
-                    <ConnectionsMark state="rest" size={16} tone="muted" />
+                <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 items-center justify-center text-ink-muted" aria-hidden="true">
+                    <ConnectionsMark state="rest" size={14} tone="muted" />
                   </span>
                   <div className="min-w-0">
                     <div className="font-medium text-ink-muted">Echoes</div>
-                    <p className="mt-0.5 mb-0 text-ink-muted">
+                    <p className="mt-0.5 mb-0 font-normal text-ink-muted">
                       <span className="hidden wide:[@media(pointer:fine)]:inline">Open while writing to see related pieces</span>
                       <span className="inline wide:[@media(pointer:fine)]:hidden">Tap while writing to see related pieces</span>
                     </p>
@@ -213,17 +213,13 @@ export function StyleCards({ inFocus = false, onPick }: { inFocus?: boolean; onP
             </button>
           ))}
         </div>
-        <div className="style-action-shell" data-open={Boolean(current)}>
-          <div className="style-action-inner">
-            {current && (
-              <div className="style-action">
-                <span className="style-action-note text-[12.5px] text-ink-muted">You can switch anytime</span>
-                <Button look="main" className="style-action-button" onFocus={() => setNotice("")} onClick={() => onPick(current.value)}>
-                  {current.start}
-                </Button>
-              </div>
-            )}
-          </div>
+        <div className="style-action" data-selected={Boolean(current)}>
+          <span className="style-action-note text-[12.5px] text-ink-muted">You can switch anytime</span>
+          {current && (
+            <Button look="main" className="style-action-button" onFocus={() => setNotice("")} onClick={() => onPick(current.value)}>
+              {current.start}
+            </Button>
+          )}
         </div>
       </div>
     </div>
