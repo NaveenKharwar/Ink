@@ -1,4 +1,9 @@
 {
+  "0.14.0": [
+    "Starting a new piece is clearer. A blank page now asks what you are writing with Poem, Story, and Notes side by side, lets you preview each form without moving the page, and opens the editor when you choose Start.",
+    "On wide screens, recent unfinished drafts now sit quietly in the right margin under Where you left off, grouped into Poems, Stories, and Notes with up to two drafts per category.",
+    "The quick tour and early release notices stay anchored at the bottom of the right margin on desktop and move into the navigation menu on smaller screens so they remain easy to find. The tour copy now reflects the new writing flow and Files label."
+  ],
   "0.13.0": [
     "Browse earlier versions of any piece in a full-page History view. Step through the timeline, pick a date and time, switch between Changes and Clean reading views, and restore a whole version or an individual part.",
     "History tracks text, titles, inline pictures, PDFs, and rough sheets together so you can bring back a removed attachment or see what moved between saves.",
