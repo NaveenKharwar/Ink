@@ -115,6 +115,8 @@ test("a blank page offers three actions without selecting a style or creating a 
     await document.fonts.ready;
     const imgs = Array.from(document.querySelectorAll("img"));
     await Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((r) => { img.onload = img.onerror = r; }))));
+    const drawer = document.querySelector(".style-drawer");
+    if (drawer) await Promise.all(drawer.getAnimations().map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
   const headingBefore = await heading.boundingBox();
