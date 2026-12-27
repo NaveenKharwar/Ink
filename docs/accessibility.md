@@ -13,7 +13,7 @@ The web application uses semantic controls, keyboard interaction, reduced-motion
 
 ## Latest entry-page Lighthouse baseline
 
-![Lighthouse entry-page baseline: Performance 96, Accessibility 100, Best Practices 100, FCP 0.9 to 1.0 s, LCP 2.7 to 2.8 s, TBT 20 to 30 ms, CLS 0.](./images/lighthouse-baseline.svg)
+![Lighthouse entry-page baseline: Performance 96, Accessibility 100, Best Practices 100, FCP 0.9 to 1.0 s, LCP 2.7 to 2.8 s, TBT 20 to 30 ms, CLS 0.](/docs/images/lighthouse-baseline.svg)
 
 Measured on 25 December 2026 against the built local entry page (`http://127.0.0.1:4173/`, emulated mobile, two runs via `pnpm --filter @ink/web lighthouse`). These figures reflect the signed-out entry page on localhost and vary across machines and runs. Update this graphic on minor releases or dedicated performance changes.
 
