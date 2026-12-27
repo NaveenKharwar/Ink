@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fromBase64, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type SyncPieceInput } from "@ink/schemas";
+import { META_FIELD, fromBase64, ydocPictureIds, ydocToEditorDoc, ydocToMeta, type PieceCover, type SyncPieceInput } from "@ink/schemas";
 import * as Y from "yjs";
 import { COVER_ASPECT } from "../lib/coverLayout";
 import {
@@ -77,8 +77,9 @@ test("starter docs decode cleanly with expected styles, cover, and inline note p
   }
 });
 
-test("importStarterContent uploads picture once then syncs poem, story, and note with progress", async () => {
+test("starter import retries both covers with stable IDs and gives the welcome note a dedicated cover", async () => {
   const ids = createStarterIds(() => "22222222-2222-4222-8222-222222222222");
+  ids.welcomeCoverId = "66666666-6666-4666-8666-666666666666";
   ids.poemId = "33333333-3333-4333-8333-333333333333";
   ids.storyId = "44444444-4444-4444-8444-444444444444";
   ids.noteId = "55555555-5555-4555-8555-555555555555";
@@ -87,29 +88,44 @@ test("importStarterContent uploads picture once then syncs poem, story, and note
   const progress: StarterProgress[] = [];
   const synced: Array<{ id: string; input: SyncPieceInput }> = [];
 
-  const result = await importStarterContent(
-    ids,
-    (update) => progress.push(update),
-    {
-      scheme: "saffron",
-      fetchImage: async (path) => {
-        order.push(`fetch:${path}`);
-        return new Blob(["fake"], { type: "image/webp" });
-      },
-      uploadPicture: async () => {
-        order.push("upload");
-        return { id: "66666666-6666-4666-8666-666666666666", uploaded: Promise.resolve() };
-      },
-      getPreview: () => "data:image/webp;base64,AA==",
-      syncPiece: async (id, input) => {
-        order.push(id);
-        synced.push({ id, input });
-      }
+  let failWelcomeUpload = true;
+  const run = () => importStarterContent(ids, (update) => progress.push(update), {
+    scheme: "saffron",
+    fetchImage: async (path) => {
+      order.push(`fetch:${path}`);
+      return new Blob([path], { type: "image/webp" });
+    },
+    uploadPicture: async (file, id) => {
+      order.push(`upload:${await file.text()}:${id}`);
+      return {
+        id,
+        uploaded: failWelcomeUpload && id === ids.welcomeCoverId
+          ? Promise.reject(new Error("Upload unavailable"))
+          : Promise.resolve()
+      };
+    },
+    getPreview: () => "data:image/webp;base64,AA==",
+    syncPiece: async (id, input) => {
+      order.push(id);
+      synced.push({ id, input });
     }
-  );
+  });
 
-  assert.deepEqual(order, ["fetch:/seasons/autumn.webp", "upload", ids.poemId, ids.storyId, ids.noteId]);
-  assert.equal(result.pictureId, "66666666-6666-4666-8666-666666666666");
+  const uploads = [
+    "fetch:/seasons/autumn.webp",
+    "fetch:/onboarding/welcome-cover.webp",
+    `upload:/seasons/autumn.webp:${ids.pictureId}`,
+    `upload:/onboarding/welcome-cover.webp:${ids.welcomeCoverId}`
+  ];
+  await assert.rejects(run(), /Upload unavailable/);
+  assert.deepEqual(order, uploads);
+  assert.equal(synced.length, 0);
+
+  failWelcomeUpload = false;
+  order.length = 0;
+  const result = await run();
+  assert.deepEqual(order, [...uploads, ids.poemId, ids.storyId, ids.noteId]);
+  assert.deepEqual(result, ids);
   assert.equal(progress[progress.length - 1]?.percent, 100);
   assert.equal(synced.length, 3);
   for (const item of synced) {
@@ -117,8 +133,14 @@ test("importStarterContent uploads picture once then syncs poem, story, and note
     assert.ok(item.input.update);
     const doc = new Y.Doc();
     Y.applyUpdate(doc, fromBase64(item.input.update));
-    assert.deepEqual(ydocPictureIds(doc), ["66666666-6666-4666-8666-666666666666"]);
-    const savedCover = doc.getMap("meta").get("cover") as { style?: string } | undefined;
-    assert.equal(savedCover?.style, item.id === ids.noteId ? "deckled" : "crisp");
+    const isNote = item.id === ids.noteId;
+    const expectedCover = isNote ? ids.welcomeCoverId : ids.pictureId;
+    const savedCover = doc.getMap(META_FIELD).get("cover") as PieceCover | undefined;
+    assert.equal(savedCover?.id, expectedCover);
+    assert.equal(savedCover?.style, isNote ? "deckled" : "crisp");
+    assert.deepEqual(new Set(ydocPictureIds(doc)), new Set(isNote ? [ids.pictureId, expectedCover] : [expectedCover]));
+    if (isNote) {
+      assert.deepEqual(savedCover?.crop, { x: 0, y: 0, width: 100, height: 100 });
+    }
   }
 });
