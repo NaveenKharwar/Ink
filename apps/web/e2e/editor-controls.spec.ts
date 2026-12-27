@@ -54,7 +54,26 @@ test("editor controls remain reachable on phone, tablet and desktop widths", asy
   await expect(editor.locator("strong em, em strong")).toContainText("small");
 
   const mark = page.getByRole("button", { name: "Show echoes" });
+  await page.setViewportSize({ width: 1200, height: 640 });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   if ((await mark.getAttribute("aria-pressed")) !== "true") await mark.click();
+  await expect(mark).toHaveAttribute("aria-pressed", "true");
+  const toolbar = page.getByRole("toolbar", { name: "Formatting" });
+  const rowControls = [
+    toolbar.getByRole("button", { name: /^Text style:/ }),
+    toolbar.getByRole("button", { name: /^Language:/ }),
+    toolbar.getByRole("button", { name: "Hide the tool bar" })
+  ];
+  await expect.poll(async () => {
+    const centers = await Promise.all(rowControls.map((control) =>
+      control.evaluate((element) => {
+        const { top, height } = element.getBoundingClientRect();
+        return top + height / 2;
+      })
+    ));
+    return Math.max(...centers) - Math.min(...centers);
+  }).toBeLessThan(2);
   await page.getByText("Delete this piece").click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("Piece deleted")).toBeVisible();
