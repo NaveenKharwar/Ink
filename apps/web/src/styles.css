@@ -283,8 +283,9 @@ body {
   border-radius: 16px 16px 0 0;
   background: var(--surface);
   box-shadow: 0 -4px 20px color-mix(in srgb, var(--ink) 4%, transparent);
-  @container (min-width: 608px) {
-    margin: 12px 24px 24px;
+  @container (min-width: 561px) {
+    width: min(calc(100% - 24px), 560px);
+    margin: 12px 12px 24px;
     padding: 18px 20px 20px;
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
@@ -312,18 +313,18 @@ body {
   align-items: center;
   justify-content: center;
   padding-top: clamp(12px, 2dvh, 14px);
-  @container (min-width: 608px) {
+  @container (min-width: 561px) {
     justify-content: space-between;
     gap: 16px;
   }
 }
 .style-action-note {
   display: none;
-  @container (min-width: 608px) { display: inline; }
+  @container (min-width: 561px) { display: inline; }
 }
 .style-action-button {
   width: 100%;
-  @container (min-width: 608px) {
+  @container (min-width: 561px) {
     width: auto;
     min-width: 148px;
     padding-inline: 20px;

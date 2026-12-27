@@ -36,6 +36,10 @@ test("a writer writes a piece, it saves, and they delete it for good", async ({ 
   await expect(recent.getByRole("region", { name: "Notes" }).getByRole("link", { name: note })).toHaveAttribute("href", `/p/${noteId}`);
   await expect(recent.getByText("Early release")).toBeInViewport();
   await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toHaveCount(0);
+  await recent.getByRole("button", { name: "Dismiss early release note" }).click();
+  await expect(recent.getByText("Early release")).toHaveCount(0);
+  await expect(recent.getByRole("separator")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "What are you writing?" })).toBeFocused();
   await page.setViewportSize({ width: 1199, height: 900 });
   await expect(recent).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main" }).getByText("Early release")).toHaveCount(0);

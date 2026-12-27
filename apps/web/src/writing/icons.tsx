@@ -262,3 +262,43 @@ export const HistoryIcon = ({ size = 18 }: P) => (
     <path d="M12 7v5l3 2" />
   </svg>
 );
+
+// Small category marks matching Ink's 24px stroke grid for Poem, Story, and Notes groups.
+export const StyleIcon = ({ style, size = 15 }: P & { style: "poem" | "story" | "notes" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {style === "poem" && (
+      <>
+        <path d="M5 6v12" />
+        <path d="M9.5 8h8M9.5 12h6M9.5 16h9" />
+      </>
+    )}
+    {style === "story" && (
+      <>
+        <path d="M4 19V5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2Z" />
+        <path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" />
+      </>
+    )}
+    {style === "notes" && (
+      <>
+        <path d="M9 7h10M9 12h10M9 17h7" />
+        <circle cx="5.2" cy="7" r="1" fill="currentColor" stroke="none" />
+        <circle cx="5.2" cy="12" r="1" fill="currentColor" stroke="none" />
+        <circle cx="5.2" cy="17" r="1" fill="currentColor" stroke="none" />
+      </>
+    )}
+  </svg>
+);
+
+export const CompassIcon = ({ size = 16 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M16.2 7.8l-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1z" />
+  </svg>
+);
+
+export const FlaskIcon = ({ size = 16 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 3h6M10 3v5.5L4.8 18a2 2 0 0 0 1.8 3h10.8a2 2 0 0 0 1.8-3L14 8.5V3" />
+    <path d="M7.5 14h9" />
+  </svg>
+);

@@ -15,11 +15,12 @@ import { useViewportWidth } from "../lib/useViewportWidth";
 import { useWide } from "../lib/layout";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { STYLE_ORDER, STYLE_PLURAL } from "../lib/styleFilter";
-import { MenuRow } from "../ui/MenuRow";
+import { FadeScroll } from "../ui/FadeScroll";
+import { MenuCount, MenuDivider, MenuLabel, MenuRow } from "../ui/MenuRow";
 import { AllWriting } from "./AllWriting";
 import { BesidePaper } from "./BesidePaper";
 import { EchoesPanel } from "./EchoesPanel";
-import { CloseIcon } from "./icons";
+import { CloseIcon, CompassIcon, FlaskIcon, StyleIcon } from "./icons";
 import { clearHistoryPdfPreviews, HistoryScreen } from "./HistoryScreen";
 import { clearRoughSheetThumbnails } from "./RoughSheetThumbnail";
 import { PicturesPage } from "./PicturesPage";
@@ -944,20 +945,26 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           aria-label={recentByStyle.length === 0 ? (tourInMargin ? "Getting started" : "Early release") : undefined}
           aria-labelledby={recentByStyle.length > 0 ? "where-you-left-off" : undefined}
           inert={searchOpen || historyOpen}
-          className="fixed top-14 right-0 bottom-3 z-20 w-[var(--sheet-width)] overflow-y-auto overscroll-y-contain px-5 pt-4 pb-4"
+          className="fixed top-14 right-0 bottom-3 z-20 flex w-[var(--sheet-width)] flex-col overflow-hidden px-3 pt-4 pb-4"
         >
           {recentByStyle.length > 0 && (
-            <>
-              <h2 id="where-you-left-off" className="m-0 mb-5 font-sans text-[12.5px] font-normal tracking-[0.01em] text-ink-muted">Where you left off</h2>
-              <div className="flex flex-col gap-5">
+            <FadeScroll scrollbar="scrolling" className="-mx-3 min-h-0 grow px-3 pb-3">
+              <MenuLabel><span id="where-you-left-off">Where you left off</span></MenuLabel>
+              <div className="mt-0.5 flex flex-col gap-3.5">
                 {recentByStyle.map(({ style, items }) => (
                   <section key={style} aria-labelledby={`recent-${style}`}>
-                    <h3 id={`recent-${style}`} className="m-0 mb-1.5 font-sans text-[12px] font-medium text-ink-muted">{STYLE_PLURAL[style]}</h3>
-                    <ul className="m-0 -mx-2 list-none p-0">
+                    <div className="flex items-center gap-3 px-3 py-1.5 text-[0.875rem] font-medium text-ink">
+                      <span className="flex w-4 shrink-0 justify-center text-ink-muted">
+                        <StyleIcon style={style} size={15} />
+                      </span>
+                      <h3 id={`recent-${style}`} className="m-0 min-w-0 grow text-[0.875rem] font-medium leading-5 text-ink">{STYLE_PLURAL[style]}</h3>
+                      <MenuCount>{items.length}</MenuCount>
+                    </div>
+                    <ul className="m-0 mt-0.5 ml-[19px] flex list-none flex-col gap-0.5 border-l border-line pl-2">
                       {items.map((item) => (
                         <li key={item.id}>
-                          <MenuRow href={pieceAddress(item.id)} onClick={() => openPiece(item.id)} className="px-2">
-                            <span className="block truncate font-serif text-[14.5px] leading-[1.35]">{item.title || item.lines[0] || "Untitled"}</span>
+                          <MenuRow href={pieceAddress(item.id)} onClick={() => openPiece(item.id)} className="min-h-8 wide:min-h-8">
+                            <span className="block truncate font-serif text-[0.875rem] leading-5">{item.title || item.lines[0] || "Untitled"}</span>
                           </MenuRow>
                         </li>
                       ))}
@@ -965,48 +972,61 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                   </section>
                 ))}
               </div>
-            </>
+            </FadeScroll>
           )}
           {(tourInMargin || earlyReleaseInMargin) && (
-            <div className={`flex flex-col gap-3 ${recentByStyle.length > 0 ? "mt-6 border-t border-line pt-4" : ""}`}>
-              {tourInMargin && (
-                <div className="flex items-start gap-1">
-                  <MenuRow tall onClick={() => visit("styles")} className="-ml-2 px-2 py-1.5">
-                    <span className="block text-[13.5px] font-medium leading-[1.35] text-ink">Take a quick tour</span>
-                    <span className="mt-0.5 block text-[12px] leading-4 text-ink-muted">5 quiet stops · 1 min</span>
-                  </MenuRow>
-                  <button
-                    type="button"
-                    aria-label="Dismiss tour invitation"
-                    onClick={() => {
-                      pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
-                      dismiss();
-                    }}
-                    className="touch-44 mt-0.5 -mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-                  >
-                    <CloseIcon size={14} />
-                  </button>
-                </div>
-              )}
-              {earlyReleaseInMargin && (
-                <div className="flex items-start gap-1">
-                  <div className="min-w-0 grow py-1">
-                    <div className="text-[13.5px] font-medium leading-[1.35] text-ink">Early release</div>
-                    <div className="mt-0.5 text-[12px] leading-4 text-ink-muted">Current features are free to use.</div>
+            <div className="mt-auto shrink-0">
+              {recentByStyle.length > 0 && <MenuDivider className="mb-2" />}
+              <div className="flex flex-col gap-1">
+                {tourInMargin && (
+                  <div className="flex items-start gap-1">
+                    <MenuRow
+                      tall
+                      icon={<span className="mt-0.5 flex text-ink-muted"><CompassIcon size={16} /></span>}
+                      onClick={() => visit("styles")}
+                      className="items-start py-2"
+                    >
+                      <span className="block text-[0.875rem] font-medium leading-5 text-ink">Take a quick tour</span>
+                      <span className="mt-0.5 block text-[0.75rem] font-normal leading-4 text-ink-muted">5 quiet stops · 1 min</span>
+                    </MenuRow>
+                    <button
+                      type="button"
+                      aria-label="Dismiss tour invitation"
+                      onClick={() => {
+                        pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                        dismiss();
+                      }}
+                      className="touch-44 mt-0.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+                    >
+                      <CloseIcon size={14} />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Dismiss early release note"
-                    onClick={() => {
-                      pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
-                      dismissEarlyRelease();
-                    }}
-                    className="touch-44 -mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-                  >
-                    <CloseIcon size={14} />
-                  </button>
-                </div>
-              )}
+                )}
+                {earlyReleaseInMargin && (
+                  <div className="flex items-start gap-1">
+                    <div className="flex min-w-0 grow items-start gap-3 px-3 py-2">
+                      <span className="mt-0.5 flex w-4 shrink-0 justify-center text-ink-muted">
+                        <FlaskIcon size={16} />
+                      </span>
+                      <div className="min-w-0 grow">
+                        <div className="text-[0.875rem] font-medium leading-5 text-ink">Early release</div>
+                        <div className="mt-0.5 text-[0.75rem] font-normal leading-4 text-ink-muted">Current features are free to use.</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Dismiss early release note"
+                      onClick={() => {
+                        pageMain.current?.querySelector<HTMLElement>("[data-style-heading]")?.focus({ preventScroll: true });
+                        dismissEarlyRelease();
+                      }}
+                      className="touch-44 mt-0.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </aside>
