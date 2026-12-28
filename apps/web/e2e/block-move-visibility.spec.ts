@@ -67,13 +67,16 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
 
   const pictureBlock = editor.locator("figure");
   const [pictureTrigger, pdfTrigger, sheetTrigger] = [
-    pictureBlock.getByRole("button", { name: "Picture controls", exact: true }),
-    pdf.getByRole("button", { name: "alignment.pdf block controls" }),
-    roughSheet.getByRole("button", { name: "Rough sheet block controls" })
+    pictureBlock.getByRole("button", { name: "Picture options", exact: true }),
+    pdf.getByRole("button", { name: "alignment.pdf options" }),
+    roughSheet.getByRole("button", { name: "Rough sheet options" })
   ];
   const alignmentGroup = page.getByRole("group", { name: "Alignment", exact: true });
-  const alignmentButton = page.getByRole("button", { name: "Alignment", exact: true });
-  const resizeButton = page.getByRole("button", { name: "Resize", exact: true });
+  const alignmentButton = page.getByRole("button", { name: "Align", exact: true });
+  const sizeButton = page.getByRole("button", { name: "Size", exact: true });
+  const manualButton = page.getByRole("button", { name: "Resize manually", exact: true });
+  const doneButton = page.getByRole("button", { name: "Done resizing" });
+  const eighty = page.getByRole("radio", { name: "80%", exact: true });
   const resetButton = page.getByRole("button", { name: "Reset size", exact: true });
   const pictureSize = pictureBlock.getByRole("slider", { name: "Picture size" });
   const pdfWidth = pdf.getByRole("slider", { name: "Preview width" });
@@ -112,46 +115,77 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
   };
   const startResize = async (trigger: Locator) => {
     await reveal(trigger);
-    if (await resizeButton.getAttribute("aria-pressed") !== "true") await resizeButton.press("Enter");
+    await sizeButton.press("Enter");
+    await manualButton.press("Enter");
+    await expect(page.locator(".attachment-tool-panel")).toHaveCount(0);
+  };
+
+  const assertMoveAnchor = async (block: Locator, name: string) => {
+    const move = page.getByRole("button", { name: `Move ${name}`, exact: true });
+    await expect.poll(async () => {
+      const [frame, handle] = await Promise.all([block.boundingBox(), move.boundingBox()]);
+      if (!frame || !handle) return Infinity;
+      return Math.max(Math.abs(handle.x + handle.width - frame.x), Math.abs(handle.y + 8 - frame.y));
+    }).toBeLessThan(1);
   };
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await pictureTrigger.scrollIntoViewIfNeeded();
   const desktopBefore = await frameGeometry();
+  for (const trigger of [pictureTrigger, pdfTrigger, sheetTrigger]) {
+    await expect(trigger).toHaveCSS("height", "32px");
+    await expect(trigger).toHaveCSS("width", "32px");
+  }
+  await expect(pictureTrigger.locator("..")).toHaveAttribute("data-look", "chip");
+  await expect(pdfTrigger.locator("..")).toHaveAttribute("data-look", "inline");
+  await expect(sheetTrigger.locator("..")).toHaveAttribute("data-look", "inline");
+  // Under reduced motion, discrete attachment layout transitions are disabled.
+  await expect(pdf).toHaveCSS("transition-duration", "0s");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(pdf).toHaveCSS("transition-duration", "0.22s, 0.22s");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(0, 0);
+  await expect(pictureTrigger.locator("..")).toHaveCSS("opacity", "0");
+  await picture.hover();
+  await expect(pictureTrigger.locator("..")).toHaveCSS("opacity", "1");
+  await pictureTrigger.hover();
+  const hoverChipBg = await pictureTrigger.evaluate((element) => getComputedStyle(element, "::before").backgroundColor);
   await pictureTrigger.click();
-  await expect(pictureTrigger).toBeFocused();
+  const openChipBg = await pictureTrigger.evaluate((element) => getComputedStyle(element, "::before").backgroundColor);
+  expect(openChipBg).toBe(hoverChipBg);
+  await expect(sizeButton).toBeFocused();
+  // Repeated trigger clicks toggle open -> closed -> open reliably.
+  await pictureTrigger.click();
+  await expect(pictureTrigger).toHaveAttribute("aria-expanded", "false");
+  await pictureTrigger.click();
+  await expect(pictureTrigger).toHaveAttribute("aria-expanded", "true");
+  await expect(sizeButton).toBeFocused();
+  await expect(sizeButton).toHaveCSS("height", "32px");
+  await expect(page.getByRole("group", { name: "Picture actions" })).toHaveCSS("width", "172px");
   await expect(pictureTrigger).toHaveAttribute("aria-expanded", "true");
   expect(await frameGeometry()).toEqual(desktopBefore);
-  await expect(page.getByRole("group", { name: "Picture block controls" })).toHaveCSS("height", "32px");
   await expect(editor.locator(".ProseMirror-selectednode")).toHaveCount(0);
   await expect(alignmentButton).toHaveCount(0);
   await expect(pictureSize).toHaveCount(0);
 
-  // The toolbar keeps native tab order and exposes a single-tap alternative to dragging.
-  await pictureTrigger.press("Tab");
-  await expect(resizeButton).toBeFocused();
-  await resizeButton.press("Enter");
-  await expect(page.getByRole("button", { name: "Decrease width" })).toHaveCSS("height", "32px");
-  const resizePanel = page.locator(`[id="${await resizeButton.getAttribute("aria-controls")}"]`);
-  expect((await resizePanel.boundingBox())!.width).toBeLessThanOrEqual(124);
-  await expect(resizePanel).toHaveCSS("height", "42px");
-  const firstSave = save();
-  await page.getByRole("button", { name: "Decrease width" }).click();
-  await firstSave;
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", "95");
-  await expect(alignmentButton).toBeVisible();
+  await sizeButton.click();
+  await expect(pictureTrigger).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("group", { name: "Height", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Picture actions" })).toHaveCount(0);
+  const initialWidthSaved = save();
+  await eighty.click();
+  await initialWidthSaved;
+  await expect(eighty).toBeChecked();
+  await page.getByRole("button", { name: "Size, back to actions" }).press("Enter");
   await alignmentButton.press("Enter");
   const center = alignmentGroup.getByRole("radio", { name: "Center" });
   const left = alignmentGroup.getByRole("radio", { name: "Left" });
   const right = alignmentGroup.getByRole("radio", { name: "Right" });
   await expect(center).toBeChecked();
+  await page.getByRole("button", { name: "Align, back to actions" }).press("Tab");
   await expect(center).toBeFocused();
-  await expect(center.locator("..")).toHaveCSS("height", "32px");
   await expect(center.locator("..")).toHaveCSS("outline-width", "2px");
-  const alignmentBounds = (await alignmentGroup.boundingBox())!;
-  expect(alignmentBounds.width).toBe(96);
-  expect(alignmentBounds.height).toBe(32);
-  const initialMenuX = alignmentBounds.x;
+  const initialMenuX = (await alignmentGroup.boundingBox())!.x;
   const alignmentSaved = save();
   await center.press("ArrowRight");
   await alignmentSaved;
@@ -159,10 +193,13 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
   await expect(right).toBeFocused();
   expect((await alignmentGroup.boundingBox())!.x).toBeGreaterThan(initialMenuX + 3);
   await assertEdge(picture, "right");
+  await assertMoveAnchor(picture, "block");
   await right.press("Escape");
-  await expect(alignmentButton).toBeFocused();
+  await expect(sizeButton).toBeFocused();
   await expect(alignmentGroup).toHaveCount(0);
-
+  await startResize(pictureTrigger);
+  await expect(doneButton).toBeFocused();
+  await expect(pictureSize).toHaveAttribute("aria-valuenow", "80");
   await pictureSize.scrollIntoViewIfNeeded();
   const beforeDrag = (await picture.boundingBox())!;
   const corner = (await pictureSize.boundingBox())!;
@@ -176,8 +213,14 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
   await dragged;
   await assertEdge(picture, "right");
   expect((await picture.boundingBox())!.width).toBeLessThan(beforeDrag.width);
+  await assertMoveAnchor(picture, "block");
 
   await startResize(pdfTrigger);
+  await expect(pdf).toHaveAttribute("data-attachment-resizing", "true");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // Direct manual resize disables layout transitions so dragging never lags behind the pointer.
+  await expect(pdf).toHaveCSS("transition-duration", "0s");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(alignmentButton).toHaveCount(0);
   await pdfWidth.press("ArrowLeft");
   await expect(pdfWidth).toHaveAttribute("aria-valuenow", "95");
@@ -188,52 +231,80 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
   await expectInsetHandle(pdf, pdfWidth);
   await expectInsetHandle(pdf, pdf.getByRole("slider", { name: "Preview height" }));
   await pdfWidth.press("Escape");
-  await expect(resizeButton).toBeFocused();
+  await expect(pdfTrigger).toBeFocused();
   await expect(pdfWidth).toHaveCount(0);
+  await reveal(pdfTrigger);
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  const pdfConfirm = page.getByRole("group", { name: "Remove PDF?" });
+  await expect(pdfConfirm).toBeVisible();
+  await expect(pdfConfirm.locator("[data-confirm-filename]")).toHaveText("alignment.pdf");
+  const pdfRemoveBtn = pdfConfirm.getByRole("button", { name: "Remove PDF", exact: true });
+  await expect(pdfRemoveBtn).toBeVisible();
+  expect(await pdfConfirm.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  for (const scheme of ["paper", "saffron", "night"]) {
+    await page.evaluate((value) => { document.documentElement.dataset.scheme = value; }, scheme);
+    const check = await pdfRemoveBtn.evaluate((el) => {
+      const parse = (css: string) => {
+        const srgb = css.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+        if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255];
+        return css.match(/\d+(\.\d+)?/g)!.map(Number).slice(0, 3);
+      };
+      const lum = (rgb: number[]) => rgb.map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+      const s = getComputedStyle(el);
+      const [a, b] = [lum(parse(s.color)), lum(parse(s.backgroundColor))].sort((x, y) => y - x);
+      return { ratio: (a! + 0.05) / (b! + 0.05), color: s.color, bg: s.backgroundColor };
+    });
+    expect(check.ratio, `PDF confirm danger contrast in ${scheme} (${check.color} on ${check.bg})`).toBeGreaterThanOrEqual(4.5);
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset.scheme; });
+  await pdfConfirm.getByRole("button", { name: "Cancel", exact: true }).click();
   await alignmentButton.click();
   const pdfSaved = save();
   await left.click();
   await pdfSaved;
   await assertEdge(pdf, "left");
+  await assertMoveAnchor(pdf, "alignment.pdf");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await setTouch(true);
-  const sheetPreview = roughSheet.getByRole("region", { name: "Preview of Rough sheet" });
-  await sheetPreview.scrollIntoViewIfNeeded();
+  await sheetTrigger.scrollIntoViewIfNeeded();
   const mobileBefore = await frameGeometry();
-  await tap(sheetPreview);
+  await expect(sheetTrigger).toHaveCSS("height", "44px");
+  expect(await sheetTrigger.evaluate((element) => getComputedStyle(element, "::before").blockSize)).toBe("32px");
+  await tap(sheetTrigger);
   await expect(sheetTrigger).toHaveAttribute("aria-expanded", "true");
   expect(await frameGeometry()).toEqual(mobileBefore);
   const toolbarId = (await sheetTrigger.getAttribute("aria-controls"))!;
-  const sheetTools = page.locator(`[id="${toolbarId}"]`);
-  const toolBox = (await sheetTools.boundingBox())!;
-  const sheetBox = (await roughSheet.boundingBox())!;
-  expect(toolBox.x).toBeGreaterThan(sheetBox.x);
-  expect(toolBox.x + toolBox.width).toBeLessThan(sheetBox.x + sheetBox.width);
   await expect(alignmentButton).toHaveCount(0);
-  await tap(resizeButton);
-  const noDragChange = page.getByRole("button", { name: "Decrease width" });
-  for (const control of [resizeButton, resetButton, noDragChange]) {
+  await tap(sizeButton);
+  const tall = page.getByRole("radio", { name: "Tall", exact: true });
+  for (const control of [sheetTrigger, eighty, tall, manualButton]) {
     const bounds = (await control.boundingBox())!;
     expect(bounds.width).toBeGreaterThanOrEqual(44);
     expect(bounds.height).toBeGreaterThanOrEqual(44);
   }
-  await tap(noDragChange);
-  const initialHeight = Number(await sheetHeight.getAttribute("aria-valuenow"));
-  const plusHeight = page.getByRole("button", { name: "Increase height" });
-  await tap(plusHeight);
-  await expect(sheetHeight).toHaveAttribute("aria-valuenow", String(initialHeight + 20));
+  const sheetWidthSaved = save();
+  await tap(eighty);
+  await sheetWidthSaved;
+  const sheetHeightSaved = save();
+  await tap(tall);
+  await sheetHeightSaved;
+  await expect(tall).toBeChecked();
+  await expect(eighty).toBeChecked();
+  await expect(sheetHeight).toHaveCount(0);
+  await tap(page.getByRole("button", { name: "Size, back to actions" }));
   await tap(alignmentButton);
   await expect(center).toBeChecked();
-  const choice = (await right.boundingBox())!;
-  expect(choice.height).toBeGreaterThanOrEqual(44);
   const sheetSaved = save();
   await tap(right);
   await sheetSaved;
   await assertEdge(roughSheet, "right");
   await expect(right).toBeChecked();
+  await assertMoveAnchor(roughSheet, "Rough sheet");
 
-  // Audit the rendered toolbar and open alignment panel on the authenticated editor.
   for (const scheme of ["paper", "night", "saffron"]) {
     await page.evaluate((value) => { document.documentElement.dataset.scheme = value; }, scheme);
     const accessibility = await new AxeBuilder({ page }).include(`[id="${toolbarId}"]`)
@@ -248,34 +319,32 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
   const menuBox = (await alignmentGroup.boundingBox())!;
   expect(menuBox.x).toBeGreaterThanOrEqual(0);
   expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(320);
+
   await page.reload();
   await assertEdge(picture, "right");
   await assertEdge(pdf, "left");
   await assertEdge(roughSheet, "right");
-
-  for (const [pressTarget, trigger] of [
-    [pictureTrigger, pictureTrigger],
-    [pdf.getByRole("region", { name: "Preview of alignment.pdf" }), pdfTrigger],
-    [sheetPreview, sheetTrigger]
-  ]) {
-    await pressTarget.scrollIntoViewIfNeeded();
-    const before = await frameGeometry();
-    await tap(pressTarget);
-    await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(await frameGeometry()).toEqual(before);
-    const bounds = (await resizeButton.boundingBox())!;
-    expect(bounds.width).toBeGreaterThanOrEqual(44);
-    expect(bounds.height).toBeGreaterThanOrEqual(44);
-  }
+  await reveal(sheetTrigger);
+  await sizeButton.press("Enter");
+  await expect(eighty).toHaveCount(0);
+  await manualButton.press("Enter");
+  const minimum = Number(await sheetWidth.getAttribute("aria-valuemin"));
+  await expect(sheetWidth).toHaveAttribute("aria-valuenow", String(minimum));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(sheetHeight).toHaveAttribute("aria-valuenow", "320");
+  await expect(sheetWidth).toHaveAttribute("aria-valuenow", "80");
+  await doneButton.press("Enter");
   await reveal(sheetTrigger);
   const resetSaved = save();
   await resetButton.press("Enter");
   await resetSaved;
-  await expect(alignmentButton).toHaveCount(0);
+  await expect(sheetTrigger).toBeFocused();
   await startResize(sheetTrigger);
   await expect(sheetWidth).toHaveAttribute("aria-valuenow", "100");
   await expect(sheetHeight).toHaveAttribute("aria-valuenow", "220");
   await sheetWidth.press("ArrowLeft");
+  await sheetWidth.press("Escape");
+  await reveal(sheetTrigger);
   await alignmentButton.press("Enter");
   await expect(right).toBeChecked();
 
@@ -288,16 +357,16 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
   await pictureSize.press("End");
   await wideSaved;
   await expect(pictureSize).toHaveAttribute("aria-valuenow", String(maximum));
-  await expect(alignmentButton).toHaveCount(0);
   expect((await picture.boundingBox())!.width / (await editor.boundingBox())!.width).toBeCloseTo(maximum / 100, 2);
   await page.setViewportSize({ width: 390, height: 844 });
-  await startResize(pictureTrigger);
   await expect(pictureSize).toHaveAttribute("aria-valuenow", "100");
   const tinySaved = save();
   await pictureSize.press("Home");
   await tinySaved;
   await expect(pictureSize).toHaveAttribute("aria-valuenow", "1");
   await expectInsetHandle(pictureBlock, pictureSize);
+  await pictureSize.press("Escape");
+  await expect(pictureTrigger).toBeFocused();
 });
 
 test("moving a PDF keeps its canvas mounted and saves its position", async ({ page, browser }) => {

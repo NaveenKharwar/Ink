@@ -8,8 +8,8 @@ import { useWide } from "../lib/layout";
 import { Loader } from "../ui/Loader";
 import { ResizeHandles } from "../ui/ResizeHandles";
 import { useAttachmentColumn, useResizeMode } from "../ui/ResizeMode";
-import { BlockResizeControl, BlockToolbar, BlockToolButton, BlockToolIcon } from "../ui/BlockToolbar";
-import { Button } from "../ui/Button";
+import { useTouchReveal } from "../ui/useTouchReveal";
+import { BlockMenu } from "../ui/BlockToolbar";
 import { PicturePicker } from "./PicturePicker";
 
 type PictureSize = { width: number | null; height: number | null };
@@ -21,7 +21,9 @@ export function PictureView({ node, editor, updateAttributes, deleteNode }: Reac
   const resizeMode = useResizeMode();
   const { maxPercent } = useAttachmentColumn();
   const [picking, setPicking] = useState(false);
+  const wasActive = useRef(resizeMode.active);
   const frame = useRef<HTMLDivElement>(null);
+  const touchReveal = useTouchReveal(frame, editor.isEditable);
   const pendingSize = useRef<PictureSize | null>(null);
   const [draftSize, setDraftSize] = useState(pendingSize.current);
   const [columnWidth, setColumnWidth] = useState(0);
@@ -54,6 +56,11 @@ export function PictureView({ node, editor, updateAttributes, deleteNode }: Reac
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (wasActive.current && !resizeMode.active) touchReveal.setRevealed(false);
+    wasActive.current = resizeMode.active;
+  }, [resizeMode.active, touchReveal]);
+
   const resize = (value: number) => {
     const next = Math.max(pictureResizeLimits.width.min, Math.min(widthLimit, Math.round(value)));
     if (next === widthValue) return;
@@ -74,55 +81,25 @@ export function PictureView({ node, editor, updateAttributes, deleteNode }: Reac
   };
 
   return (
-    <NodeViewWrapper as="figure" className="m-0" contentEditable={false}>
+    <NodeViewWrapper as="figure" data-block-move-surface className="m-0" contentEditable={false}>
       <div ref={frame} data-resize-attachment data-alignment={alignment} data-attachment-active={resizeMode.active}
-        className="relative hover:z-10 focus-within:z-10" style={compact ? undefined : frameStyle}>
-        <div style={compact ? frameStyle : undefined}>
-          {url && url !== "failed" ? (
-            editor.isEditable && !compact ? <Button ref={resizeMode.trigger} aria-label="Picture controls" aria-expanded={resizeMode.active}
-              aria-controls={resizeMode.active ? resizeMode.toolbarId : undefined}
-              className="block! h-auto! w-full border-0! bg-transparent! p-0! focus-visible:outline-ink! focus-visible:shadow-[0_0_0_2px_var(--on-ink)] [&>span]:pointer-events-none [&>span]:block"
-              onClick={() => resizeMode.active ? resizeMode.close() : resizeMode.activate()}>
-              <img src={url} alt="" draggable={false} className="block h-auto w-full rounded-md" onLoad={measurePicture} />
-            </Button>
-              : <img src={url} alt="" className="block h-auto w-full rounded-md" onLoad={measurePicture}
-                onPointerUp={editor.isEditable ? resizeMode.activate : undefined} />
-          ) : (
-            <div style={{ height: size.height ?? undefined }} className="flex h-40 items-center justify-center rounded-md bg-ground font-sans text-[13px] text-ink-muted">
+        data-attachment-resizing={resizeMode.resizing || undefined}
+        className="group/picture relative hover:z-10 focus-within:z-10" style={compact ? undefined : frameStyle}>
+        <div data-block-move-anchor style={compact ? frameStyle : undefined} {...touchReveal.pointerProps}>
+          {url && url !== "failed"
+            ? <img src={url} alt="" draggable={false} className="block h-auto w-full rounded-md" onLoad={measurePicture} />
+            : <div style={{ height: size.height ?? undefined }} className="flex h-40 items-center justify-center rounded-md bg-ground font-sans text-[13px] text-ink-muted">
               {url === "failed" ? "This picture couldn't be loaded." : <Loader delayMs={300} label="Loading the picture" />}
-              {editor.isEditable && <Button ref={resizeMode.trigger} aria-label="Picture controls" aria-expanded={resizeMode.active}
-                aria-controls={resizeMode.active ? resizeMode.toolbarId : undefined} className="attachment-tool"
-                onClick={() => resizeMode.active ? resizeMode.close() : resizeMode.activate()}>
-                <BlockToolIcon kind="controls" />
-              </Button>}
-            </div>
-          )}
+            </div>}
         </div>
-        {editor.isEditable && <div className={compact ? "relative flex min-h-26 items-center justify-end gap-1 pr-1" : "contents"}>
-          {compact && <Button ref={resizeMode.trigger} aria-label="Picture controls" title="Picture controls"
-            aria-expanded={resizeMode.active} aria-controls={resizeMode.active ? resizeMode.toolbarId : undefined}
-            className="attachment-tool order-last"
-            onClick={() => resizeMode.active ? resizeMode.close() : resizeMode.activate()}>
-            <BlockToolIcon kind="controls" />
-          </Button>}
-          {resizeMode.active && <BlockToolbar id={resizeMode.toolbarId} label="Picture block controls" onEscape={resizeMode.escape}
-            className={compact ? "block-toolbar-compact" : undefined}
-            alignment={columnWidth && widthValue < 100 ? { value: alignment, onChange: (value) => updateAttributes({ alignment: value }) } : undefined}>
-            {canResize && <>
-              <BlockResizeControl trigger={resizeMode.resizeButton} active={resizeMode.resizing} toggle={resizeMode.toggleResize} close={resizeMode.exitResize}
-                width={{ min: pictureResizeLimits.width.min, max: widthLimit, value: widthValue, step: 5,
-                  onChange: (value) => { resize(value); saveSize(); } }} />
-              <BlockToolButton aria-label="Reset size" title="Reset size" onClick={() => updateAttributes({ width: null, height: null })}>
-                <BlockToolIcon kind="reset" />
-              </BlockToolButton>
-            </>}
-            <BlockToolButton aria-label="Replace picture" title="Replace picture" onClick={() => setPicking(true)}>
-              <BlockToolIcon kind="replace" />
-            </BlockToolButton>
-            <BlockToolButton aria-label="Remove picture" title="Remove picture" className="text-danger!" onClick={() => { deleteNode(); editor.commands.focus(); }}>
-              <BlockToolIcon kind="remove" />
-            </BlockToolButton>
-          </BlockToolbar>}
+        {editor.isEditable && <div className={compact ? "relative flex min-h-12 items-center justify-end gap-2 pr-1" : "contents"}>
+          <BlockMenu name="Picture" removeKind="image" mode={resizeMode}
+            className={`${compact ? "order-last" : "absolute! top-1 right-1 z-20"} transition-opacity duration-150 motion-reduce:transition-none ${compact || resizeMode.active || touchReveal.revealed ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0 group-hover/picture:pointer-events-auto group-hover/picture:opacity-100 group-focus-within/picture:pointer-events-auto group-focus-within/picture:opacity-100"}`}
+            alignment={columnWidth && widthValue < 100 ? { value: alignment, onChange: (value) => updateAttributes({ alignment: value }) } : undefined}
+            width={canResize ? { value: widthValue, onChange: (value) => { resize(value); saveSize(); } } : undefined}
+            onReset={canResize && (size.width !== null || size.height !== null) ? () => updateAttributes({ width: null, height: null }) : undefined}
+            onReplace={() => setPicking(true)}
+            onRemove={() => { deleteNode(); editor.commands.focus(); }} />
           {canResize && resizeMode.resizing && <ResizeHandles
             width={{ min: pictureResizeLimits.width.min, max: widthLimit, value: widthValue, step: 5, onChange: resize }}
             aspect={aspect}
@@ -130,7 +107,7 @@ export function PictureView({ node, editor, updateAttributes, deleteNode }: Reac
             inline={compact}
             getColumnWidth={() => frame.current?.parentElement?.getBoundingClientRect().width}
             onResizeEnd={saveSize}
-            onEscape={resizeMode.exitResize}
+            onEscape={resizeMode.escape}
           />}
         </div>}
       </div>

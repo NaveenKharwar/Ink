@@ -156,7 +156,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height, onBackgroundC
   }, [preview, visible]);
 
   return (
-    <div ref={host} className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.renderedBackground ?? preview?.background }}>
+    <div ref={host} data-resize-preview className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.renderedBackground ?? preview?.background }}>
       {preview?.url &&
         <img src={preview.url} alt="Rough sheet drawing" className="block h-full w-full object-contain" draggable={false} />}
       {!!preview?.text?.length && (
@@ -177,7 +177,7 @@ export function RoughSheetCard({ thumbnailId, scene, revision, ...card }: Omit<C
   revision?: string;
 }) {
   const [background, setBackground] = useState<string>();
-  return <StudyCard {...card} gripPalette={background ? { background, mark: markForBackground(background) } : undefined}>
+  return <StudyCard {...card} removeKind="rough" gripPalette={background ? { background, mark: markForBackground(background) } : undefined}>
     <RoughSheetThumbnail id={thumbnailId} height={card.size.height} scene={scene} revision={revision} onBackgroundChange={setBackground} />
   </StudyCard>;
 }

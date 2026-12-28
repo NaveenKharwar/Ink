@@ -254,6 +254,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
       <StudyCard
         name={name}
         kindLabel="PDF"
+        removeKind="pdf"
         icon={<DocumentIcon size={14} />}
         size={size}
         onAlign={onAlign}

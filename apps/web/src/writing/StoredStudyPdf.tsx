@@ -13,7 +13,7 @@ export function StoredStudyPdf({ writer, id, ...props }: Omit<ComponentProps<typ
   return (
     <div ref={host}>
       {file && url ? <StudyPdf {...props} url={url} file={file} /> : (
-        <div data-study-resource data-study-name={props.name} style={studyCardLayout(props.size).style}
+        <div data-study-resource data-block-move-anchor data-study-name={props.name} style={studyCardLayout(props.size).style}
           className="rounded-lg border border-line-strong bg-surface font-sans text-sm">
           {error ? (
             <div className="flex flex-col gap-3 p-3">

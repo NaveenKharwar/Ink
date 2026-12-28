@@ -60,7 +60,7 @@ export function PdfSource({ name, writer, onChoose, onRemove }: Props) {
     }
   };
 
-  return <div data-study-resource data-study-name={name} className="rounded-lg border border-line bg-surface p-2 font-sans text-ink">
+  return <div data-study-resource data-block-move-anchor data-study-name={name} className="rounded-lg border border-line bg-surface p-2 font-sans text-ink">
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
       <div className="flex min-w-0 grow items-center gap-2">
         <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-md bg-ground text-ink-muted"><DocumentIcon size={16} /></span>

@@ -53,7 +53,6 @@ export function useResizeMode() {
   const { active: activeId, setActive } = mode ?? {};
   const [resizeOwner, setResizeOwner] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const resizeButton = useRef<HTMLButtonElement>(null);
   const active = activeId === id;
 
   const close = () => {
@@ -82,11 +81,9 @@ export function useResizeMode() {
     active,
     resizing: active && resizeOwner,
     trigger,
-    resizeButton,
     activate: () => setActive?.(id),
     close,
     escape: () => { close(); trigger.current?.focus({ preventScroll: true }); },
-    toggleResize: () => setResizeOwner(!resizeOwner),
-    exitResize: () => { setResizeOwner(false); resizeButton.current?.focus({ preventScroll: true }); }
+    startResize: () => { setResizeOwner(true); trigger.current?.focus({ preventScroll: true }); }
   };
 }

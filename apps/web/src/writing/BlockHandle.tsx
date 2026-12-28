@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 import { moveVisibleEntry, studyEntries, type StudyEntry } from "../editor/studyWidgets";
 
 type Props = { editor: Editor; enabled: boolean; children: ReactNode };
-type Placement = { index: number; top: number; left: number; name: string };
-type Drag = { pointer: number; index: number; startY: number; pointerY: number; boundary: number | null; moved: boolean };
+type Placement = { owner: Element; anchor: Element; index: number; top: number; left: number; name: string };
+type Drag = { pointer: number; owner: Element; startY: number; pointerY: number; boundary: number | null; moved: boolean };
 
 const SCROLL_EDGE = 72;
 const SCROLL_SPEED = 18;
@@ -26,6 +26,15 @@ function writingBounds(scroller: HTMLElement) {
   return { top, bottom: Math.max(top, bottom) };
 }
 
+function anchorFor(owner: Element): Element {
+  // Tiptap can wrap the node view in a renderer element. Only inspect the entry itself.
+  const view = owner.querySelector(":scope > [data-node-view-wrapper]") ?? owner;
+  if (view.matches("[data-block-move-anchor]")) return view;
+  return view.querySelector(":scope > [data-block-move-anchor]")
+    ?? (view.hasAttribute("data-block-move-surface") ? view.querySelector("[data-block-move-anchor]") : null)
+    ?? owner;
+}
+
 export function BlockHandle({ editor, enabled, children }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -34,6 +43,7 @@ export function BlockHandle({ editor, enabled, children }: Props) {
   const handle = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const motionFrame = useRef<number | null>(null);
+  const trackingFrame = useRef<number | null>(null);
   const scrollFrame = useRef<number | null>(null);
   const movedObserver = useRef<ResizeObserver | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
@@ -44,6 +54,7 @@ export function BlockHandle({ editor, enabled, children }: Props) {
   useEffect(() => () => {
     if (motionFrame.current !== null) cancelAnimationFrame(motionFrame.current);
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    if (trackingFrame.current !== null) cancelAnimationFrame(trackingFrame.current);
     movedObserver.current?.disconnect();
   }, []);
   const elementFor = useCallback((entry: StudyEntry): Element | null => {
@@ -53,80 +64,91 @@ export function BlockHandle({ editor, enabled, children }: Props) {
     }
     return [...editor.view.dom.querySelectorAll<HTMLElement>("[data-study-widget]")].find((element) => element.dataset.studyWidget === entry.id) ?? null;
   }, [editor]);
-  const anchorFor = useCallback((entry: StudyEntry) => {
-    const element = elementFor(entry);
-    return entry.kind === "resource" ? element?.querySelector("[data-study-resource]") ?? element : element;
-  }, [elementFor]);
-  const boxes = useCallback(() => {
+  const measurePlacement = useCallback((index: number, owner: Element, previous: Placement | null) => {
     const root = host.current;
-    if (!root) return [];
+    if (!root) return null;
+    const anchor = anchorFor(owner);
+    const rect = anchor.getBoundingClientRect();
     const bounds = root.getBoundingClientRect();
-    return studyEntries(editor).map((entry) => {
-      const element = anchorFor(entry);
-      if (!element) return null;
-      const rect = element.getBoundingClientRect();
-      const name = entry.kind === "resource" ? element.getAttribute("data-study-name") ?? "study item" : "block";
-      return { top: rect.top - bounds.top, bottom: rect.bottom - bounds.top, left: rect.left - bounds.left, name };
-    });
-  }, [editor, anchorFor]);
+    const top = rect.top - bounds.top;
+    const left = rect.left - bounds.left;
+    const name = anchor.getAttribute("data-study-name") ?? "block";
+    return previous?.owner === owner && previous.anchor === anchor && previous.index === index && previous.top === top && previous.left === left && previous.name === name
+      ? previous : { owner, anchor, index, top, left, name };
+  }, []);
   const place = useCallback((index: number) => {
-    const rect = boxes()[index];
-    if (rect) setPlacement((old) => old?.index === index && old.top === rect.top && old.left === rect.left && old.name === rect.name
-      ? old : { index, top: rect.top, left: rect.left, name: rect.name });
-  }, [boxes]);
-  const placedIndex = placement?.index;
+    const entry = studyEntries(editor)[index];
+    const owner = entry && elementFor(entry);
+    if (owner) setPlacement((previous) => measurePlacement(index, owner, previous));
+  }, [editor, elementFor, measurePlacement]);
+  const refresh = useCallback(() => {
+    if (drag.current) return;
+    setPlacement((previous) => {
+      if (!previous) return null;
+      const index = studyEntries(editor).findIndex((entry) => elementFor(entry) === previous.owner);
+      return index < 0 ? null : measurePlacement(index, previous.owner, previous);
+    });
+  }, [editor, elementFor, measurePlacement]);
+  const owner = placement?.owner;
+  const anchor = placement?.anchor;
   useEffect(() => {
-    if (!enabled || placedIndex === undefined) return;
-    const entry = studyEntries(editor)[placedIndex];
-    const anchor = entry && anchorFor(entry);
-    if (!anchor) return;
-    const observer = new ResizeObserver(() => { if (!drag.current) place(placedIndex); });
-    observer.observe(anchor);
-    return () => observer.disconnect();
-  }, [anchorFor, editor, enabled, place, placedIndex]);
+    if (!enabled || !owner || !anchor) return;
+    const sizes = new ResizeObserver(refresh);
+    sizes.observe(owner);
+    if (anchor !== owner) sizes.observe(anchor);
+    if (host.current) sizes.observe(host.current);
+    // Alignment can change only a margin, so size and editor transactions alone miss it.
+    const layout = new MutationObserver(refresh);
+    for (let element: Element | null = anchor; element && owner.contains(element); element = element.parentElement) {
+      layout.observe(element, { attributeFilter: ["style", "class"], childList: true });
+    }
+    return () => { sizes.disconnect(); layout.disconnect(); };
+  }, [anchor, enabled, owner, refresh]);
   const selectedIndex = useCallback(() => {
     const blockIndex = editor.state.selection.$from.index(0);
     let seen = 0;
     return studyEntries(editor).findIndex((entry) => entry.kind === "block" && seen++ === blockIndex);
   }, [editor]);
-  const selectResource = useCallback((target: Element) => {
-    const widget = target.closest<HTMLElement>("[data-study-widget]");
-    const id = widget?.dataset.studyWidget;
-    if (!id) return false;
-    const index = studyEntries(editor).findIndex((entry) => entry.kind === "resource" && entry.id === id);
-    if (index >= 0) place(index);
-    return index >= 0;
-  }, [editor, place]);
   useEffect(() => {
     const root = host.current;
     if (!root || !enabled) return;
     const pick = (event: Event) => {
-      if (drag.current || menu || !(event.target instanceof Element)) return;
-      if ((event.type === "pointerover" || event.type === "pointermove") && event instanceof globalThis.PointerEvent && event.pointerType !== "mouse") return;
-      selectResource(event.target);
+      const target = event.target;
+      if (drag.current || menu || !(target instanceof Element) || !editor.view.dom.contains(target)) return;
+      const pointing = event.type === "pointerover" || event.type === "pointermove";
+      if (pointing && event instanceof globalThis.PointerEvent && event.pointerType !== "mouse") return;
+      if (pointing) hovered.current = true;
+      if (owner?.contains(target)) return;
+      const index = studyEntries(editor).findIndex((entry) => elementFor(entry)?.contains(target));
+      if (index >= 0) place(index);
     };
-    root.addEventListener("pointerover", pick);
     root.addEventListener("pointermove", pick);
     root.addEventListener("pointerdown", pick);
     root.addEventListener("focusin", pick);
-    return () => { root.removeEventListener("pointerover", pick); root.removeEventListener("pointermove", pick); root.removeEventListener("pointerdown", pick); root.removeEventListener("focusin", pick); };
-  }, [enabled, menu, selectResource]);
+    return () => { root.removeEventListener("pointermove", pick); root.removeEventListener("pointerdown", pick); root.removeEventListener("focusin", pick); };
+  }, [editor, elementFor, enabled, menu, owner, place]);
   useEffect(() => {
     if (!enabled) { setPlacement(null); setMenu(false); return; }
     const selection = () => { if (editor.isFocused && !drag.current && !menu) place(selectedIndex()); };
-    const changed = () => requestAnimationFrame(() => {
-      if (drag.current) return;
-      if (editor.isFocused && !menu) place(selectedIndex());
-      else setPlacement((old) => { if (!old) return null; const box = boxes()[old.index]; return box ? { ...old, top: box.top, left: box.left } : null; });
-    });
+    let frame: number | null = null;
+    const changed = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        refresh();
+      });
+    };
     editor.on("selectionUpdate", selection);
     editor.on("focus", selection);
     editor.on("transaction", changed);
-    const observer = new ResizeObserver(changed);
-    if (host.current) observer.observe(host.current);
     selection();
-    return () => { editor.off("selectionUpdate", selection); editor.off("focus", selection); editor.off("transaction", changed); observer.disconnect(); };
-  }, [editor, enabled, place, selectedIndex, boxes, menu]);
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      editor.off("selectionUpdate", selection);
+      editor.off("focus", selection);
+      editor.off("transaction", changed);
+    };
+  }, [editor, enabled, place, refresh, selectedIndex, menu]);
   useEffect(() => {
     if (!menu) return;
     const closeOnPointer = (event: globalThis.PointerEvent) => { if (event.target instanceof Node && !host.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setMenu(false); };
@@ -156,7 +178,7 @@ export function BlockHandle({ editor, enabled, children }: Props) {
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => { window.removeEventListener("resize", update); window.removeEventListener("scroll", update, true); };
-  }, [menu]);
+  }, [menu, placement?.top, placement?.left]);
   const moveTo = (index: number, boundary: number) => {
     const next = boundary > index ? boundary - 1 : boundary;
     const entries = studyEntries(editor);
@@ -177,7 +199,8 @@ export function BlockHandle({ editor, enabled, children }: Props) {
         const [movedPosition] = oldPositions.splice(index, 1);
         oldPositions.splice(next, 0, movedPosition ?? null);
         const movedEntry = studyEntries(editor)[next];
-        const movedElement = movedEntry && anchorFor(movedEntry);
+        const movedOwner = movedEntry && elementFor(movedEntry);
+        const movedElement = movedOwner && anchorFor(movedOwner);
         const scroller = host.current?.closest<HTMLElement>(".ink-editor");
         const reveal = () => {
           if (!movedElement || !scroller || !movedElement.isConnected) return false;
@@ -220,24 +243,37 @@ export function BlockHandle({ editor, enabled, children }: Props) {
             element.getAnimations().filter((animation) => animation.id === "block-move").forEach((animation) => animation.cancel());
             const animation = element.animate([{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }], { duration: 240, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" });
             animation.id = "block-move";
-            if (i === next) animation.onfinish = () => { if (!editor.isFocused) place(next); };
+            if (i === next) {
+              if (trackingFrame.current !== null) cancelAnimationFrame(trackingFrame.current);
+              const trackAnimation = () => {
+                refresh();
+                trackingFrame.current = animation.playState === "running" ? requestAnimationFrame(trackAnimation) : null;
+              };
+              trackingFrame.current = requestAnimationFrame(trackAnimation);
+            }
           });
         }
       });
     }
   };
   const start = (event: PointerEvent<HTMLButtonElement>) => {
-    const index = placement?.index ?? -1;
-    if (!enabled || !event.isPrimary || event.button !== 0 || index < 0) return;
+    const owner = placement?.owner;
+    if (!enabled || !event.isPrimary || event.button !== 0 || !owner) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointer: event.pointerId, index, startY: event.clientY, pointerY: event.clientY, boundary: null, moved: false };
+    drag.current = { pointer: event.pointerId, owner, startY: event.clientY, pointerY: event.clientY, boundary: null, moved: false };
   };
   const updateBoundary = () => {
     const state = drag.current; const root = host.current;
     if (!state || !root) return;
-    const y = state.pointerY - root.getBoundingClientRect().top;
-    const positions = boxes();
-    if (!positions.length || positions.some((box) => !box)) return;
+    // Drop boundaries belong to the document entries, including compact picture controls.
+    const top = root.getBoundingClientRect().top;
+    const y = state.pointerY - top;
+    const positions = studyEntries(editor).map((entry) => {
+      const rect = elementFor(entry)?.getBoundingClientRect();
+      return rect && { top: rect.top - top, bottom: rect.bottom - top };
+    });
+    state.boundary = null;
+    if (!positions.length || positions.some((box) => !box)) { setDropY(null); return; }
     const found = positions.findIndex((box) => box && y < (box.top + box.bottom) / 2);
     const boundary = found < 0 ? positions.length : found;
     state.boundary = boundary;
@@ -277,20 +313,15 @@ export function BlockHandle({ editor, enabled, children }: Props) {
     if (!state || state.pointer !== event.pointerId) return false;
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     scrollFrame.current = null;
+    if (state.moved && !cancelled) updateBoundary();
     drag.current = null; setDropY(null);
-    if (state.moved && !cancelled && state.boundary !== null) moveTo(state.index, state.boundary);
+    if (state.moved && !cancelled && state.boundary !== null) {
+      const index = studyEntries(editor).findIndex((entry) => elementFor(entry) === state.owner);
+      if (index >= 0) moveTo(index, state.boundary);
+    }
     return state.moved;
   };
   return <div ref={host} className={`relative ${enabled ? "wide:pl-11 [--block-handle-width:2rem] wide:[--block-handle-width:2.75rem]" : ""}`}
-    onFocusCapture={(event) => { if (enabled && event.target instanceof Element) selectResource(event.target); }}
-    onPointerDownCapture={(event) => { if (enabled && event.target instanceof Element) selectResource(event.target); }}
-    onMouseMove={(event) => {
-      if (!enabled || menu || drag.current || !(event.target instanceof Element) || !editor.view.dom.contains(event.target)) return;
-      hovered.current = true;
-      const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
-      const index = boxes().findIndex((box) => box && y >= box.top && y <= box.bottom);
-      if (index >= 0 && index !== placement?.index) place(index);
-    }}
     onMouseLeave={() => { hovered.current = false; if (!editor.isFocused && !menu && !host.current?.contains(document.activeElement)) setPlacement(null); }}
     onBlurCapture={() => { requestAnimationFrame(() => { if (!hovered.current && !menu && !editor.isFocused && !host.current?.contains(document.activeElement) && !menuRef.current?.contains(document.activeElement)) setPlacement(null); }); }}>
     {children}

@@ -21,10 +21,10 @@ export function AlignmentControl({ value, onChange, label = "Alignment", onKeyDo
   onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }) {
   const name = useId();
-  return <fieldset className="action-chip-alignment grid min-w-0 grid-cols-3">
+  return <fieldset className="action-chip-alignment ink-segmented-track grid min-w-0 grid-cols-3">
     <legend className="sr-only">{label}</legend>
     {choices.map((choice) => (
-      <label key={choice.value} title={choice.label} className="action-chip-choice relative grid place-items-center">
+      <label key={choice.value} title={choice.label} className="action-chip-choice ink-segmented-option relative grid place-items-center">
         <input type="radio" name={name} aria-label={choice.label} value={choice.value} checked={value === choice.value}
           onKeyDown={onKeyDown} onChange={() => onChange(choice.value)}
           className="absolute inset-0 m-0 size-full cursor-pointer opacity-0" />
