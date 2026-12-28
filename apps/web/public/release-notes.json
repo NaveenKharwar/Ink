@@ -1,4 +1,9 @@
 {
+  "0.15.0": [
+    "Cover images, pictures, PDFs, and rough sheets now share compact, contextual controls with direct resizing, smoother alignment and size transitions, and clearer removal confirmations that keep long filenames tidy.",
+    "The Notes toolbar stays on one row alongside narrow writing spaces.",
+    "New accounts get a dedicated cover image on the welcome note, and shared links to Ink show a preview image."
+  ],
   "0.14.0": [
     "Starting a new piece is clearer. A blank page now asks what you are writing with Poem, Story, and Notes side by side, lets you preview each form without moving the page, and opens the editor when you choose Start.",
     "On wide screens, recent unfinished drafts now sit quietly in the right margin under Where you left off, grouped into Poems, Stories, and Notes with up to two drafts per category.",

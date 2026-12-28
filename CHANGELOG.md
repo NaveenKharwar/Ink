@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.0](https://github.com/NaveenKharwar/Ink/compare/v0.14.0...v0.15.0) (2026-12-28)
+
+
+### Features
+
+* improve editor block controls, accessibility, and layout motion ([#170](https://github.com/NaveenKharwar/Ink/issues/170)) ([2ad6d11](https://github.com/NaveenKharwar/Ink/commit/2ad6d11f682f79b0f5042a8c7d131a189b97e6f9))
+
+
+### Bug Fixes
+
+* **onboarding:** use a dedicated welcome cover ([#166](https://github.com/NaveenKharwar/Ink/issues/166)) ([ba438d8](https://github.com/NaveenKharwar/Ink/commit/ba438d8984ae6dc372a56ab27b1c1c9a75cbc9de))
+* **web:** add the Ink share image ([#168](https://github.com/NaveenKharwar/Ink/issues/168)) ([4a00020](https://github.com/NaveenKharwar/Ink/commit/4a0002059b15fa77a1e5872927b8db8fc1d0edd7))
+* **web:** keep the Notes toolbar on one row ([#169](https://github.com/NaveenKharwar/Ink/issues/169)) ([dafef37](https://github.com/NaveenKharwar/Ink/commit/dafef377217b2ac85cc35183f5b00971351ab658))
+
 ## [0.14.0](https://github.com/NaveenKharwar/Ink/compare/v0.13.0...v0.14.0) (2026-12-27)
 
 
