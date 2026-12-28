@@ -10,10 +10,16 @@ type PictureOptions = {
 
 const imagesIn = (list: FileList | null | undefined): File[] => [...(list ?? [])].filter((file) => file.type.startsWith("image/"));
 
-/**
- * A picture in the text (Notes). It holds only the picture's id: the bytes live in the writer's
- * private store and are fetched by id, so the piece itself stays small and has no addresses.
- */
+export const pictureResizeLimits = {
+  width: { min: 1, max: 200 },
+  height: { min: 24, max: 2400 }
+};
+
+export function pictureDimension(axis: keyof typeof pictureResizeLimits, value: unknown): number | null {
+  const { min, max } = pictureResizeLimits[axis];
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : null;
+}
+
 export const Picture = Node.create<PictureOptions>({
   name: "picture",
   group: "block",
@@ -31,6 +37,16 @@ export const Picture = Node.create<PictureOptions>({
         default: null,
         parseHTML: (element) => element.getAttribute("data-picture"),
         renderHTML: (attributes) => ({ "data-picture": attributes.id as string | null })
+      },
+      width: {
+        default: null,
+        parseHTML: (element) => pictureDimension("width", Number(element.getAttribute("data-picture-width"))),
+        renderHTML: (attributes) => ({ "data-picture-width": pictureDimension("width", attributes.width) })
+      },
+      height: {
+        default: null,
+        parseHTML: (element) => pictureDimension("height", Number(element.getAttribute("data-picture-height"))),
+        renderHTML: (attributes) => ({ "data-picture-height": pictureDimension("height", attributes.height) })
       }
     };
   },

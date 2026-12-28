@@ -62,10 +62,22 @@ test("rough sheet gestures do not move the phone to the menu", async ({ page }) 
   const card = page.locator("[data-study-widget]");
   await expect(card.getByRole("list", { name: "Rough sheet text" })).toContainText("Sheet text");
   await expect(card.locator("[data-rough-dot-grid]")).toBeVisible();
+  const marks = card.locator("[data-resize-grip]");
+  await expect(marks).toHaveCount(2);
+  for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", "rgb(28, 26, 23)");
+
   await card.getByRole("button", { name: "Open Rough sheet" }).click();
   await expect(sheet.locator("[data-rough-dot-grid]")).toBeVisible();
+  await sheet.getByRole("button", { name: "Canvas background" }).click();
+  await sheet.getByRole("button", { name: "Night background with light marks" }).click();
+  await expect(sheet.getByRole("button", { name: "Close" })).toHaveCSS("color", "rgb(252, 252, 250)");
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
+  await page.evaluate(() => { document.documentElement.dataset.scheme = "paper"; });
+  await card.hover();
+  for (const grip of await card.getByRole("slider").all()) await expect(grip).toHaveCSS("opacity", "1");
+  for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", "rgb(252, 252, 250)");
+
   // Move the sheet to the end, reproducing a note with an attachment as its final block.
   await card.getByRole("button", { name: "Open Rough sheet" }).focus();
   await page.getByRole("button", { name: "Move Rough sheet", exact: true }).click();

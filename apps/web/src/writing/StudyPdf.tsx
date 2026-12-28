@@ -45,6 +45,7 @@ type Props = {
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
   onResizeEnd: () => void;
+  onResetSize: () => void;
 };
 
 function Pager({ page, count, onPage, compact = false, pill = false, short = false }: { page: number; count: number; onPage: (page: number) => void; compact?: boolean; pill?: boolean; short?: boolean }) {
@@ -83,7 +84,7 @@ function selectedTextRects(range: Range, layer: Element) {
   return rects;
 }
 
-export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, touchCapable, inputMode, onInputMode, size, onHeight, onWidth, onResizeEnd }: Props) {
+export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, touchCapable, inputMode, onInputMode, size, onHeight, onWidth, onResizeEnd, onResetSize }: Props) {
   const pdf = usePdf(file ?? url);
   const [resizing, setResizing] = useState(false);
   const inlineScroll = useRef<HTMLDivElement>(null);
@@ -258,9 +259,10 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         onWidth={onWidth}
         onResizeStart={() => setResizing(true)}
         onResizeEnd={() => { setResizing(false); onResizeEnd(); }}
+        onResetSize={onResetSize}
         onOpen={onOpen}
         onRemove={onRemove}
-        controls={<Pager page={page} count={count} onPage={onPage} compact />}
+        controls={count > 1 && <Pager page={page} count={count} onPage={onPage} compact />}
         scrollRef={inlineScroll}
       >
         {displayPage(ink, true, true)}

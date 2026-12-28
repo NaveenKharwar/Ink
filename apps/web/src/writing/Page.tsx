@@ -27,6 +27,7 @@ import { usePictureAdder } from "./usePictureAdder";
 import { usePieceMeta } from "./usePieceMeta";
 import { usePieceSave } from "./usePieceSave";
 import { FadeScroll } from "../ui/FadeScroll";
+import { ResizeModeProvider } from "../ui/ResizeMode";
 import { FinishedPrompt } from "./FinishedPrompt";
 import { useFinishedPrompt } from "./useFinishedPrompt";
 import { StudyPreview, type StudyResource } from "./StudyPreview";
@@ -824,16 +825,18 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           lang={language === "en" || language === "hi" ? language : undefined}
           className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}
         >
-          <div className="relative mx-auto max-w-[640px]">
-            <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
-            <LinkCard editor={editor} />
-            {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
-            {style && <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />}
-            {studyPreview && style === "notes" && <>
-              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
-            </>}
-            {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
-          </div>
+          <ResizeModeProvider editor={editor}>
+            <div className="relative mx-auto max-w-[640px]">
+              <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
+              <LinkCard editor={editor} />
+              {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
+              {style && <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />}
+              {studyPreview && style === "notes" && <>
+                <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
+              </>}
+              {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
+            </div>
+          </ResizeModeProvider>
         </div>
       </FadeScroll>
       {wide && toolbar}

@@ -236,6 +236,43 @@ body {
 .ink-editor .ProseMirror li::marker { color: var(--ink-muted); }
 .ink-editor .ProseMirror a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
+[data-resize-attachment] [data-attachment-grip],
+[data-resize-attachment] [data-attachment-options] { opacity: 0; pointer-events: none; }
+.ink-editor [data-resize-attachment][data-attachment-active="true"] { z-index: 30; }
+
+[data-resize-attachment] [data-attachment-grip]:focus-visible,
+[data-resize-attachment] [data-attachment-options]:focus-visible,
+[data-resize-attachment] [data-attachment-options][aria-expanded="true"],
+[data-resize-attachment] [data-attachment-grip][data-dragging="true"],
+[data-resize-attachment][data-attachment-active="true"] [data-attachment-grip] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+[data-attachment-grip]:focus-visible [data-resize-grip] {
+  box-shadow: 0 0 0 2px var(--on-ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  [data-attachment-grip]:focus-visible [data-resize-grip] {
+    forced-color-adjust: none;
+    color: CanvasText;
+    box-shadow: 0 0 0 2px Canvas;
+    outline-color: CanvasText;
+  }
+}
+
+@media (any-hover: hover) {
+  [data-resize-attachment]:hover [data-attachment-grip],
+  [data-resize-attachment]:hover [data-attachment-options] { opacity: 1; pointer-events: auto; }
+}
+
+@media (hover: none) {
+  [data-resize-attachment] [data-attachment-options] { opacity: 1; pointer-events: auto; }
+}
+
 /* Keep the icon boxes inside the 52px phone header as the root text size grows. */
 .writing-header { --spacing: 4px; }
 .writing-header [aria-haspopup="listbox"] {
