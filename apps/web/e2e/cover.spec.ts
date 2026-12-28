@@ -61,6 +61,12 @@ test("a saved cover keeps the crop frame across screen sizes and reopens with th
   await expect(cover.getByTestId("cover-image")).toHaveCSS("opacity", "1");
   await compare(cover);
   await cover.hover();
+  const styleButton = page.getByRole("button", { name: "Style", exact: true });
+  await styleButton.click();
+  const stylePanel = page.getByRole("listbox", { name: "Cover style for this piece" });
+  await expect(stylePanel).toHaveClass(/action-chip/);
+  await expect(stylePanel.getByRole("option").first()).toHaveCSS("height", "32px");
+  await styleButton.click();
   await page.getByRole("button", { name: "Crop", exact: true }).click();
   await compare(frame);
   await use.click();

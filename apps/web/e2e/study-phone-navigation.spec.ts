@@ -62,6 +62,8 @@ test("rough sheet gestures do not move the phone to the menu", async ({ page }) 
   const card = page.locator("[data-study-widget]");
   await expect(card.getByRole("list", { name: "Rough sheet text" })).toContainText("Sheet text");
   await expect(card.locator("[data-rough-dot-grid]")).toBeVisible();
+  await card.getByRole("button", { name: "Rough sheet block controls" }).click();
+  await card.getByRole("button", { name: "Resize", exact: true }).click();
   const marks = card.locator("[data-resize-grip]");
   await expect(marks).toHaveCount(2);
   for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", "rgb(28, 26, 23)");

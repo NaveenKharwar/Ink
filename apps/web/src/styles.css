@@ -236,17 +236,104 @@ body {
 .ink-editor .ProseMirror li::marker { color: var(--ink-muted); }
 .ink-editor .ProseMirror a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
-[data-resize-attachment] [data-attachment-grip],
-[data-resize-attachment] [data-attachment-options] { opacity: 0; pointer-events: none; }
 .ink-editor [data-resize-attachment][data-attachment-active="true"] { z-index: 30; }
 
-[data-resize-attachment] [data-attachment-grip]:focus-visible,
-[data-resize-attachment] [data-attachment-options]:focus-visible,
-[data-resize-attachment] [data-attachment-options][aria-expanded="true"],
-[data-resize-attachment] [data-attachment-grip][data-dragging="true"],
-[data-resize-attachment][data-attachment-active="true"] [data-attachment-grip] {
-  opacity: 1;
-  pointer-events: auto;
+.action-chip {
+  padding-inline: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+.action-chip-divider, .block-toolbar > * + *::before {
+  block-size: 14px;
+  inline-size: 1px;
+  background: var(--line-strong);
+}
+.block-toolbar {
+  position: absolute;
+  inset: 4px auto auto 4px;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 8px);
+  padding-block: 1px;
+  font-family: var(--font-sans);
+}
+.block-toolbar > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 0;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .block-toolbar > button.attachment-tool, .block-toolbar > div > button.attachment-tool {
+    width: 32px;
+    height: 28px;
+  }
+  .block-toolbar > button.attachment-tool svg, .block-toolbar > div > button.attachment-tool svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+.block-toolbar-compact { max-inline-size: calc(100% - 100px); }
+button.attachment-tool {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0;
+}
+.attachment-tool > span, .action-chip-choice svg { pointer-events: none; }
+.attachment-tool[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+.attachment-tool:hover, .action-chip-choice:hover { background: var(--row-hover); }
+button.attachment-tool[aria-expanded="true"], button.attachment-tool[aria-pressed="true"], .action-chip-choice:has(:checked), .action-chip-choice[aria-selected="true"] {
+  color: var(--on-ink);
+  background: var(--ink);
+}
+.attachment-tool:focus-visible, .action-chip-choice:focus-visible, .action-chip-choice:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.attachment-tool[aria-expanded="true"]:focus-visible, .attachment-tool[aria-pressed="true"]:focus-visible,
+.action-chip-choice:has(:checked):has(:focus-visible),
+.action-chip-choice[aria-selected="true"]:focus-visible { outline-color: var(--on-ink); }
+.action-chip-panel {
+  padding-block: 4px;
+  font: 500 13px/1.25 var(--font-sans);
+}
+.action-chip-choice {
+  min-block-size: 44px;
+  border-radius: calc(var(--radius-md) - 3px);
+}
+.action-chip-choice svg { inline-size: 16px; block-size: 16px; }
+.attachment-tool-panel {
+  position: absolute;
+  z-index: 1;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.action-chip-alignment .action-chip-choice { inline-size: var(--chip-control-size, 44px); }
+.action-chip-stepper {
+  grid-template-columns: var(--chip-control-size, 44px) 48px var(--chip-control-size, 44px);
+}
+.action-chip-stepper + .action-chip-stepper { border-block-start: 1px solid var(--line-strong); }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .action-chip-choice { min-block-size: 32px; }
+  .action-chip-alignment, .action-chip-stepper { --chip-control-size: 32px; }
+  .action-chip-stepper button.attachment-tool { width: 32px; height: 32px; }
+}
+@media (forced-colors: active) {
+  .action-chip-choice:has(:checked), .action-chip-choice[aria-selected="true"] { border: 2px solid Highlight; }
+  .attachment-tool:focus-visible, .action-chip-choice:focus-visible, .action-chip-choice:has(:focus-visible) { outline-color: CanvasText; }
 }
 
 [data-attachment-grip]:focus-visible [data-resize-grip] {
@@ -262,15 +349,6 @@ body {
     box-shadow: 0 0 0 2px Canvas;
     outline-color: CanvasText;
   }
-}
-
-@media (any-hover: hover) {
-  [data-resize-attachment]:hover [data-attachment-grip],
-  [data-resize-attachment]:hover [data-attachment-options] { opacity: 1; pointer-events: auto; }
-}
-
-@media (hover: none) {
-  [data-resize-attachment] [data-attachment-options] { opacity: 1; pointer-events: auto; }
 }
 
 /* Keep the icon boxes inside the 52px phone header as the root text size grows. */

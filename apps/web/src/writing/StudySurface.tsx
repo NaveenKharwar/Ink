@@ -1,8 +1,11 @@
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { BlockAlignment } from "@ink/schemas";
+import { attachmentLeft } from "../lib/attachmentAlignment";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ResizeHandles, type ResizeGripPalette } from "../ui/ResizeHandles";
-import { AttachmentOptions, useResizeMode } from "../ui/ResizeMode";
+import { useResizeMode } from "../ui/ResizeMode";
+import { BlockResizeControl, BlockToolbar, BlockToolButton, BlockToolIcon } from "../ui/BlockToolbar";
 import { CloseIcon, FocusIcon, HighlighterIcon, PenNibIcon, UndoIcon } from "./icons";
 import { MarkupStyleButton, MarkupStylePanel } from "./MarkupControls";
 import type { MarkupColors, MarkupSizes, MarkupTool } from "./markupTools";
@@ -16,12 +19,13 @@ const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text
 export type StudySize = {
   height: number;
   width: number;
+  alignment: BlockAlignment;
   limits: { min: number; max: number };
 };
 
 export function studyCardLayout(size: StudySize) {
   const width = Math.max(size.limits.min, Math.min(size.width, size.limits.max));
-  return { width, style: { width: `${width}%`, marginInlineStart: `${(100 - width) / 2}%` } };
+  return { width, style: { width: `${width}%`, marginLeft: `${attachmentLeft(width, size.alignment)}%` } };
 }
 
 export function StudyCard({
@@ -29,6 +33,7 @@ export function StudyCard({
   kindLabel,
   icon,
   size,
+  onAlign,
   onHeight,
   onWidth,
   onResizeEnd,
@@ -45,6 +50,7 @@ export function StudyCard({
   kindLabel: string;
   icon: ReactNode;
   size: StudySize;
+  onAlign: (alignment: BlockAlignment) => void;
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
   onResizeEnd: () => void;
@@ -61,6 +67,20 @@ export function StudyCard({
   const resizeMode = useResizeMode();
   const card = useRef<HTMLElement>(null);
   const { width, style } = studyCardLayout(size);
+  const fallbackScroll = useRef<HTMLDivElement>(null);
+  const preview = scrollRef ?? fallbackScroll;
+  const activate = resizeMode.activate;
+  useEffect(() => {
+    const element = preview.current;
+    const selectPreview = () => {
+      const selection = window.getSelection();
+      if (!selection?.isCollapsed && selection?.anchorNode && element?.contains(selection.anchorNode)) return;
+      activate();
+    };
+    element?.addEventListener("click", selectPreview);
+    return () => element?.removeEventListener("click", selectPreview);
+  }, [preview, activate]);
+
 
   return (
     <article
@@ -68,7 +88,8 @@ export function StudyCard({
       data-study-resource
       data-study-name={name}
       data-resize-attachment
-      data-attachment-active={resizeMode.active || resizeMode.open}
+      data-alignment={size.alignment}
+      data-attachment-active={resizeMode.active}
       aria-label={name}
       style={style}
       className={`group/study-frame relative z-10 min-w-0 rounded-lg border border-line-strong bg-surface font-sans text-ink hover:z-20 hover:border-ink-muted/60 focus-within:z-20 has-[:focus-visible]:border-ink-muted ${resizing ? "z-20" : ""}`}
@@ -86,32 +107,54 @@ export function StudyCard({
             <span className="shrink-0 text-ink-muted"><FocusIcon size={16} /></span>
           </span>
         </Button>
-        <AttachmentOptions name={name} mode={resizeMode} onReset={onResetSize} className="mr-1"
-          actions={[{ label: "Remove from note", ariaLabel: `Remove ${name} from writing`, tone: "danger", onClick: onRemove }]} />
+        <Button ref={resizeMode.trigger} aria-label={`${name} block controls`} title="Block controls" aria-expanded={resizeMode.active}
+          aria-controls={resizeMode.active ? resizeMode.toolbarId : undefined} className="attachment-tool shrink-0"
+          onClick={() => resizeMode.active ? resizeMode.close() : resizeMode.activate()}>
+          <BlockToolIcon kind="controls" />
+        </Button>
       </div>
       <div>
         {controls && <div role="group" aria-label={`Controls for ${name}`} className="flex flex-wrap items-center justify-end border-b border-line bg-surface">
           {controls}
         </div>}
-        <div
-          ref={scrollRef}
-          role="region"
-          aria-label={`Preview of ${name}`}
-          tabIndex={0}
-          className="overflow-y-auto rounded-[7px] bg-ground [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
-          style={{ maxHeight: size.height }}
-        >
-          {children}
+        <div className="relative">
+          <div
+            ref={preview}
+            role="region"
+            aria-label={`Preview of ${name}`}
+            tabIndex={0}
+            className="overflow-y-auto rounded-[7px] bg-ground [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
+            style={{ maxHeight: size.height }}
+          >
+            {children}
+          </div>
+          {resizeMode.active && <BlockToolbar id={resizeMode.toolbarId} label={`${name} tools`} onEscape={resizeMode.escape}
+            alignment={width < 100 ? { value: size.alignment, onChange: onAlign } : undefined}>
+            <BlockResizeControl trigger={resizeMode.resizeButton} active={resizeMode.resizing} toggle={resizeMode.toggleResize} close={resizeMode.exitResize}
+              width={{ value: width, ...size.limits, step: 5, onChange: (value) => { onWidth(value); onResizeEnd(); } }}
+              height={{ value: size.height, min: 160, max: 800, step: 20, onChange: (value) => { onHeight(value); onResizeEnd(); } }} />
+            <BlockToolButton aria-label="Reset size" title="Reset size" onClick={onResetSize}>
+              <BlockToolIcon kind="reset" />
+            </BlockToolButton>
+            <BlockToolButton aria-label={`Remove ${name} from writing`} title="Remove block" className="text-danger!"
+              onClick={() => {
+                card.current?.closest(".ink-editor")?.querySelector<HTMLElement>(".ProseMirror")?.focus();
+                onRemove();
+              }}>
+              <BlockToolIcon kind="remove" />
+            </BlockToolButton>
+          </BlockToolbar>}
         </div>
-        <ResizeHandles
+        {resizeMode.resizing && <ResizeHandles
           palette={gripPalette}
+          alignment={size.alignment}
           width={{ value: width, ...size.limits, step: 5, onChange: onWidth }}
           height={{ value: size.height, min: 160, max: 800, step: 20, onChange: onHeight }}
           getColumnWidth={() => card.current?.parentElement?.getBoundingClientRect().width}
-          onResizeStart={() => { resizeMode.closeMenu(); setResizing(true); onResizeStart?.(); }}
+          onResizeStart={() => { setResizing(true); onResizeStart?.(); }}
           onResizeEnd={() => { setResizing(false); onResizeEnd(); }}
-          onEscape={resizeMode.escape}
-        />
+          onEscape={resizeMode.exitResize}
+        />}
       </div>
     </article>
   );

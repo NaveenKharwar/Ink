@@ -1,4 +1,5 @@
 import { Node, type NodeViewRenderer } from "@tiptap/core";
+import { blockAlignment } from "@ink/schemas";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 
 type PictureOptions = {
@@ -42,6 +43,11 @@ export const Picture = Node.create<PictureOptions>({
         default: null,
         parseHTML: (element) => pictureDimension("width", Number(element.getAttribute("data-picture-width"))),
         renderHTML: (attributes) => ({ "data-picture-width": pictureDimension("width", attributes.width) })
+      },
+      alignment: {
+        default: null,
+        parseHTML: (element) => blockAlignment.safeParse(element.getAttribute("data-picture-alignment")).data ?? null,
+        renderHTML: (attributes) => ({ "data-picture-alignment": blockAlignment.safeParse(attributes.alignment).data ?? null })
       },
       height: {
         default: null,

@@ -42,6 +42,7 @@ type Props = {
   onInputMode: (mode: "finger" | "pen") => void;
   wide: boolean;
   size: StudySize;
+  onAlign: (alignment: StudySize["alignment"]) => void;
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
   onResizeEnd: () => void;
@@ -84,7 +85,7 @@ function selectedTextRects(range: Range, layer: Element) {
   return rects;
 }
 
-export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, touchCapable, inputMode, onInputMode, size, onHeight, onWidth, onResizeEnd, onResetSize }: Props) {
+export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, touchCapable, inputMode, onInputMode, size, onAlign, onHeight, onWidth, onResizeEnd, onResetSize }: Props) {
   const pdf = usePdf(file ?? url);
   const [resizing, setResizing] = useState(false);
   const inlineScroll = useRef<HTMLDivElement>(null);
@@ -255,6 +256,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         kindLabel="PDF"
         icon={<DocumentIcon size={14} />}
         size={size}
+        onAlign={onAlign}
         onHeight={onHeight}
         onWidth={onWidth}
         onResizeStart={() => setResizing(true)}

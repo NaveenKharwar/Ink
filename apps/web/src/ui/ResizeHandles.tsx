@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import type { BlockAlignment } from "@ink/schemas";
 import { Button } from "./Button";
 
 type Axis = "width" | "height" | "corner";
@@ -12,10 +13,11 @@ type Dimension = {
 
 export type ResizeGripPalette = { background: string; mark: string };
 
-export function ResizeHandles({ width, height, aspect, palette, inline = false, getColumnWidth, onResizeStart, onResizeEnd, onEscape }: {
+export function ResizeHandles({ width, height, aspect, alignment = "center", palette, inline = false, getColumnWidth, onResizeStart, onResizeEnd, onEscape }: {
   width: Dimension;
   height?: Dimension;
   aspect?: number;
+  alignment?: BlockAlignment;
   palette?: ResizeGripPalette;
   inline?: boolean;
   getColumnWidth: () => number | undefined;
@@ -23,6 +25,7 @@ export function ResizeHandles({ width, height, aspect, palette, inline = false, 
   onResizeEnd: () => void;
   onEscape: () => void;
 }) {
+  const onLeft = alignment === "right";
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ pointer: number; axis: Axis; x: number; y: number; value: number; column: number; moved: boolean; end: () => void } | null>(null);
   useEffect(() => () => {
@@ -60,8 +63,14 @@ export function ResizeHandles({ width, height, aspect, palette, inline = false, 
     if (start.axis === "height") {
       height?.onChange(start.value + dy);
     } else {
-      const delta = start.axis === "corner" ? (2 * dx + (aspect ?? 1) * dy) / 2 : 2 * dx;
-      width.onChange(start.value + Math.round(delta * 100 / start.column));
+      const signedWidth = (onLeft ? -dx : dx) * 100 / start.column;
+      // Beyond the column both edges expand at half the rate.
+      const toFullWidth = (100 - start.value) * (start.value <= 100 ? 1 : 0.5);
+      const nextWidth = alignment === "center" ? start.value + 2 * signedWidth
+        : 100 + (signedWidth - toFullWidth) * (signedWidth > toFullWidth ? 2 : 1);
+      const verticalWidth = start.value + (aspect ?? 1) * dy * 100 / start.column;
+      const next = start.axis === "corner" ? (nextWidth + verticalWidth) / 2 : nextWidth;
+      width.onChange(Math.round(next));
     }
   };
 
@@ -74,11 +83,12 @@ export function ResizeHandles({ width, height, aspect, palette, inline = false, 
 
   const renderHandle = (axis: Axis, { min, max, value, step, onChange }: Dimension) => {
     const vertical = axis === "height";
-    const position = axis === "width" ? "absolute! right-1 top-1/2 -translate-y-1/2 [place-items:center_end] cursor-ew-resize!"
+    const edge = onLeft ? "left-1" : "right-1";
+    const position = axis === "width" ? `absolute! ${edge} top-1/2 -translate-y-1/2 ${onLeft ? "[place-items:center_start]" : "[place-items:center_end]"} cursor-ew-resize!`
       : vertical ? "absolute! left-1/2 bottom-1 -translate-x-1/2 [place-items:end_center] cursor-ns-resize!"
-      : `${inline ? "relative place-items-center" : "absolute! right-1 bottom-1 place-items-end"} cursor-nwse-resize!`;
+      : `${inline ? "relative place-items-center" : `absolute! ${edge} bottom-1 ${onLeft ? "[place-items:end_start]" : "place-items-end"}`} ${onLeft ? "cursor-nesw-resize!" : "cursor-nwse-resize!"}`;
     const grip = axis === "width" ? "h-6 w-[3px] rounded-full bg-current"
-      : vertical ? "h-[3px] w-6 rounded-full bg-current" : "size-4 rounded-br-[5px] border-r-2 border-b-2 border-current";
+      : vertical ? "h-[3px] w-6 rounded-full bg-current" : `size-4 border-b-2 border-current ${onLeft ? "rounded-bl-[5px] border-l-2" : "rounded-br-[5px] border-r-2"}`;
     return (
       <Button
         key={axis}

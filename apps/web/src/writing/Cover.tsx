@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COVER_ASPECT, coverLayout } from "../lib/coverLayout";
 import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
 import { cachedPictureDimensions, cachedPicturePreview, rememberPictureDimensions, usePicture } from "../lib/pictures";
+import { ActionChip } from "../ui/ActionPill";
 import { Loader } from "../ui/Loader";
 import { PictureOptions } from "../ui/PictureOptions";
 import { TrashIcon } from "../ui/TrashIcon";
@@ -123,11 +124,11 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
             ]}
           />
           {framing && (
-            <div
+            <ActionChip
               ref={frameMenu}
               role="listbox"
               aria-label="Cover style for this piece"
-              className="absolute top-12 right-3 z-30 flex min-w-[172px] flex-col gap-1 rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
+              className="action-chip-panel absolute top-12 right-3 z-30 flex min-w-[172px] flex-col"
             >
               {[
                 { value: "default" as const, label: `Default (${COVER_STYLES.find((s) => s.value === defaultStyle)?.label})` },
@@ -144,20 +145,18 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
                       e.stopPropagation();
                       setPieceStyle(opt.value);
                     }}
-                    className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border-0 px-2.5 py-2 text-left text-[13px] leading-4 transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
-                      selected ? "bg-surface-hover font-semibold text-ink" : "bg-transparent font-medium text-ink/85"
-                    }`}
+                    className="action-chip-choice flex w-full cursor-pointer items-center justify-between gap-3 px-2 text-left"
                   >
                     <span className="truncate">{opt.label}</span>
                     {selected && (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
                         <path d="M5 12.5l4.5 4.5L19 7.5" />
                       </svg>
                     )}
                   </button>
                 );
               })}
-            </div>
+            </ActionChip>
           )}
         </>
       )}

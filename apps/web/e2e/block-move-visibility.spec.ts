@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { PDFDocument } from "pdf-lib";
 import type { Locator } from "@playwright/test";
 import { chooseStyle, expect, signIn, test } from "./watch";
@@ -64,163 +65,239 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
     }, { message: `Attachment edges at ${width}px` }).toBeLessThan(1);
   }
 
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const pdfOptions = pdf.getByRole("button", { name: "alignment.pdf options" });
-  const sheetOptions = roughSheet.getByRole("button", { name: "Rough sheet options" });
-  const resize = pdf.getByRole("slider", { name: "Preview width" });
-  await page.mouse.move(0, 0);
-  await expect(resize).toHaveCSS("opacity", "0");
-  await pdf.hover();
-  await expect(resize).toHaveCSS("opacity", "1");
-  await resize.press("ArrowLeft");
-  await expect(resize).toHaveAttribute("aria-valuenow", "95");
-  const focusMark = resize.locator("[data-resize-grip]");
-  await expect(focusMark).toHaveCSS("outline-width", "2px");
-  await expect(focusMark).toHaveCSS("outline-offset", "2px");
-  await expect(focusMark).toHaveCSS("box-shadow", /0px 0px 0px 2px$/);
-  const focusColors = await focusMark.evaluate((element) => {
-    const { outlineColor, boxShadow } = getComputedStyle(element);
-    return [outlineColor, boxShadow.slice(0, boxShadow.indexOf(")") + 1)];
-  });
-  expect(focusColors[0]).not.toBe(focusColors[1]);
-  await expectInsetHandle(pdf, resize);
-  await expectInsetHandle(pdf, pdf.getByRole("slider", { name: "Preview height" }));
-  const assertCenteredResize = async () => {
-    const image = (await picture.boundingBox())!;
-    const resized = (await pdf.boundingBox())!;
-    const sheet = (await roughSheet.boundingBox())!;
-    expect(resized.width / image.width).toBeCloseTo(0.95, 2);
-    expect(Math.abs(resized.x + resized.width / 2 - image.x - image.width / 2)).toBeLessThan(1);
-    expect(Math.abs(sheet.width - image.width)).toBeLessThan(1);
-  };
-  await assertCenteredResize();
-
-  await page.setViewportSize({ width: 390, height: 900 });
-  await roughSheet.hover();
-  const heightHandle = roughSheet.getByRole("slider", { name: "Preview height" });
-  await heightHandle.scrollIntoViewIfNeeded();
-  await expectInsetHandle(roughSheet, heightHandle);
-  await expectInsetHandle(roughSheet, roughSheet.getByRole("slider", { name: "Preview width" }));
-  const initialHeight = Number(await heightHandle.getAttribute("aria-valuenow"));
-  const handle = (await heightHandle.boundingBox())!;
-  const x = handle.x + handle.width / 2;
-  const y = handle.y + handle.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y + 40);
-  await page.mouse.up();
-  await expect(heightHandle).toHaveAttribute("aria-valuenow", String(initialHeight + 40));
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.reload();
-  await page.mouse.move(0, 0);
-  await expect(resize).toHaveAttribute("aria-valuenow", "95");
-  await resize.press("Escape");
-  await expect(pdfOptions).toBeFocused();
-  await expect(resize).toHaveCSS("opacity", "0");
-  await expect(heightHandle).toHaveAttribute("aria-valuenow", String(initialHeight + 40));
-  await assertCenteredResize();
-
   const pictureBlock = editor.locator("figure");
-  const pictureOptions = pictureBlock.getByRole("button", { name: "Picture options" });
+  const [pictureTrigger, pdfTrigger, sheetTrigger] = [
+    pictureBlock.getByRole("button", { name: "Picture controls", exact: true }),
+    pdf.getByRole("button", { name: "alignment.pdf block controls" }),
+    roughSheet.getByRole("button", { name: "Rough sheet block controls" })
+  ];
+  const alignmentGroup = page.getByRole("group", { name: "Alignment", exact: true });
+  const alignmentButton = page.getByRole("button", { name: "Alignment", exact: true });
+  const resizeButton = page.getByRole("button", { name: "Resize", exact: true });
+  const resetButton = page.getByRole("button", { name: "Reset size", exact: true });
   const pictureSize = pictureBlock.getByRole("slider", { name: "Picture size" });
-
-  const waitForSave = () => page.waitForResponse((response) =>
-    response.ok() && response.request().method() === "POST" && /\/api\/pieces\/[^/]+\/sync$/.test(response.url())
-  );
-  const widthSaved = waitForSave();
-  await pictureSize.press("ArrowLeft");
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", "95");
-  await widthSaved;
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await pictureSize.evaluate((element) => element.scrollIntoView({ block: "center" }));
-  const assertInsetGrip = async () => {
-    const image = (await picture.boundingBox())!;
-    const handle = (await pictureSize.boundingBox())!;
-    const aspect = await picture.evaluate((element: HTMLImageElement) => element.naturalWidth / element.naturalHeight);
-    expect(Math.abs(image.width - image.height * aspect)).toBeLessThan(1);
-    expect(handle.width).toBe(44);
-    expect(handle.height).toBe(44);
-    expect(Math.abs(image.x + image.width - handle.x - handle.width - 4)).toBeLessThan(1);
-    expect(Math.abs(image.y + image.height - handle.y - handle.height - 4)).toBeLessThan(1);
-  };
+  const pdfWidth = pdf.getByRole("slider", { name: "Preview width" });
+  const sheetWidth = roughSheet.getByRole("slider", { name: "Preview width" });
+  const sheetHeight = roughSheet.getByRole("slider", { name: "Preview height" });
   const touch = await page.context().newCDPSession(page);
-  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-  await pictureOptions.scrollIntoViewIfNeeded();
-  const options = (await pictureOptions.boundingBox())!;
-  const tap = { x: Math.round(options.x + options.width / 2), y: Math.round(options.y + options.height / 2) };
-  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [tap] });
-  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect(pictureOptions).toHaveAttribute("aria-expanded", "true");
-  await expect(pictureSize).toHaveCSS("opacity", "1");
-  await assertInsetGrip();
-  const handleBox = (await pictureSize.boundingBox())!;
-  const corner = { x: Math.round(handleBox.x + handleBox.width / 2), y: Math.round(handleBox.y + handleBox.height / 2) };
-  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [corner] });
-  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: corner.x - 24, y: corner.y - 24 }] });
-  await expect.poll(async () => Number(await pictureSize.getAttribute("aria-valuenow"))).toBeLessThan(90);
-  await assertInsetGrip();
-  const savedSize = await pictureSize.getAttribute("aria-valuenow");
-  const pictureSaved = waitForSave();
-  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await pictureSaved;
-
-  await page.reload();
-  await expect(pictureSize).toHaveCSS("opacity", "0");
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", savedSize!);
-  await assertInsetGrip();
-  await pictureSize.press("Escape");
-  await expect(pictureOptions).toBeFocused();
-  await expect(pictureSize).toHaveCSS("opacity", "0");
-  await pictureSize.press("Home");
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", "1");
-  const [tinyPicture, compactGrip] = await Promise.all([picture.boundingBox(), pictureSize.boundingBox()]);
-  expect(compactGrip!.y).toBeGreaterThan(tinyPicture!.y + tinyPicture!.height);
-  await expectInsetHandle(pictureBlock, pictureSize);
-
-  await pictureOptions.press("Enter");
-  const pictureReset = waitForSave();
-  await pictureBlock.getByRole("button", { name: "Reset size" }).press("Enter");
-  await pictureReset;
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", "100");
-  await pdfOptions.press("Enter");
-  await pdf.getByRole("button", { name: "Reset size" }).press("Enter");
-  await expect(resize).toHaveAttribute("aria-valuenow", "100");
-  await sheetOptions.press("Enter");
-  const studyReset = waitForSave();
-  await roughSheet.getByRole("button", { name: "Reset size" }).press("Enter");
-  await studyReset;
-  await page.reload();
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", "100");
-  await expect(resize).toHaveAttribute("aria-valuenow", "100");
-  await expect(heightHandle).toHaveAttribute("aria-valuenow", "220");
-
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await expect.poll(async () => Number(await pictureSize.getAttribute("aria-valuemax"))).toBeGreaterThan(100);
-  const maximum = (await pictureSize.getAttribute("aria-valuemax"))!;
-  await expect(resize).toHaveAttribute("aria-valuemax", maximum);
-  await expect(roughSheet.getByRole("slider", { name: "Preview width" })).toHaveAttribute("aria-valuemax", maximum);
-  const wideSaved = waitForSave();
-  await pictureSize.press("End");
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", maximum);
-  await wideSaved;
-  const assertWidePicture = async () => {
-    const image = (await picture.boundingBox())!;
-    const writingColumn = (await pictureBlock.boundingBox())!;
-    expect(image.width / writingColumn.width).toBeCloseTo(Number(maximum) / 100, 2);
-    expect(Math.abs(image.x + image.width / 2 - writingColumn.x - writingColumn.width / 2)).toBeLessThan(1);
-    await assertInsetGrip();
+  const setTouch = (enabled: boolean) => touch.send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
+  const tap = async (control: Locator) => {
+    await control.scrollIntoViewIfNeeded();
+    const bounds = (await control.boundingBox())!;
+    const point = { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2) };
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   };
-  await assertWidePicture();
+  const save = () => page.waitForResponse((response) =>
+    response.ok() && response.request().method() === "POST" && response.url().includes("/api/pieces/") && response.url().endsWith("/sync")
+  );
+  const frameGeometry = () => editor.locator("figure img, article[data-study-resource]").evaluateAll((frames) =>
+    frames.map((frame) => {
+      const box = frame.getBoundingClientRect();
+      const scroll = frame.closest(".ink-editor")?.scrollTop ?? 0;
+      return [box.x, box.y + scroll, box.width, box.height];
+    })
+  );
+  const assertEdge = async (block: Locator, side: "left" | "right") => {
+    await expect.poll(async () => {
+      const [bounds, column] = await Promise.all([block.boundingBox(), editor.boundingBox()]);
+      if (!bounds || !column) return Infinity;
+      return side === "left" ? Math.abs(bounds.x - column.x)
+        : Math.abs(bounds.x + bounds.width - column.x - column.width);
+    }).toBeLessThan(1);
+  };
+  const reveal = async (trigger: Locator) => {
+    if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  };
+  const startResize = async (trigger: Locator) => {
+    await reveal(trigger);
+    if (await resizeButton.getAttribute("aria-pressed") !== "true") await resizeButton.press("Enter");
+  };
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await pictureTrigger.scrollIntoViewIfNeeded();
+  const desktopBefore = await frameGeometry();
+  await pictureTrigger.click();
+  await expect(pictureTrigger).toBeFocused();
+  await expect(pictureTrigger).toHaveAttribute("aria-expanded", "true");
+  expect(await frameGeometry()).toEqual(desktopBefore);
+  await expect(page.getByRole("group", { name: "Picture block controls" })).toHaveCSS("height", "32px");
+  await expect(editor.locator(".ProseMirror-selectednode")).toHaveCount(0);
+  await expect(alignmentButton).toHaveCount(0);
+  await expect(pictureSize).toHaveCount(0);
+
+  // The toolbar keeps native tab order and exposes a single-tap alternative to dragging.
+  await pictureTrigger.press("Tab");
+  await expect(resizeButton).toBeFocused();
+  await resizeButton.press("Enter");
+  await expect(page.getByRole("button", { name: "Decrease width" })).toHaveCSS("height", "32px");
+  const resizePanel = page.locator(`[id="${await resizeButton.getAttribute("aria-controls")}"]`);
+  expect((await resizePanel.boundingBox())!.width).toBeLessThanOrEqual(124);
+  await expect(resizePanel).toHaveCSS("height", "42px");
+  const firstSave = save();
+  await page.getByRole("button", { name: "Decrease width" }).click();
+  await firstSave;
+  await expect(pictureSize).toHaveAttribute("aria-valuenow", "95");
+  await expect(alignmentButton).toBeVisible();
+  await alignmentButton.press("Enter");
+  const center = alignmentGroup.getByRole("radio", { name: "Center" });
+  const left = alignmentGroup.getByRole("radio", { name: "Left" });
+  const right = alignmentGroup.getByRole("radio", { name: "Right" });
+  await expect(center).toBeChecked();
+  await expect(center).toBeFocused();
+  await expect(center.locator("..")).toHaveCSS("height", "32px");
+  await expect(center.locator("..")).toHaveCSS("outline-width", "2px");
+  const alignmentBounds = (await alignmentGroup.boundingBox())!;
+  expect(alignmentBounds.width).toBe(96);
+  expect(alignmentBounds.height).toBe(32);
+  const initialMenuX = alignmentBounds.x;
+  const alignmentSaved = save();
+  await center.press("ArrowRight");
+  await alignmentSaved;
+  await expect(right).toBeChecked();
+  await expect(right).toBeFocused();
+  expect((await alignmentGroup.boundingBox())!.x).toBeGreaterThan(initialMenuX + 3);
+  await assertEdge(picture, "right");
+  await right.press("Escape");
+  await expect(alignmentButton).toBeFocused();
+  await expect(alignmentGroup).toHaveCount(0);
+
+  await pictureSize.scrollIntoViewIfNeeded();
+  const beforeDrag = (await picture.boundingBox())!;
+  const corner = (await pictureSize.boundingBox())!;
+  await expectInsetHandle(picture, pictureSize);
+  expect(Math.abs(corner.x - beforeDrag.x - 4)).toBeLessThan(1);
+  await page.mouse.move(corner.x + 22, corner.y + 22);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 52, corner.y + 2);
+  const dragged = save();
+  await page.mouse.up();
+  await dragged;
+  await assertEdge(picture, "right");
+  expect((await picture.boundingBox())!.width).toBeLessThan(beforeDrag.width);
+
+  await startResize(pdfTrigger);
+  await expect(alignmentButton).toHaveCount(0);
+  await pdfWidth.press("ArrowLeft");
+  await expect(pdfWidth).toHaveAttribute("aria-valuenow", "95");
+  const focusGrip = pdfWidth.locator("[data-resize-grip]");
+  await expect(focusGrip).toHaveCSS("outline-width", "2px");
+  await expect(focusGrip).toHaveCSS("outline-offset", "2px");
+  await expect(focusGrip).toHaveCSS("box-shadow", /0px 0px 0px 2px$/);
+  await expectInsetHandle(pdf, pdfWidth);
+  await expectInsetHandle(pdf, pdf.getByRole("slider", { name: "Preview height" }));
+  await pdfWidth.press("Escape");
+  await expect(resizeButton).toBeFocused();
+  await expect(pdfWidth).toHaveCount(0);
+  await alignmentButton.click();
+  const pdfSaved = save();
+  await left.click();
+  await pdfSaved;
+  await assertEdge(pdf, "left");
+
   await page.setViewportSize({ width: 390, height: 844 });
+  await setTouch(true);
+  const sheetPreview = roughSheet.getByRole("region", { name: "Preview of Rough sheet" });
+  await sheetPreview.scrollIntoViewIfNeeded();
+  const mobileBefore = await frameGeometry();
+  await tap(sheetPreview);
+  await expect(sheetTrigger).toHaveAttribute("aria-expanded", "true");
+  expect(await frameGeometry()).toEqual(mobileBefore);
+  const toolbarId = (await sheetTrigger.getAttribute("aria-controls"))!;
+  const sheetTools = page.locator(`[id="${toolbarId}"]`);
+  const toolBox = (await sheetTools.boundingBox())!;
+  const sheetBox = (await roughSheet.boundingBox())!;
+  expect(toolBox.x).toBeGreaterThan(sheetBox.x);
+  expect(toolBox.x + toolBox.width).toBeLessThan(sheetBox.x + sheetBox.width);
+  await expect(alignmentButton).toHaveCount(0);
+  await tap(resizeButton);
+  const noDragChange = page.getByRole("button", { name: "Decrease width" });
+  for (const control of [resizeButton, resetButton, noDragChange]) {
+    const bounds = (await control.boundingBox())!;
+    expect(bounds.width).toBeGreaterThanOrEqual(44);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+  }
+  await tap(noDragChange);
+  const initialHeight = Number(await sheetHeight.getAttribute("aria-valuenow"));
+  const plusHeight = page.getByRole("button", { name: "Increase height" });
+  await tap(plusHeight);
+  await expect(sheetHeight).toHaveAttribute("aria-valuenow", String(initialHeight + 20));
+  await tap(alignmentButton);
+  await expect(center).toBeChecked();
+  const choice = (await right.boundingBox())!;
+  expect(choice.height).toBeGreaterThanOrEqual(44);
+  const sheetSaved = save();
+  await tap(right);
+  await sheetSaved;
+  await assertEdge(roughSheet, "right");
+  await expect(right).toBeChecked();
+
+  // Audit the rendered toolbar and open alignment panel on the authenticated editor.
+  for (const scheme of ["paper", "night", "saffron"]) {
+    await page.evaluate((value) => { document.documentElement.dataset.scheme = value; }, scheme);
+    const accessibility = await new AxeBuilder({ page }).include(`[id="${toolbarId}"]`)
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"]).analyze();
+    expect(accessibility.violations, scheme).toEqual([]);
+  }
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(right.locator("..")).toHaveCSS("border-top-width", "2px");
+  await page.emulateMedia({ forcedColors: "none" });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expect(alignmentGroup).toBeVisible();
+  const menuBox = (await alignmentGroup.boundingBox())!;
+  expect(menuBox.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(320);
   await page.reload();
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", "100");
-  await expect(pictureSize).toHaveAttribute("aria-valuemax", "100");
-  await expect.poll(() => editor.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await assertEdge(picture, "right");
+  await assertEdge(pdf, "left");
+  await assertEdge(roughSheet, "right");
+
+  for (const [pressTarget, trigger] of [
+    [pictureTrigger, pictureTrigger],
+    [pdf.getByRole("region", { name: "Preview of alignment.pdf" }), pdfTrigger],
+    [sheetPreview, sheetTrigger]
+  ]) {
+    await pressTarget.scrollIntoViewIfNeeded();
+    const before = await frameGeometry();
+    await tap(pressTarget);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(await frameGeometry()).toEqual(before);
+    const bounds = (await resizeButton.boundingBox())!;
+    expect(bounds.width).toBeGreaterThanOrEqual(44);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+  }
+  await reveal(sheetTrigger);
+  const resetSaved = save();
+  await resetButton.press("Enter");
+  await resetSaved;
+  await expect(alignmentButton).toHaveCount(0);
+  await startResize(sheetTrigger);
+  await expect(sheetWidth).toHaveAttribute("aria-valuenow", "100");
+  await expect(sheetHeight).toHaveAttribute("aria-valuenow", "220");
+  await sheetWidth.press("ArrowLeft");
+  await alignmentButton.press("Enter");
+  await expect(right).toBeChecked();
+
+  await setTouch(false);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await expect(pictureSize).toHaveAttribute("aria-valuenow", maximum);
-  await assertWidePicture();
+  await startResize(pictureTrigger);
+  await expect.poll(async () => Number(await pictureSize.getAttribute("aria-valuemax"))).toBeGreaterThan(100);
+  const maximum = Number(await pictureSize.getAttribute("aria-valuemax"));
+  const wideSaved = save();
+  await pictureSize.press("End");
+  await wideSaved;
+  await expect(pictureSize).toHaveAttribute("aria-valuenow", String(maximum));
+  await expect(alignmentButton).toHaveCount(0);
+  expect((await picture.boundingBox())!.width / (await editor.boundingBox())!.width).toBeCloseTo(maximum / 100, 2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startResize(pictureTrigger);
+  await expect(pictureSize).toHaveAttribute("aria-valuenow", "100");
+  const tinySaved = save();
+  await pictureSize.press("Home");
+  await tinySaved;
+  await expect(pictureSize).toHaveAttribute("aria-valuenow", "1");
+  await expectInsetHandle(pictureBlock, pictureSize);
 });
 
 test("moving a PDF keeps its canvas mounted and saves its position", async ({ page, browser }) => {

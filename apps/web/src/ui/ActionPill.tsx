@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type ReactNode } from "react";
 import { Loader } from "./Loader";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -31,6 +31,10 @@ type Props = {
   className?: string;
 };
 
+export function ActionChip({ className = "", ...props }: ComponentProps<"div">) {
+  return <div {...props} className={`action-chip ${className}`} />;
+}
+
 function toneClass(tone: ActionPillItem["tone"], isChip: boolean, active?: boolean): string {
   if (tone === "danger") {
     return isChip
@@ -57,7 +61,7 @@ export function ActionPill({
 }: Props) {
   const isChip = look === "chip";
   const surfaceClass = isChip
-    ? "h-8 rounded-md border border-line-strong bg-surface px-1 shadow-[var(--shadow-menu)]"
+    ? "h-8"
     : "gap-0.5 rounded-full border border-[var(--glass-border)] bg-[var(--glass-bg)] px-1.5 py-1 shadow-[var(--shadow-glass)] backdrop-blur-md backdrop-saturate-110";
   const positionClass =
     placement === "corner"
@@ -72,8 +76,9 @@ export function ActionPill({
         ? "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
         : "pointer-events-none translate-x-1.5 opacity-0 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100";
 
+  const Surface = isChip ? ActionChip : "div";
   return (
-    <div
+    <Surface
       className={`flex items-center transition-all duration-150 motion-reduce:transition-none ${surfaceClass} ${positionClass} ${visibilityClass} ${className}`}
     >
       {busy ? (
@@ -84,7 +89,7 @@ export function ActionPill({
         <>
           {actions.map((action, i) => (
             <Fragment key={action.key ?? action.label}>
-              {isChip && i > 0 && <span aria-hidden="true" className="h-3.5 w-px bg-line-strong" />}
+              {isChip && i > 0 && <span aria-hidden="true" className="action-chip-divider" />}
               <button
                 type="button"
                 disabled={action.disabled}
@@ -108,6 +113,6 @@ export function ActionPill({
           {trailing}
         </>
       )}
-    </div>
+    </Surface>
   );
 }

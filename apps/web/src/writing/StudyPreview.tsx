@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
-import type { DocumentItem } from "@ink/schemas";
+import type { BlockAlignment, DocumentItem } from "@ink/schemas";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { ScreenLoader } from "../ui/Loader";
@@ -39,8 +39,9 @@ import {
 import { StudyRecovery } from "./StudyRecovery";
 import type { SceneRevision } from "./studyPersistence";
 
-type Resource = { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; scenes?: SceneRevision[]; previewHeight?: number; previewWidth?: number };
-type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, before: Stroke[], after: Stroke[]) => Stroke[] | null; onPdfSize?: (id: string, size: { previewHeight?: number; previewWidth?: number }) => void; onSheetScene?: (id: string, scene: string, base: string | undefined, draftId: string) => string | undefined; recovery?: React.ReactNode };
+export type StudyPreviewLayout = { alignment?: BlockAlignment; previewHeight?: number; previewWidth?: number };
+type Resource = StudyPreviewLayout & { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; scenes?: SceneRevision[] };
+type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, before: Stroke[], after: Stroke[]) => Stroke[] | null; onAttachmentLayout?: (id: string, layout: StudyPreviewLayout) => void; onSheetScene?: (id: string, scene: string, base: string | undefined, draftId: string) => string | undefined; recovery?: React.ReactNode };
 
 const MIN_HEIGHT = 160;
 const MAX_HEIGHT = 800;
@@ -89,7 +90,7 @@ function PendingPdfMarks({ ref }: { ref: Ref<ShowPending> }) {
   ));
 }
 
-export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onPdfSize, onSheetScene, recovery }: Props) {
+export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onAttachmentLayout, onSheetScene, recovery }: Props) {
   const sheetEscape = useRef<RoughSheetEscape>(null);
   const [sheetPalette, setSheetPalette] = useState<RoughSheetPalette>();
   const [markAnnouncement, setMarkAnnouncement] = useState<{ sequence: number; text: string }>();
@@ -107,8 +108,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const { width: columnWidth, maxPercent } = useAttachmentColumn();
   const widthLimits = { min: columnWidth ? Math.min(100, Math.max(50, Math.ceil(224 / columnWidth * 100))) : 50, max: maxPercent };
   const pendingSizes = useRef<Map<string, { previewHeight?: number; previewWidth?: number }>>(new Map());
-  const saveSize = useRef(onPdfSize);
-  saveSize.current = onPdfSize;
+  const saveSize = useRef(onAttachmentLayout);
+  saveSize.current = onAttachmentLayout;
   const flushSize = (id: string) => {
     const size = pendingSizes.current.get(id);
     pendingSizes.current.delete(id);
@@ -140,6 +141,10 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     try { localStorage.setItem(heightKey(resource.kind), String(height)); } catch { /* ignore */ }
     setResources((all) => all.map((entry) => entry.id === resource.id ? { ...entry, previewHeight: height } : entry));
     if (resource.kind === "sheet" || resource.documentId) queueSize(resource.id, { previewHeight: height });
+  };
+  const changeAlignment = (id: string, alignment: BlockAlignment) => {
+    setResources((all) => all.map((entry) => entry.id === id ? { ...entry, alignment } : entry));
+    onAttachmentLayout?.(id, { alignment });
   };
   const resetSize = (resource: Resource) => {
     const size = { previewWidth: 100, previewHeight: DEFAULT_HEIGHT[resource.kind] };
@@ -331,7 +336,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       const host = resourceHosts.get(resource.id);
       if (!host) return null;
       const height = resource.previewHeight ?? heights[resource.kind];
-      const size = { height, width: resource.previewWidth ?? 100, limits: widthLimits };
+      const size = { height, width: resource.previewWidth ?? 100, limits: widthLimits, alignment: resource.alignment ?? "center" as const };
       if (resource.kind === "pdf" && !resource.documentId) {
         return createPortal(<PdfSource name={resource.name} writer={userId}
           onChoose={(file) => onPdfAttach(resource.id, file)} onRemove={() => removePdf(resource.id)} />, host, resource.id);
@@ -339,7 +344,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       if (resource.kind === "pdf" && resource.documentId) {
         const page = resource.page ?? 1;
         return createPortal(<StoredStudyPdf key={resource.documentId} writer={userId} id={resource.documentId} name={resource.name} page={page} wide={wide}
-          size={size} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)} onResizeEnd={() => flushSize(resource.id)} onResetSize={() => resetSize(resource)}
+          size={size} onAlign={(value) => changeAlignment(resource.id, value)} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)} onResizeEnd={() => flushSize(resource.id)} onResetSize={() => resetSize(resource)}
           onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={closeActive} onRemove={() => removePdf(resource.id)} experimentConsent={experimentConsent}
           touchCapable={touchCapable} inputMode={inputMode} onInputMode={chooseInputMode}
           onPage={(number) => {
@@ -385,6 +390,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           kindLabel="rough sheet"
           icon={<PenNibIcon size={14} />}
           size={size}
+          onAlign={(value) => changeAlignment(resource.id, value)}
           onHeight={(value) => changeHeight(resource, value)}
           onWidth={(value) => changeWidth(resource.id, value)}
           onResizeEnd={() => flushSize(resource.id)}
