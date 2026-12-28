@@ -354,6 +354,31 @@ jobs:  # Fast deterministic checks and Git change classification.
           E2E_REQUIRE_SIGN_IN: "1"
         run: pnpm --filter @ink/web e2e
 
+      - name: Restore WebKit
+        id: webkit
+        if: steps.gate.outputs.run_full == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install WebKit
+        if: steps.gate.outputs.run_full == 'true' && steps.webkit.outputs.cache-hit != 'true'
+        run: pnpm --filter @ink/web exec playwright install --with-deps webkit
+
+      - name: Install WebKit's system libraries
+        if: steps.gate.outputs.run_full == 'true' && steps.webkit.outputs.cache-hit == 'true'
+        run: pnpm --filter @ink/web exec playwright install-deps webkit
+
+      - name: Targeted WebKit block-control regression tests
+        if: steps.gate.outputs.run_full == 'true'
+        env:
+          E2E_EMAIL: ${{ env.SECOND_EMAIL }}
+          E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
+          E2E_REQUIRE_SIGN_IN: "1"
+          E2E_INCLUDE_WEBKIT: "1"
+        run: pnpm --filter @ink/web exec playwright test --project=webkit e2e/block-controls-webkit.spec.ts e2e/cover.spec.ts
+
       - name: Generate accessibility evaluation evidence
         if: always() && steps.gate.outputs.run_full == 'true'
         run: pnpm --filter @ink/web accessibility:report

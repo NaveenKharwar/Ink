@@ -33,10 +33,14 @@ export const studyStroke = z.object({
   group: z.string().min(1).max(64).optional()
 });
 
+export const blockAlignment = z.enum(["left", "center", "right"]);
+export type BlockAlignment = z.infer<typeof blockAlignment>;
+
 export const studyDocument = documentItem.extend({
   anchor: z.array(z.number().int().min(0).max(255)).min(1).max(128).optional(),
   order: z.number().int().nonnegative().optional(),
   strokes: z.array(studyStroke).max(2000).optional(),
+  alignment: blockAlignment.optional(),
   previewHeight: z.number().int().min(160).max(800).optional(),
   previewWidth: z.number().int().min(50).max(200).optional()
 });
@@ -50,6 +54,7 @@ export const studySheet = z.object({
   name: z.string().trim().min(1).max(200),
   anchor: z.array(z.number().int().min(0).max(255)).min(1).max(128).optional(),
   order: z.number().int().nonnegative().optional(),
+  alignment: blockAlignment.optional(),
   previewHeight: z.number().int().min(160).max(800).optional(),
   previewWidth: z.number().int().min(50).max(200).optional(),
   // Legacy snapshots stay readable so the original can be recovered.
@@ -146,7 +151,7 @@ export function parseStudyScene(raw: string): z.infer<typeof scenePayload> | und
 }
 
 const boundedScene = z.string().refine((raw) => parseStudyScene(raw) !== undefined);
-export const studyLayout = studySheet.pick({ anchor: true, order: true, previewHeight: true, previewWidth: true });
+export const studyLayout = studySheet.pick({ alignment: true, anchor: true, order: true, previewHeight: true, previewWidth: true });
 export const studyEdit = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("layout"), value: studyLayout }).strict(),
   z.object({ kind: z.literal("scene"), value: boundedScene }).strict(),

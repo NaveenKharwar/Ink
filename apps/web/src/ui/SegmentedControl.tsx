@@ -31,7 +31,7 @@ export function SegmentedControl<T extends string>({
       role="group"
       aria-label={label}
       style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
-      className={`relative inline-grid shrink-0 items-center rounded-full border border-line bg-surface-hover p-0.5 ${className}`}
+      className={`ink-segmented-track relative inline-grid shrink-0 items-center rounded-full ${className}`}
     >
       {count > 0 && (
         <span
@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string>({
             width: `calc((100% - 4px) / ${count})`,
             transform: `translateX(${activeIndex * 100}%)`
           }}
-          className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-full bg-surface shadow-[var(--shadow-control)] transition-transform duration-200 ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
+          className="ink-segmented-pill pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none"
         />
       )}
       {options.map((option) => {
@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => {
               if (!active) onChange(option.value);
             }}
-            className={`relative z-10 min-h-7 cursor-pointer rounded-full border-0 bg-transparent px-3 py-0.5 text-center text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none ${
+            className={`ink-segmented-option relative z-10 min-h-7 cursor-pointer rounded-full border-0 bg-transparent px-3 py-0.5 text-center text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none ${
               active ? "text-ink" : "text-ink-muted hover:text-ink"
             } ${focus}`}
           >

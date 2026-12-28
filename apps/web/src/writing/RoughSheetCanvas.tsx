@@ -14,6 +14,7 @@ import { markupSwatchButton, pressedSwatch } from "./MarkupControls";
 import { studyPillIconClass } from "./StudySurface";
 import { roughSheetText } from "./studyPersistence";
 import { paintRoughGrid, roughGridImage } from "./roughSheetGrid";
+import { LIGHT_MARK, markForBackground, type RoughSheetPalette } from "./roughSheetPalette";
 
 type SheetTool = "selection" | "hand" | "freedraw" | "rectangle" | "ellipse" | "arrow" | "line" | "text" | "eraser";
 
@@ -24,18 +25,6 @@ const CANVAS_BACKGROUNDS = [
   ["Warm cream", "#f4e2bd"],
   ["Night", "#1c1a17"],
 ] as const;
-
-const DARK_MARK = "#1c1a17";
-const LIGHT_MARK = "#fcfcfa";
-
-function markForBackground(background: string): string {
-  const hex = /^#([0-9a-f]{6})$/i.exec(background)?.[1];
-  if (!hex) return DARK_MARK;
-  const red = parseInt(hex.slice(0, 2), 16);
-  const green = parseInt(hex.slice(2, 4), 16);
-  const blue = parseInt(hex.slice(4, 6), 16);
-  return red * 0.2126 + green * 0.7152 + blue * 0.0722 < 128 ? LIGHT_MARK : DARK_MARK;
-}
 
 function CanvasColorSwatch({ background }: { background: string }) {
   return <span aria-hidden="true" className="relative block size-7 rounded-full border border-line-strong" style={{ backgroundColor: background }}>
@@ -143,8 +132,6 @@ function parseScene(raw?: string): ExcalidrawInitialDataState | undefined {
 }
 
 export type RoughSheetEscape = (target: EventTarget | null) => "handled" | "delegate" | undefined;
-
-export type RoughSheetPalette = { background: string; mark: string };
 
 type CanvasProps = {
   escapeRef?: Ref<RoughSheetEscape>;

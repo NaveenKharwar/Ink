@@ -27,9 +27,10 @@ import { usePictureAdder } from "./usePictureAdder";
 import { usePieceMeta } from "./usePieceMeta";
 import { usePieceSave } from "./usePieceSave";
 import { FadeScroll } from "../ui/FadeScroll";
+import { ResizeModeProvider } from "../ui/ResizeMode";
 import { FinishedPrompt } from "./FinishedPrompt";
 import { useFinishedPrompt } from "./useFinishedPrompt";
-import { StudyPreview, type StudyResource } from "./StudyPreview";
+import { StudyPreview, type StudyPreviewLayout, type StudyResource } from "./StudyPreview";
 import { compactStrokes } from "./markupTools";
 import { studyAttachmentDeleted, studyEdits, studyEntries, studyLayout } from "@ink/schemas";
 import { saveStudyEdit } from "./saveStudyEdit";
@@ -74,7 +75,7 @@ const EDITOR_ATTRIBUTES = { role: "textbox", "aria-multiline": "true", "aria-lab
 
 // The page panel: where the piece lives, the writing itself, and the tool bar.
 const studyMarksMeta = "study-marks";
-const studySizeMeta = "study-size";
+const studyPreviewLayoutMeta = "study-preview-layout";
 
 export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, historyOpen = false, onHistoryToggle, onBridgeChange, onWritingChange, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
   const [studyPreview] = useState(() => {
@@ -426,6 +427,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             documentId: document.id,
             name: document.name,
             strokes: studyMarksFor(ydoc, resource.id, document.strokes ?? []),
+            alignment: document.alignment ?? resource.alignment,
             previewHeight: document.previewHeight ?? resource.previewHeight,
             previewWidth: document.previewWidth ?? resource.previewWidth,
           }];
@@ -434,6 +436,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             ...resource,
             name: sheet.name,
             scenes: studyScenesFor(ydoc, resource.id, sheet),
+            alignment: sheet.alignment ?? resource.alignment,
             previewHeight: sheet.previewHeight ?? resource.previewHeight,
             previewWidth: sheet.previewWidth ?? resource.previewWidth,
           }];
@@ -447,6 +450,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             name: document.name,
             kind: "pdf",
             strokes: studyMarksFor(ydoc, id, document.strokes ?? []),
+            ...(document.alignment !== undefined ? { alignment: document.alignment } : {}),
             ...(document.previewHeight !== undefined ? { previewHeight: document.previewHeight } : {}),
             ...(document.previewWidth !== undefined ? { previewWidth: document.previewWidth } : {}),
           });
@@ -458,6 +462,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             kind: "sheet",
             strokes: [],
             scenes: studyScenesFor(ydoc, id, sheet),
+            ...(sheet.alignment !== undefined ? { alignment: sheet.alignment } : {}),
             ...(sheet.previewHeight !== undefined ? { previewHeight: sheet.previewHeight } : {}),
             ...(sheet.previewWidth !== undefined ? { previewWidth: sheet.previewWidth } : {}),
           });
@@ -470,10 +475,10 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     let mounted = true;
     const onChange = () => queueMicrotask(() => { if (mounted && !editor.isDestroyed) restore(); });
     const onAttachments = (_event: Y.YMapEvent<unknown>, transaction: Y.Transaction) => {
-      if (transaction.origin !== studyMoveMeta && transaction.origin !== studyMarksMeta && transaction.origin !== studySizeMeta) onChange();
+      if (transaction.origin !== studyMoveMeta && transaction.origin !== studyMarksMeta && transaction.origin !== studyPreviewLayoutMeta) onChange();
     };
     const onRemote = (_update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
-      if (!transaction.local && _origin !== studyMarksMeta && _origin !== studySizeMeta && _origin !== studyMoveMeta) onChange();
+      if (!transaction.local && _origin !== studyMarksMeta && _origin !== studyPreviewLayoutMeta && _origin !== studyMoveMeta) onChange();
     };
     const persistMove = ({ transaction }: { transaction: import("@tiptap/pm/state").Transaction }) => {
       if (!transaction.getMeta(studyMoveMeta)) return;
@@ -537,16 +542,16 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     return studyMarksFor(ydoc, id, saved.data.strokes ?? []);
   };
 
-  const saveStudySize = (id: string, size: { previewHeight?: number; previewWidth?: number }) => {
+  const saveStudyPreviewLayout = (id: string, layout: StudyPreviewLayout) => {
     if (!studyDocuments.has(id) && !studySheets.has(id)) return;
-    const parsed = studyLayout.safeParse(size);
+    const parsed = studyLayout.safeParse(layout);
     if (!parsed.success) return;
     const accepted = saveStudyEdit(ydoc, (replica) => {
       for (const [field, value] of Object.entries(parsed.data)) {
         studyEdits(replica).set(`${id}/layout/${field}`, { kind: "layout", value: { [field]: value } });
       }
-    }, studySizeMeta);
-    if (!accepted) setStudyMessage("This piece has reached its Study Space sync limit. The preview size can’t sync.");
+    }, studyPreviewLayoutMeta);
+    if (!accepted) setStudyMessage("This piece has reached its Study Space sync limit. The preview layout can’t sync.");
   };
 
   const saveStudySheetScene = (id: string, scene: string, base: string | undefined, draftId: string) => {
@@ -824,16 +829,18 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
           lang={language === "en" || language === "hi" ? language : undefined}
           className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}
         >
-          <div className="relative mx-auto max-w-[640px]">
-            <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
-            <LinkCard editor={editor} />
-            {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
-            {style && <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />}
-            {studyPreview && style === "notes" && <>
-              <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onPdfSize={saveStudySize} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
-            </>}
-            {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
-          </div>
+          <ResizeModeProvider editor={editor}>
+            <div className="relative mx-auto max-w-[640px]">
+              <BlockHandle editor={editor} enabled={style === "notes"}><EditorContent editor={editor} /></BlockHandle>
+              <LinkCard editor={editor} />
+              {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
+              {style && <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />}
+              {studyPreview && style === "notes" && <>
+                <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onAttachmentLayout={saveStudyPreviewLayout} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
+              </>}
+              {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
+            </div>
+          </ResizeModeProvider>
         </div>
       </FadeScroll>
       {wide && toolbar}

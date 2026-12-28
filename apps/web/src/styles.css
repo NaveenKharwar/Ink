@@ -4,6 +4,9 @@
 /* Layout sizes, in one place. Desktop: the paper is centred and keeps room on each side for a
    side sheet plus a gap, so a sheet never covers or touches it. Phone: sheets slide on a track. */
 :root {
+  /* Shared calm motion tokens matching SegmentedControl, BlockHandle, and year-open. */
+  --motion-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-layout: 220ms;
   /* A side sheet is 290px up to 1448px wide, then grows with the window to 360px (sheetWidth in
      lib/beside.ts is the same rule). The paper fills what is left between the sheets: 820px at
      1448px, wider on a bigger screen, its text always in a 640px column. */
@@ -235,6 +238,430 @@ body {
 .ink-editor .ProseMirror ol { list-style: decimal; padding-left: 1.75em; }
 .ink-editor .ProseMirror li::marker { color: var(--ink-muted); }
 .ink-editor .ProseMirror a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.ink-editor [data-resize-attachment] {
+  transition: width var(--motion-layout) var(--motion-ease), margin-left var(--motion-layout) var(--motion-ease);
+}
+.ink-editor [data-resize-attachment] [data-resize-preview] {
+  transition: max-height var(--motion-layout) var(--motion-ease), height var(--motion-layout) var(--motion-ease);
+}
+.ink-editor [data-resize-attachment][data-attachment-resizing="true"],
+.ink-editor [data-resize-attachment][data-attachment-resizing="true"] [data-resize-preview] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-editor [data-resize-attachment],
+  .ink-editor [data-resize-attachment] [data-resize-preview] {
+    transition: none;
+  }
+}
+.ink-editor [data-resize-attachment][data-attachment-active="true"] { z-index: 30; }
+
+[data-density="compact"] {
+  --control-bar-h: 32px;
+  --control-btn-h: 28px;
+  --control-row-h: 32px;
+  --control-choice-h: 32px;
+  --control-font-size: 12.5px;
+  --control-pad-x: 8px;
+  --control-panel-pad: 4px;
+  --control-gap: 4px;
+}
+[data-density="default"] {
+  --control-bar-h: 40px;
+  --control-btn-h: 36px;
+  --control-row-h: 40px;
+  --control-choice-h: 36px;
+  --control-font-size: 13.5px;
+  --control-pad-x: 12px;
+  --control-panel-pad: 6px;
+  --control-gap: 6px;
+}
+/* Single visual foundation shared by SegmentedControl (<button aria-pressed>) and native radio groups. */
+.ink-segmented-track {
+  border: 1px solid var(--line);
+  background: var(--surface-hover);
+  padding: 2px;
+}
+.ink-segmented-pill {
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+}
+.ink-segmented-option {
+  color: var(--ink-muted);
+  font-size: var(--control-font-size, 12.5px);
+  font-weight: 500;
+}
+.ink-segmented-option:hover { color: var(--ink); }
+
+.action-chip {
+  --chip-control-gap: var(--control-gap, 4px);
+  padding-inline: var(--control-panel-pad, 4px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+.action-chip-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chip-control-gap);
+  inline-size: max-content;
+  padding-block: 1px;
+}
+.action-chip-toolbar > * { position: relative; }
+.action-chip-toolbar > * + *::before {
+  content: "";
+  position: absolute;
+  block-size: 14px;
+  inline-size: 1px;
+  background: var(--line-strong);
+  inset-block-start: 50%;
+  inset-inline-start: calc((0px - var(--chip-control-gap) - 1px) / 2);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.action-chip-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-inline-size: 44px;
+  block-size: 44px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  padding-inline: 10px;
+  color: color-mix(in oklab, var(--ink) 70%, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  font: 500 13px/1.25 var(--font-sans);
+}
+.action-chip-button[data-icon-only] { inline-size: 44px; padding: 0; }
+.action-chip-button > span { display: flex; align-items: center; gap: 4px; pointer-events: none; }
+.action-chip-button[data-tone="accent"] { color: var(--accent); }
+.action-chip-button[data-tone="danger"]:hover,
+.action-chip-button[data-tone="danger"]:focus-visible { color: var(--danger); }
+.action-chip-button:hover, .action-chip-choice:hover { background: var(--row-hover); color: var(--ink); }
+.action-chip-button:is(:disabled, [aria-disabled="true"]) { color: var(--ink-muted); cursor: default; }
+.action-chip-choice svg { pointer-events: none; }
+.action-chip-button[aria-expanded="true"], .action-chip-button[aria-pressed="true"] {
+  color: var(--on-ink);
+  background: var(--ink);
+}
+.action-chip-choice[aria-selected="true"] {
+  color: var(--ink);
+  background: var(--surface-hover);
+  font-weight: 500;
+}
+.action-chip-choice:has(:checked) {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+}
+.action-chip-button:focus-visible, .action-chip-choice:focus-visible, .action-chip-choice:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.action-chip-button[aria-expanded="true"]:focus-visible, .action-chip-button[aria-pressed="true"]:focus-visible { outline-color: var(--on-ink); }
+.action-chip-choice[aria-selected="true"]:focus-visible,
+.action-chip-choice:has(:checked):has(:focus-visible) { outline-color: var(--ink); }
+.action-chip-toolbar > .action-chip-button,
+.action-chip-toolbar > div > .action-chip-button {
+  min-inline-size: var(--control-bar-h, 32px);
+  block-size: var(--control-btn-h, 28px);
+  padding-inline: var(--control-pad-x, 8px);
+  font-size: var(--control-font-size, 12.5px);
+}
+.action-chip-toolbar > .action-chip-button::after,
+.action-chip-toolbar > div > .action-chip-button::after {
+  content: "";
+  position: absolute;
+  inset-block: -8px;
+  inset-inline: 0;
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .action-chip-toolbar > .action-chip-button::after,
+  .action-chip-toolbar > div > .action-chip-button::after {
+    content: none;
+  }
+  .action-chip-toolbar > .action-chip-button[data-icon-only],
+  .action-chip-toolbar > div > .action-chip-button[data-icon-only] {
+    inline-size: 32px;
+  }
+  .action-chip-toolbar .action-chip-button[data-icon-only] svg {
+    inline-size: 16px;
+    block-size: 16px;
+  }
+}
+.action-chip-panel {
+  gap: 2px;
+  padding: var(--control-panel-pad, 4px);
+  font: 400 13px/1.25 var(--font-sans);
+}
+.action-chip-choice {
+  min-block-size: 36px;
+  border-radius: calc(var(--radius-md) - 3px);
+}
+.action-chip-choice svg { inline-size: 16px; block-size: 16px; }
+.block-menu { position: relative; z-index: 20; }
+/* Keep the painted chip compact without shrinking the real touch target. */
+.action-chip-button.block-menu-trigger {
+  --block-action-target: 44px;
+  min-inline-size: var(--block-action-target);
+  block-size: var(--block-action-target);
+  isolation: isolate;
+  background: transparent;
+}
+.action-chip-button.block-menu-trigger[data-icon-only] { inline-size: var(--block-action-target); }
+.block-menu-trigger::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 50% 0 auto;
+  block-size: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.block-menu-trigger[data-icon-only]::before { inset-inline: calc((var(--block-action-target) - 32px) / 2); }
+.block-menu-trigger svg { inline-size: 16px; block-size: 16px; }
+.block-menu-trigger:hover::before,
+.block-menu-trigger[aria-expanded="true"]::before { background: var(--surface-hover); }
+.action-chip-button.block-menu-trigger:hover,
+.action-chip-button.block-menu-trigger[aria-expanded="true"] { color: var(--ink); }
+.block-menu[data-look="inline"] .block-menu-trigger::before { border-color: transparent; background: transparent; box-shadow: none; }
+.block-menu[data-look="inline"][data-resizing] .block-menu-trigger::before { border-color: var(--line-strong); background: var(--surface); }
+.block-menu[data-look="inline"] .block-menu-trigger:hover::before,
+.block-menu[data-look="inline"] .block-menu-trigger[aria-expanded="true"]::before { border-color: transparent; background: var(--row-hover); }
+.block-menu[data-look="inline"][data-resizing] .block-menu-trigger:hover::before { border-color: var(--line-strong); background: var(--surface-hover); }
+.action-chip-button.block-menu-trigger:focus-visible { outline: none; }
+.block-menu-trigger:focus-visible::before,
+.block-menu-trigger[aria-expanded="true"]:focus-visible::before { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .action-chip-button.block-menu-trigger { --block-action-target: 32px; }
+}
+
+.attachment-tool-panel {
+  position: absolute;
+  z-index: 45;
+  display: grid;
+  gap: 0;
+  inline-size: 172px;
+  max-inline-size: calc(100vw - 8px);
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-weight: 400;
+}
+.attachment-tool-panel .block-menu-actions {
+  display: grid;
+  padding: 4px;
+}
+.attachment-tool-panel .block-menu-actions > .action-chip-button { justify-items: start; padding-inline: 8px; font-weight: 400; }
+.attachment-tool-panel .block-menu-actions > .action-chip-button > span { gap: 8px; }
+.attachment-tool-panel .block-menu-actions > .action-chip-button svg { inline-size: 15px; block-size: 15px; }
+.attachment-tool-panel .block-menu-back {
+  justify-items: start;
+  inline-size: 100%;
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
+  border-block-end: 1px solid var(--line);
+  margin: 0;
+  padding-inline: 10px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.attachment-tool-panel .block-menu-back > span { gap: 6px; }
+.attachment-tool-panel .block-menu-body {
+  display: grid;
+  padding: 8px 6px;
+}
+.attachment-tool-panel .block-menu-footer {
+  padding: 4px;
+  border-block-start: 1px solid var(--line);
+}
+.attachment-tool-panel .block-menu-footer > .action-chip-button {
+  inline-size: 100%;
+  justify-items: start;
+  padding-inline: 8px;
+  font-weight: 400;
+}
+.attachment-tool-panel .block-menu-confirm,
+.confirm-remove-popover {
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.confirm-remove-popover-body {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  padding: 10px 12px 12px;
+}
+.confirm-remove-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-inline-size: 0;
+  padding: 20px;
+}
+.confirm-remove-filename-box {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  padding: 6px 10px;
+}
+.confirm-remove-filename {
+  margin: 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0;
+  color: var(--ink);
+  font: 500 12px/1.35 var(--font-sans);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.confirm-remove-actions {
+  display: flex;
+  min-inline-size: 0;
+  gap: 8px;
+}
+.confirm-remove-actions-popover {
+  flex-direction: column;
+  gap: 6px;
+}
+.confirm-remove-actions-dialog {
+  flex-wrap: wrap;
+  justify-content: stretch;
+}
+.confirm-remove-btn {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font: 500 13px/1.25 var(--font-sans);
+}
+.confirm-remove-btn-popover {
+  inline-size: 100%;
+  height: auto;
+  min-block-size: 32px;
+  padding-inline: 12px;
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.confirm-remove-btn-dialog {
+  flex: 1 1 auto;
+  min-inline-size: 112px;
+  height: auto;
+  min-block-size: 44px;
+  padding-inline: 14px;
+  padding-block: 8px;
+  white-space: nowrap;
+}
+.confirm-remove-danger {
+  border: 0;
+  background: var(--danger);
+  color: var(--on-ink);
+  transition: opacity 150ms ease;
+}
+.confirm-remove-danger:hover {
+  border: 0;
+  background: color-mix(in srgb, var(--danger) 88%, var(--ink));
+  color: var(--on-ink);
+}
+.confirm-remove-danger:active {
+  background: color-mix(in srgb, var(--danger) 80%, var(--ink));
+  color: var(--on-ink);
+}
+.confirm-remove-danger:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.confirm-remove-danger:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.action-chip-alignment,
+.action-chip-presets > div {
+  gap: 2px;
+  border-radius: 9px;
+}
+.action-chip-presets { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.action-chip-presets + .action-chip-presets { margin-block-start: 10px; }
+.action-chip-presets legend {
+  padding-inline: 4px;
+  margin-block: 0 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.action-chip-presets > div {
+  display: grid;
+  grid-auto-columns: minmax(44px, 1fr);
+  grid-auto-flow: column;
+}
+.action-chip-presets .action-chip-choice,
+.action-chip-alignment .action-chip-choice {
+  min-block-size: 44px;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  border-radius: 7px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.action-chip-presets .action-chip-choice:hover,
+.action-chip-alignment .action-chip-choice:hover {
+  background: transparent;
+  color: var(--ink);
+}
+.action-chip-presets .action-chip-choice:has(:checked),
+.action-chip-alignment .action-chip-choice:has(:checked) {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow-control);
+}
+.action-chip-presets .action-chip-choice { position: relative; display: grid; place-items: center; }
+.action-chip-presets input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.action-chip-presets .action-chip-choice > span { pointer-events: none; }
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .action-chip-choice,
+  .action-chip-presets .action-chip-choice,
+  .action-chip-alignment .action-chip-choice { min-block-size: var(--control-choice-h, 32px); }
+  .attachment-tool-panel .block-menu-actions > .action-chip-button,
+  .attachment-tool-panel .block-menu-back,
+  .attachment-tool-panel .block-menu-footer > .action-chip-button { block-size: var(--control-row-h, 32px); }
+}
+@media (forced-colors: active) {
+  .action-chip-choice:has(:checked), .action-chip-choice[aria-selected="true"] { border: 2px solid Highlight; }
+  .action-chip-button:focus-visible, .action-chip-choice:focus-visible, .action-chip-choice:has(:focus-visible),
+  .block-menu-trigger:focus-visible::before { outline-color: CanvasText; }
+}
+
+[data-attachment-grip]:focus-visible [data-resize-grip] {
+  box-shadow: 0 0 0 2px var(--on-ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  [data-attachment-grip]:focus-visible [data-resize-grip] {
+    forced-color-adjust: none;
+    color: CanvasText;
+    box-shadow: 0 0 0 2px Canvas;
+    outline-color: CanvasText;
+  }
+}
 
 /* Keep the icon boxes inside the 52px phone header as the root text size grows. */
 .writing-header { --spacing: 4px; }

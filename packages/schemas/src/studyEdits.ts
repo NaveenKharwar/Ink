@@ -6,7 +6,7 @@ import {
 } from "./documents.js";
 import { SYNC_BINARY_LIMIT } from "./sync.js";
 
-const editKey = /^[0-9a-f-]{36}\/(?:layout\/(?:anchor|order|previewHeight|previewWidth)|(?:scene|mark)\/[0-9a-f-]{36}|hideMark\/legacy-\d{1,4}|deleted\/attachment)$/i;
+const editKey = /^[0-9a-f-]{36}\/(?:layout\/(?:alignment|anchor|order|previewHeight|previewWidth)|(?:scene|mark)\/[0-9a-f-]{36}|hideMark\/legacy-\d{1,4}|deleted\/attachment)$/i;
 
 export function studyEdits(doc: Y.Doc) {
   return doc.getMap<StudyEdit>(STUDY_EDITS_FIELD);

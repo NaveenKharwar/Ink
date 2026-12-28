@@ -1,7 +1,12 @@
-import { useId, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { BlockAlignment } from "@ink/schemas";
+import { attachmentLeft } from "../lib/attachmentAlignment";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { TrashIcon } from "../ui/TrashIcon";
+import { ResizeHandles, type ResizeGripPalette } from "../ui/ResizeHandles";
+import { useResizeMode } from "../ui/ResizeMode";
+import { BlockMenu } from "../ui/BlockToolbar";
+import type { RemoveTargetKind } from "../ui/removeConfirmation";
 import { CloseIcon, FocusIcon, HighlighterIcon, PenNibIcon, UndoIcon } from "./icons";
 import { MarkupStyleButton, MarkupStylePanel } from "./MarkupControls";
 import type { MarkupColors, MarkupSizes, MarkupTool } from "./markupTools";
@@ -11,130 +16,84 @@ export const studyIconClass = `flex w-11 shrink-0 items-center justify-center px
 export const studyPillIconClass = `flex size-11 shrink-0 items-center justify-center rounded-full! px-0! ${quiet}`;
 export const studyCompactIconClass = `${studyIconClass} size-11!`;
 const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text-on-ink`;
-const floatingControls = "pointer-events-auto absolute z-10";
 
-type ResizeAxis = "height" | "width";
 export type StudySize = {
   height: number;
+  normalHeight: number;
   width: number;
-  limits: { min: number; max: number; leadingSpace: number; trailingSpace: number };
+  alignment: BlockAlignment;
+  limits: { min: number; max: number };
 };
+
+export function studyCardLayout(size: StudySize) {
+  const width = Math.max(size.limits.min, Math.min(size.width, size.limits.max));
+  return { width, style: { width: `${width}%`, marginLeft: `${attachmentLeft(width, size.alignment)}%` } };
+}
 
 export function StudyCard({
   name,
   kindLabel,
+  removeKind,
   icon,
   size,
+  onAlign,
   onHeight,
   onWidth,
   onResizeEnd,
   onResizeStart,
+  onResetSize,
   onOpen,
   onRemove,
+  gripPalette,
   controls,
   scrollRef,
   children,
 }: {
   name: string;
   kindLabel: string;
+  removeKind?: RemoveTargetKind;
   icon: ReactNode;
   size: StudySize;
+  onAlign: (alignment: BlockAlignment) => void;
   onHeight: (height: number) => void;
   onWidth: (width: number) => void;
   onResizeEnd: () => void;
   onResizeStart?: () => void;
+  onResetSize: () => void;
   onOpen: () => void;
   onRemove: () => void;
+  gripPalette?: ResizeGripPalette;
   controls?: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }) {
   const [resizing, setResizing] = useState(false);
+  const resizeMode = useResizeMode();
   const card = useRef<HTMLElement>(null);
-  const resize = useRef<{ pointer: number; axis: ResizeAxis; start: number; value: number; column: number; moved: boolean } | null>(null);
-  const width = Math.max(size.limits.min, Math.min(size.width, size.limits.max));
-  const extraWidth = width - 100;
-  const startOffset = (size.limits.trailingSpace - size.limits.leadingSpace - extraWidth) / 2;
-
-  const startResize = (event: PointerEvent<HTMLButtonElement>, axis: ResizeAxis) => {
-    const column = card.current?.parentElement?.getBoundingClientRect().width;
-    if (!column || !event.isPrimary || event.button !== 0) return;
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setResizing(true);
-    onResizeStart?.();
-    const isWidth = axis === "width";
-    resize.current = { pointer: event.pointerId, axis, start: isWidth ? event.clientX : event.clientY, value: isWidth ? width : size.height, column, moved: false };
-  };
-  const trackResize = (event: PointerEvent<HTMLButtonElement>) => {
-    const start = resize.current;
-    if (!start || start.pointer !== event.pointerId) return;
-    const isWidth = start.axis === "width";
-    const delta = (isWidth ? event.clientX : event.clientY) - start.start;
-    if (!start.moved && Math.abs(delta) < 4) return;
-    start.moved = true;
-    if (isWidth) onWidth(start.value + Math.round(delta * 200 / start.column));
-    else onHeight(start.value + delta);
-  };
-  const finishResize = (event: PointerEvent<HTMLButtonElement>) => {
-    if (resize.current?.pointer !== event.pointerId) return;
-    resize.current = null;
-    setResizing(false);
-    onResizeEnd();
-  };
-
-  const resizeHandle = (axis: ResizeAxis) => (
-    <Button
-      role="slider"
-      aria-label={`Resize preview ${axis}`}
-      aria-orientation={axis === "width" ? "horizontal" : "vertical"}
-      aria-valuemin={axis === "width" ? size.limits.min : 160}
-      aria-valuemax={axis === "width" ? size.limits.max : 800}
-      aria-valuenow={axis === "width" ? width : size.height}
-      aria-valuetext={axis === "width" ? `${width} percent` : `${size.height} pixels`}
-      title={`Drag or use arrow keys to resize ${axis}`}
-      className={`flex h-11 w-11 touch-none items-center justify-center px-0! text-ink-muted ${quiet} ${axis === "width" ? "cursor-ew-resize!" : "cursor-ns-resize!"}`}
-      onPointerDown={(event) => startResize(event, axis)}
-      onPointerMove={trackResize}
-      onPointerUp={finishResize}
-      onPointerCancel={finishResize}
-      onLostPointerCapture={finishResize}
-      onKeyDown={(event) => {
-        const isWidth = axis === "width";
-        const minimum = isWidth ? size.limits.min : 160;
-        const maximum = isWidth ? size.limits.max : 800;
-        const current = isWidth ? width : size.height;
-        const step = isWidth ? 5 : 20;
-        const next = event.key === "ArrowRight" || event.key === "ArrowUp" ? current + step
-          : event.key === "ArrowLeft" || event.key === "ArrowDown" ? current - step
-          : event.key === "Home" ? minimum : event.key === "End" ? maximum : null;
-        if (next === null) return;
-        event.preventDefault();
-        if (isWidth) onWidth(next); else onHeight(next);
-        onResizeEnd();
-      }}
-    >
-      <span aria-hidden="true" className={`flex items-center justify-center gap-0.5 rounded-full border border-line-strong bg-surface ${axis === "width" ? "h-9 w-3.5 flex-col" : "h-3.5 w-9"}`}>
-        {[0, 1, 2, 3, 4].map((dot) => <span key={dot} className="size-0.5 shrink-0 rounded-full bg-current" />)}
-      </span>
-    </Button>
-  );
+  const { width, style } = studyCardLayout(size);
+  const fallbackScroll = useRef<HTMLDivElement>(null);
+  const preview = scrollRef ?? fallbackScroll;
 
   return (
     <article
       ref={card}
       data-study-resource
+      data-block-move-anchor
       data-study-name={name}
+      data-resize-attachment
+      data-alignment={size.alignment}
+      data-attachment-active={resizeMode.active}
+      data-attachment-resizing={resizeMode.resizing || undefined}
       aria-label={name}
-      style={{ width: `${width}%`, marginInlineStart: `${startOffset}%` }}
+      style={style}
       className={`group/study-frame relative z-10 min-w-0 rounded-lg border border-line-strong bg-surface font-sans text-ink hover:z-20 hover:border-ink-muted/60 focus-within:z-20 has-[:focus-visible]:border-ink-muted ${resizing ? "z-20" : ""}`}
     >
-      <div className="flex border-b border-line">
+      <div className="flex items-center border-b border-line pr-1">
         <Button
           aria-label={`Open ${name}`}
           title={`Open ${kindLabel}`}
           className="flex min-h-11 min-w-11 flex-1 items-center rounded-none! border-0! bg-transparent! px-3! text-left text-sm hover:bg-row-hover! [&>span]:w-full [&>span]:min-w-0"
-          onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}
+          onClick={(event) => { resizeMode.close(); event.currentTarget.focus({ preventScroll: true }); onOpen(); }}
         >
           <span className="flex items-center gap-2">
             <span className="shrink-0">{icon}</span>
@@ -142,32 +101,43 @@ export function StudyCard({
             <span className="shrink-0 text-ink-muted"><FocusIcon size={16} /></span>
           </span>
         </Button>
+        <BlockMenu name={name} removeKind={removeKind} mode={resizeMode} look="inline" className="shrink-0"
+          alignment={width < 100 ? { value: size.alignment, onChange: onAlign } : undefined}
+          width={{ value: width, min: size.limits.min, onChange: (value) => { onWidth(value); onResizeEnd(); } }}
+          height={{ value: size.height, normal: size.normalHeight, onChange: (value) => { onHeight(value); onResizeEnd(); } }}
+          onReset={size.width !== 100 || size.height !== size.normalHeight ? onResetSize : undefined}
+          onRemove={() => {
+            card.current?.closest(".ink-editor")?.querySelector<HTMLElement>(".ProseMirror")?.focus();
+            onRemove();
+          }} />
       </div>
       <div>
-        <div role="group" aria-label={`Controls for ${name}`} className="flex flex-wrap items-center justify-end border-b border-line bg-surface">
+        {controls && <div role="group" aria-label={`Controls for ${name}`} className="flex flex-wrap items-center justify-end border-b border-line bg-surface">
           {controls}
-          <Button aria-label={`Remove ${name} from writing`} title="Remove from note" className={`${studyCompactIconClass} text-ink-muted hover:text-danger`} onClick={onRemove}>
-            <TrashIcon size={16} />
-          </Button>
-        </div>
-        <div
-          ref={scrollRef}
-          role="region"
-          aria-label={`Preview of ${name}`}
-          tabIndex={0}
-          className="overflow-y-auto rounded-[7px] bg-ground [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
-          style={{ maxHeight: size.height }}
-        >
-          {children}
-        </div>
-        <div className="contents">
-          <div className={`${floatingControls} top-full left-1/2 -translate-x-1/2 -translate-y-1/2`}>
-            {resizeHandle("height")}
-          </div>
-          <div className={`${floatingControls} left-full top-1/2 -translate-x-1/2 -translate-y-1/2`}>
-            {resizeHandle("width")}
+        </div>}
+        <div className="relative">
+          <div
+            ref={preview}
+            data-resize-preview
+            role="region"
+            aria-label={`Preview of ${name}`}
+            tabIndex={0}
+            className="overflow-y-auto rounded-[7px] bg-ground [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-accent"
+            style={{ maxHeight: size.height }}
+          >
+            {children}
           </div>
         </div>
+        {resizeMode.resizing && <ResizeHandles
+          palette={gripPalette}
+          alignment={size.alignment}
+          width={{ value: width, ...size.limits, step: 5, onChange: onWidth }}
+          height={{ value: size.height, min: 160, max: 800, step: 20, onChange: onHeight }}
+          getColumnWidth={() => card.current?.parentElement?.getBoundingClientRect().width}
+          onResizeStart={() => { setResizing(true); onResizeStart?.(); }}
+          onResizeEnd={() => { setResizing(false); onResizeEnd(); }}
+          onEscape={resizeMode.escape}
+        />}
       </div>
     </article>
   );

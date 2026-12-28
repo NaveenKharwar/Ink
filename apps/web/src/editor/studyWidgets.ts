@@ -120,6 +120,7 @@ export const StudyWidgets = Extension.create({
             if (existing) return existing;
             const host = document.createElement("div");
             host.dataset.studyWidget = anchor.id;
+            host.dataset.blockMoveSurface = "";
             host.contentEditable = "false";
             hosts.set(anchor.id, host);
             return host;

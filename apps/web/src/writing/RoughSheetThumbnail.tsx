@@ -1,9 +1,11 @@
 import { parseStudyScene } from "@ink/schemas";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { roughSheetText } from "./studyPersistence";
 import { fitPreviewGrid, paintRoughGrid, roughGridImage, type PreviewTransform } from "./roughSheetGrid";
+import { markForBackground } from "./roughSheetPalette";
+import { StudyCard } from "./StudySurface";
 
 type Thumbnail = { image?: Blob; background?: string; grid?: boolean; text?: string[]; transform?: PreviewTransform; renderedBackground?: string };
 const thumbnails = new Map<string, Promise<Thumbnail>>();
@@ -72,11 +74,12 @@ function loadThumbnail(key: string, scene: string, maxSize: number): Promise<Thu
   return thumbnail;
 }
 
-export function RoughSheetThumbnail({ id, revision, scene, height }: {
+export function RoughSheetThumbnail({ id, revision, scene, height, onBackgroundChange }: {
   id: string;
   revision?: string;
   scene?: string;
   height: number;
+  onBackgroundChange?: (background: string | undefined) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -131,6 +134,8 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
   }, [id, revision, scene, size, visible]);
 
   const url = preview?.url;
+  const background = preview?.background;
+  useLayoutEffect(() => { onBackgroundChange?.(background); }, [background, onBackgroundChange]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
 
   useLayoutEffect(() => {
@@ -151,7 +156,7 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
   }, [preview, visible]);
 
   return (
-    <div ref={host} className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.renderedBackground ?? preview?.background }}>
+    <div ref={host} data-resize-preview className="relative w-full overflow-hidden bg-surface" style={{ height, backgroundColor: preview?.renderedBackground ?? preview?.background }}>
       {preview?.url &&
         <img src={preview.url} alt="Rough sheet drawing" className="block h-full w-full object-contain" draggable={false} />}
       {!!preview?.text?.length && (
@@ -164,4 +169,15 @@ export function RoughSheetThumbnail({ id, revision, scene, height }: {
       {preview?.error && <p className="m-0 p-4 font-sans text-sm text-ink">Open the rough sheet to view the drawing.</p>}
     </div>
   );
+}
+
+export function RoughSheetCard({ thumbnailId, scene, revision, ...card }: Omit<ComponentProps<typeof StudyCard>, "children" | "gripPalette"> & {
+  thumbnailId: string;
+  scene?: string;
+  revision?: string;
+}) {
+  const [background, setBackground] = useState<string>();
+  return <StudyCard {...card} removeKind="rough" gripPalette={background ? { background, mark: markForBackground(background) } : undefined}>
+    <RoughSheetThumbnail id={thumbnailId} height={card.size.height} scene={scene} revision={revision} onBackgroundChange={setBackground} />
+  </StudyCard>;
 }

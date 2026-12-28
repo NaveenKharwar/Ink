@@ -33,8 +33,19 @@ export default defineConfig(({ mode }) => {
   let localSupabase = false;
   try { localSupabase = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(env.SUPABASE_URL).hostname); } catch {}
   const palmCountsEnabled = env.PALM_EXPERIMENT_COUNTS_ENABLED === "true" || (env.PALM_EXPERIMENT_COUNTS_ENABLED !== "false" && mode === "development" && localSupabase);
+  const devStudySpace: Plugin = {
+    name: "ink-dev-study-space",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/config.js", (_req, res) => {
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.end('window.__INK_CONFIG__ = { version: "development", studySpaceEnabled: true };\n');
+      });
+    }
+  };
+  const studySpaceEnabled = mode === "development" && env.STUDY_SPACE_ENABLED === "true";
   return {
-    plugins: [react(), tailwindcss(), excalidrawLicense()],
+    plugins: [react(), tailwindcss(), excalidrawLicense(), ...(studySpaceEnabled ? [devStudySpace] : [])],
     // Lists every bundled library with its license, served as /licenses.md.
     build: {
       sourcemap: true,

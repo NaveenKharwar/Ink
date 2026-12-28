@@ -60,7 +60,20 @@ test("a saved cover keeps the crop frame across screen sizes and reopens with th
   await page.reload();
   await expect(cover.getByTestId("cover-image")).toHaveCSS("opacity", "1");
   await compare(cover);
+  const toolbar = cover.locator("..").locator(".action-chip-toolbar");
+  await page.mouse.move(0, 0);
+  await expect(toolbar).toHaveCSS("opacity", "0");
   await cover.hover();
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  const styleButton = toolbar.getByRole("button", { name: "Style", exact: true });
+  await expect(toolbar).toHaveCSS("height", "32px");
+  await expect(toolbar).toHaveCSS("gap", "4px");
+  await expect(styleButton).toHaveCSS("height", "28px");
+  await styleButton.click();
+  const stylePanel = page.getByRole("listbox", { name: "Cover style for this piece" });
+  await expect(stylePanel).toHaveClass(/action-chip/);
+  await expect(stylePanel.getByRole("option").first()).toHaveCSS("height", "32px");
+  await styleButton.click();
   await page.getByRole("button", { name: "Crop", exact: true }).click();
   await compare(frame);
   await use.click();
@@ -68,5 +81,25 @@ test("a saved cover keeps the crop frame across screen sizes and reopens with th
 
   await cover.hover();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
+  const confirmDialog = page.getByRole("alertdialog", { name: "Remove cover?" });
+  await expect(confirmDialog).toBeVisible();
+  const dangerButton = confirmDialog.getByRole("button", { name: "Remove cover", exact: true });
+  expect(await confirmDialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const contrast = await dangerButton.evaluate((el) => {
+    const parse = (css: string) => css.match(/\d+(\.\d+)?/g)!.map(Number).slice(0, 3);
+    const lum = (rgb: number[]) => rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const s = getComputedStyle(el);
+    const [a, b] = [lum(parse(s.color)), lum(parse(s.backgroundColor))].sort((x, y) => y - x);
+    return (a! + 0.05) / (b! + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(cover).toBeVisible();
+  await cover.hover();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await confirmDialog.getByRole("button", { name: "Remove cover", exact: true }).click();
   await expect(page.getByRole("button", { name: "Add a cover" })).toBeVisible();
 });

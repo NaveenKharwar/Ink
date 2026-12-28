@@ -3,9 +3,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COVER_ASPECT, coverLayout } from "../lib/coverLayout";
 import { COVER_STYLES, CURVE_MASK, DECKLED_MASK } from "../lib/coverStyle";
 import { cachedPictureDimensions, cachedPicturePreview, rememberPictureDimensions, usePicture } from "../lib/pictures";
+import { ActionChip } from "../ui/ActionPill";
+import { ConfirmRemoveContent } from "../ui/ConfirmRemoveContent";
+import { ConfirmRemoveDialog } from "../ui/ConfirmRemoveDialog";
+import { getRemoveConfirmation } from "../ui/removeConfirmation";
 import { Loader } from "../ui/Loader";
 import { PictureOptions } from "../ui/PictureOptions";
 import { TrashIcon } from "../ui/TrashIcon";
+import { useTouchReveal } from "../ui/useTouchReveal";
 import { PictureIcon } from "./icons";
 import { PicturePicker } from "./PicturePicker";
 
@@ -27,26 +32,35 @@ type Picking = { start?: PieceCover } | null;
  */
 export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }: Props) {
   const [picking, setPicking] = useState<Picking>(null);
-  const [tapped, setTapped] = useState(false);
   const [framing, setFraming] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const activeStyle: CoverStyle = cover?.style ?? defaultStyle;
+  const removeCopy = getRemoveConfirmation("cover");
   const frameMenu = useRef<HTMLDivElement>(null);
+  const confirmPopover = useRef<HTMLDivElement>(null);
+  const coverRoot = useRef<HTMLDivElement>(null);
+  const touchReveal = useTouchReveal(coverRoot, !focusMode);
 
   useEffect(() => {
-    if (!framing) return;
-    const onDown = (e: MouseEvent) => {
-      if (!frameMenu.current?.contains(e.target as Node)) setFraming(false);
+    if (!framing && !confirmRemove) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (framing && !frameMenu.current?.contains(target) && !coverRoot.current?.contains(target)) setFraming(false);
+      if (wide && confirmRemove && !confirmPopover.current?.contains(target) && !coverRoot.current?.contains(target)) setConfirmRemove(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFraming(false);
+      if (e.key === "Escape") {
+        setFraming(false);
+        if (wide) setConfirmRemove(false);
+      }
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
     };
-  }, [framing]);
+  }, [framing, confirmRemove, wide]);
 
   const picker = picking && (
     <PicturePicker
@@ -65,7 +79,7 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
           });
         }
         setPicking(null);
-        setTapped(false);
+        touchReveal.setRevealed(false);
       }}
     />
   );
@@ -91,7 +105,7 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
 
   const setPieceStyle = (next: CoverStyle | "default") => {
     setFraming(false);
-    setTapped(false);
+    touchReveal.setRevealed(false);
     if (next === "default") {
       const { style: _, ...rest } = cover;
       onCover(rest);
@@ -101,33 +115,33 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
   };
 
   return (
-    <CoverBand cover={cover} coverStyle={activeStyle} onTap={() => !wide && setTapped(!tapped)}>
+    <CoverBand cover={cover} coverStyle={activeStyle} rootRef={coverRoot} pointerProps={touchReveal.pointerProps}>
       {!focusMode && (
         <>
           <PictureOptions
-            shown={tapped || framing}
+            shown={touchReveal.revealed || framing || (wide && confirmRemove)}
             options={[
-              { label: "Change", onClick: () => { setFraming(false); setPicking({}); } },
-              { label: "Crop", onClick: () => { setFraming(false); setPicking({ start: cover }); } },
-              { label: "Style", onClick: () => setFraming((f) => !f) },
+              { label: "Change", onClick: () => { setFraming(false); setConfirmRemove(false); setPicking({}); } },
+              { label: "Crop", onClick: () => { setFraming(false); setConfirmRemove(false); setPicking({ start: cover }); } },
+              { label: "Style", onClick: () => { setConfirmRemove(false); setFraming((f) => !f); } },
               {
                 label: "Remove",
                 icon: <TrashIcon size={14} />,
                 tone: "danger",
                 onClick: () => {
                   setFraming(false);
-                  setTapped(false);
-                  onCover(null);
+                  touchReveal.setRevealed(false);
+                  setConfirmRemove(true);
                 }
               }
             ]}
           />
           {framing && (
-            <div
+            <ActionChip
               ref={frameMenu}
               role="listbox"
               aria-label="Cover style for this piece"
-              className="absolute top-12 right-3 z-30 flex min-w-[172px] flex-col gap-1 rounded-panel border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-menu)]"
+              className="action-chip-panel absolute top-12 right-3 z-30 flex min-w-[164px] flex-col"
             >
               {[
                 { value: "default" as const, label: `Default (${COVER_STYLES.find((s) => s.value === defaultStyle)?.label})` },
@@ -144,33 +158,59 @@ export function Cover({ cover, onCover, defaultStyle, wide, focusMode = false }:
                       e.stopPropagation();
                       setPieceStyle(opt.value);
                     }}
-                    className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border-0 px-2.5 py-2 text-left text-[13px] leading-4 transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
-                      selected ? "bg-surface-hover font-semibold text-ink" : "bg-transparent font-medium text-ink/85"
-                    }`}
+                    className="action-chip-choice flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 text-left"
                   >
                     <span className="truncate">{opt.label}</span>
                     {selected && (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-accent">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
                         <path d="M5 12.5l4.5 4.5L19 7.5" />
                       </svg>
                     )}
                   </button>
                 );
               })}
-            </div>
+            </ActionChip>
+          )}
+          {wide && confirmRemove && (
+            <ActionChip
+              ref={confirmPopover}
+              role="alertdialog"
+              aria-label={removeCopy.title}
+              onMouseDown={(event) => event.preventDefault()}
+              className="action-chip-panel confirm-remove-popover absolute top-12 right-3 z-30 w-[min(248px,calc(100%-24px))]"
+            >
+              <ConfirmRemoveContent
+                copy={removeCopy}
+                variant="popover"
+                showHeader
+                onCancel={() => setConfirmRemove(false)}
+                onConfirm={() => { setConfirmRemove(false); onCover(null); }}
+              />
+            </ActionChip>
           )}
         </>
       )}
       {picker}
+      {!wide && confirmRemove && (
+        <ConfirmRemoveDialog
+          copy={removeCopy}
+          onCancel={() => setConfirmRemove(false)}
+          onConfirm={() => {
+            setConfirmRemove(false);
+            onCover(null);
+          }}
+        />
+      )}
     </CoverBand>
   );
 }
 
 // The picture itself, placed so the writer's crop shows (lib/coverLayout.ts) in this piece's or the device's cover style.
-function CoverBand({ cover, coverStyle, onTap, children }: {
+function CoverBand({ cover, coverStyle, rootRef, pointerProps, children }: {
   cover: PieceCover;
   coverStyle: CoverStyle;
-  onTap: () => void;
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  pointerProps: Pick<React.HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerCancel" | "onPointerUp">;
   children: ReactNode;
 }) {
   const url = usePicture(cover.id);
@@ -194,10 +234,10 @@ function CoverBand({ cover, coverStyle, onTap, children }: {
 
   return (
     <div className={mounted ? "px-[var(--page-gutter)] pt-2" : undefined}>
-      <div className={`group relative w-full${mounted ? " mx-auto max-w-[640px]" : ""}`}>
+      <div ref={rootRef} className={`group relative w-full${mounted ? " mx-auto max-w-[640px]" : ""}`}>
         <div
           data-testid="piece-cover"
-          onClick={onTap}
+          {...pointerProps}
           style={{ ...maskStyle, aspectRatio }}
           className={`relative w-full overflow-hidden${mounted ? " rounded-panel" : ""}`}
         >
