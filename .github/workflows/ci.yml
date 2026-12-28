@@ -377,7 +377,7 @@ jobs:  # Fast deterministic checks and Git change classification.
           E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
           E2E_REQUIRE_SIGN_IN: "1"
           E2E_INCLUDE_WEBKIT: "1"
-        run: pnpm --filter @ink/web exec playwright test --project=webkit e2e/block-move-visibility.spec.ts e2e/cover.spec.ts
+        run: pnpm --filter @ink/web exec playwright test --project=webkit e2e/block-controls-webkit.spec.ts e2e/cover.spec.ts
 
       - name: Generate accessibility evaluation evidence
         if: always() && steps.gate.outputs.run_full == 'true'
