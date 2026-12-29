@@ -430,7 +430,11 @@ jobs:  # Fast deterministic checks and Git change classification.
 
       - name: Check the contract checker
         if: steps.gate.outputs.run_full == 'true'
-        run: node apps/api/ci/test-contract-checker.mjs
+        env:
+          PYTHONPATH: apps/api/ci
+        run: |
+          pytest -v apps/api/ci/test_contract_media.py
+          node apps/api/ci/test-contract-checker.mjs
 
       - name: Check deletion-link log filtering
         if: steps.gate.outputs.run_full == 'true'
@@ -441,6 +445,8 @@ jobs:  # Fast deterministic checks and Git change classification.
 
       - name: Prepare contract fixtures
         if: steps.gate.outputs.run_full == 'true'
+        env:
+          CONTRACT_MAX_EXAMPLES: "3"
         run: node apps/api/ci/contract-fixtures.mjs
 
       - name: Check the API contract
@@ -449,9 +455,10 @@ jobs:  # Fast deterministic checks and Git change classification.
         env:
           PYTHONPATH: apps/api/ci
           SCHEMATHESIS_HOOKS: contract_media
+          CONTRACT_MAX_EXAMPLES: "3"
         run: |
           schemathesis --config-file apps/api/ci/schemathesis.toml run http://127.0.0.1:3001/docs/json \
-            --max-examples 3 --rate-limit 4/s --generation-deterministic \
+            --max-examples "$CONTRACT_MAX_EXAMPLES" --rate-limit 4/s --generation-deterministic \
             --checks not_a_server_error,status_code_conformance,content_type_conformance,response_schema_conformance \
             --report json --report-json-path contract-results.json
           node apps/api/ci/check-contract-report.mjs contract-results.json

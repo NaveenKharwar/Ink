@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { buildApp } from "../app.js";
 import { withLiveSession, type VerifyToken } from "../auth.js";
+import { openApiDocument } from "../docs.js";
 import { memoryPicturesRepo } from "../pictures/repo.js";
 import { memoryPictureStore } from "../pictures/store.js";
 import type { PiecesRepo } from "../pieces/repo.js";
+import { decodeCursor } from "../pieces/routes.js";
 import { memoryRelatedRepo } from "../related/repo.js";
 import { memoryExportRepo } from "./repo.js";
 
@@ -116,6 +118,32 @@ test("GET /api/export rejects missing, malformed, expired, and signed-out bearer
     assert.deepEqual(signedOut.json(), { error: "unauthorized", message: "Your session has expired. Sign in again." });
     assert.ok(!signedOut.body.includes(ashaPieceId));
     assert.ok(!signedOut.body.includes(ashaSecret));
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET /api/export OpenAPI cursor example decodes cleanly and succeeds without leaking another writer's pieces", async () => {
+  const cursorParam = openApiDocument.paths["/api/export"].get.parameters.find((param) => param.name === "cursor");
+  assert.ok(cursorParam, "cursor parameter is documented");
+  assert.equal(typeof cursorParam.example, "string");
+  assert.ok(cursorParam.example.length >= 1 && cursorParam.example.length <= 200);
+  const decoded = decodeCursor(cursorParam.example);
+  assert.ok(decoded, "documented cursor example satisfies decodeCursor");
+
+  const { app, raviPieceId, raviSecret } = await setupExportApp();
+  try {
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/export?cursor=${encodeURIComponent(cursorParam.example)}`,
+      headers: { authorization: `Bearer token-${ASHA}:sess-asha` }
+    });
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.ok(Array.isArray(body.items));
+    assert.equal(body.nextCursor, null);
+    assert.ok(!res.body.includes(raviPieceId));
+    assert.ok(!res.body.includes(raviSecret));
   } finally {
     await app.close();
   }
