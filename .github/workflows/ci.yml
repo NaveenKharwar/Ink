@@ -38,8 +38,17 @@ jobs:  # Fast deterministic checks and Git change classification.
       - name: Check release-note extraction
         run: |
           fixture=$(mktemp)
+          trap 'rm -f "$fixture"' EXIT
           cat > "$fixture" <<'EOF'
           # Changelog
+
+          ## [1.2.30](https://example.com/releases/tag/v1.2.30) (2026-12-04)
+
+          * A longer version sharing a prefix.
+
+          ## 1a2b3 (2026-12-03)
+
+          * Non-literal dot match trap.
 
           ## [1.2.3](https://example.com/releases/tag/v1.2.3) (2026-12-02)
 
@@ -50,10 +59,17 @@ jobs:  # Fast deterministic checks and Git change classification.
           ## [1.2.2](https://example.com/releases/tag/v1.2.2) (2026-12-01)
 
           * An earlier note.
+
+          ## 2.0.0
+
+          * A bare heading.
           EOF
           expected=$'### Features\n\n* Add the release process.'
-          [ "$(.github/release-notes.sh 1.2.3 "$fixture")" = "$expected" ]
+          actual=$(.github/release-notes.sh 1.2.3 "$fixture" 2>&1)
+          [ "$actual" = "$expected" ]
+          [ "$(.github/release-notes.sh 2.0.0 "$fixture" 2>&1)" = "* A bare heading." ]
           ! .github/release-notes.sh 9.9.9 "$fixture" > /dev/null 2>&1
+          ! .github/release-notes.sh 1.2.3 "$fixture" 2>&1 | grep -qi warning
 
       - name: Check release ordering
         run: |
@@ -283,10 +299,15 @@ jobs:  # Fast deterministic checks and Git change classification.
           done
           echo "The API did not start"; docker logs api; exit 1
 
+      - name: Install Bruno CLI
+        if: steps.gate.outputs.run_full == 'true'
+        run: npm ci --prefix tools/bruno --ignore-scripts --no-audit --no-fund
+
       - name: Run the Bruno collection
         id: bruno
         if: steps.gate.outputs.run_full == 'true'
-        run: npx --yes @usebruno/cli@4.2.1 run --env Local --reporter-json "$GITHUB_WORKSPACE/bruno-results.json"
+        run: |
+          "$GITHUB_WORKSPACE/tools/bruno/node_modules/.bin/bru" run --env Local --reporter-json "$GITHUB_WORKSPACE/bruno-results.json"
         working-directory: apps/api/bruno
 
       # The browser tests: the web image (started with this local Supabase, served by Caddy, /api
@@ -321,30 +342,11 @@ jobs:  # Fast deterministic checks and Git change classification.
           done
           echo "The web app did not start"; docker logs web; exit 1
 
-      # The tests run headless, so they only need Chromium's headless shell. It is kept between runs,
-      # one copy per Playwright version, so a slow download can't hold up the run; the system
-      # libraries it needs are installed every time.
-      - name: Find the Playwright version
-        id: playwright
-        if: steps.gate.outputs.run_full == 'true'
-        working-directory: apps/web
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Chromium
-        id: chromium
-        if: steps.gate.outputs.run_full == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-
+      # Install browser binaries and OS libraries directly as recommended by Playwright CI docs,
+      # avoiding overlapping ~/.cache/ms-playwright caches and eviction pressure.
       - name: Install Chromium
-        if: steps.gate.outputs.run_full == 'true' && steps.chromium.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.run_full == 'true'
         run: pnpm --filter @ink/web exec playwright install --with-deps --only-shell chromium
-
-      - name: Install Chromium's system libraries
-        if: steps.gate.outputs.run_full == 'true' && steps.chromium.outputs.cache-hit == 'true'
-        run: pnpm --filter @ink/web exec playwright install-deps chromium
 
       - name: Browser tests
         if: steps.gate.outputs.run_full == 'true'
@@ -354,21 +356,9 @@ jobs:  # Fast deterministic checks and Git change classification.
           E2E_REQUIRE_SIGN_IN: "1"
         run: pnpm --filter @ink/web e2e
 
-      - name: Restore WebKit
-        id: webkit
-        if: steps.gate.outputs.run_full == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-
       - name: Install WebKit
-        if: steps.gate.outputs.run_full == 'true' && steps.webkit.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.run_full == 'true'
         run: pnpm --filter @ink/web exec playwright install --with-deps webkit
-
-      - name: Install WebKit's system libraries
-        if: steps.gate.outputs.run_full == 'true' && steps.webkit.outputs.cache-hit == 'true'
-        run: pnpm --filter @ink/web exec playwright install-deps webkit
 
       - name: Targeted WebKit block-control regression tests
         if: steps.gate.outputs.run_full == 'true'
