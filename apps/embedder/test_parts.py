@@ -5,8 +5,9 @@ import numpy as np
 from transformers import AutoTokenizer
 
 from parts import FITS_TOKENS, PART_TOKENS, join_vectors, split_parts
+from server import MODEL, REVISION
 
-tokenizer = AutoTokenizer.from_pretrained("BAAI/bge-m3", revision="9a0624b896d81da7492a910ffa53731274b6cf3d")
+tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
 count = lambda text: len(tokenizer(text, add_special_tokens=False)["input_ids"])
 
 

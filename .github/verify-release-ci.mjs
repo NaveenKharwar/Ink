@@ -33,12 +33,44 @@ const FAIL_CONCLUSIONS = new Set([
 ]);
 
 export class ApiRequestError extends Error {
-  constructor(message, { status = 0, retryable = false } = {}) {
+  constructor(message, { status = 0, retryable = false, code = null, firstPageItems = null, totalCount = null } = {}) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.retryable = retryable;
+    this.code = code;
+    this.firstPageItems = firstPageItems;
+    this.totalCount = totalCount;
   }
+}
+
+/** Validates a numeric option and fails closed on NaN, Infinity, empty strings, or out-of-range values. */
+export function assertValidNumber(value, name, { min = 0, allowZero = false, integer = false } = {}) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`Invalid numeric configuration '${name}': expected a finite number.`);
+  }
+  if (integer && !Number.isInteger(value)) {
+    throw new Error(`Invalid numeric configuration '${name}': expected an integer, got ${value}.`);
+  }
+  if (allowZero ? value < min : value <= min) {
+    throw new Error(
+      `Invalid numeric configuration '${name}': expected ${allowZero ? `>= ${min}` : `> ${min}`}, got ${value}.`
+    );
+  }
+  return value;
+}
+
+/** Parses a strict numeric CLI/environment variable string (rejecting empty strings and NaN). */
+export function parseNumericEnv(raw, defaultValue, name, constraints = {}) {
+  if (raw === undefined) {
+    return assertValidNumber(defaultValue, name, constraints);
+  }
+  const trimmed = String(raw).trim();
+  if (trimmed === "") {
+    throw new Error(`Invalid numeric configuration '${name}': value must not be empty.`);
+  }
+  const parsed = Number(trimmed);
+  return assertValidNumber(parsed, name, constraints);
 }
 
 /** Parses RFC 5988 Link header and returns the `rel="next"` URL if present. */
@@ -100,17 +132,31 @@ export async function githubGetJson(url, token, fetchImpl = fetch) {
   return { data, nextUrl };
 }
 
-/** Fetches all pages of a GitHub REST API collection endpoint. */
-export async function fetchAllPages(initialUrl, itemsKey, token, fetchImpl = fetch, maxPages = MAX_PAGES) {
+/**
+ * Fetches all pages of a GitHub REST API collection endpoint.
+ * Detects duplicate entries and mid-pagination total_count drift as retryable inconsistencies,
+ * and fails closed on hard pagination caps or truncated responses.
+ */
+export async function fetchAllPages(
+  initialUrl,
+  itemsKey,
+  token,
+  fetchImpl = fetch,
+  maxPages = MAX_PAGES,
+  { totalCountKey = null, dedupeKey = null, perPage = 100 } = {}
+) {
   const items = [];
+  const seenKeys = dedupeKey ? new Set() : null;
   let url = initialUrl;
   let pages = 0;
+  let firstTotalCount = null;
+  let lastTotalCount = null;
 
   while (url) {
     if (pages >= maxPages) {
       throw new ApiRequestError(
         `Pagination exceeded safety limit (${maxPages} pages) for ${initialUrl}.`,
-        { status: 0, retryable: false }
+        { status: 0, retryable: false, code: "API_PAGINATION_TRUNCATED" }
       );
     }
     const { data, nextUrl } = await githubGetJson(url, token, fetchImpl);
@@ -121,9 +167,61 @@ export async function fetchAllPages(initialUrl, itemsKey, token, fetchImpl = fet
         { status: 0, retryable: false }
       );
     }
-    items.push(...pageItems);
+    if (totalCountKey && Number.isInteger(data?.[totalCountKey])) {
+      const pageTotal = data[totalCountKey];
+      if (pageTotal > maxPages * perPage) {
+        throw new ApiRequestError(
+          `GitHub API response truncated for ${initialUrl}: total_count ${pageTotal} exceeds ${maxPages * perPage} item limit.`,
+          {
+            status: 0,
+            retryable: false,
+            code: "API_PAGINATION_TRUNCATED",
+            firstPageItems: pages === 0 ? pageItems : null,
+            totalCount: pageTotal,
+          }
+        );
+      }
+      if (firstTotalCount === null) {
+        firstTotalCount = pageTotal;
+      } else if (pageTotal !== firstTotalCount) {
+        throw new ApiRequestError(
+          `GitHub API total_count changed during pagination for ${initialUrl} (${firstTotalCount} -> ${pageTotal}).`,
+          { status: 0, retryable: true, code: "API_PAGINATION_DRIFT" }
+        );
+      }
+      lastTotalCount = pageTotal;
+    }
+
+    for (const item of pageItems) {
+      if (seenKeys) {
+        const keyVal = item?.[dedupeKey];
+        if (keyVal !== undefined && keyVal !== null) {
+          if (seenKeys.has(keyVal)) {
+            throw new ApiRequestError(
+              `Duplicate item '${dedupeKey}=${keyVal}' detected across pages for ${initialUrl} (concurrent pagination shift).`,
+              { status: 0, retryable: true, code: "API_PAGINATION_DRIFT" }
+            );
+          }
+          seenKeys.add(keyVal);
+        }
+      }
+      items.push(item);
+    }
+
     pages += 1;
     url = nextUrl;
+  }
+
+  if (lastTotalCount !== null && items.length !== lastTotalCount) {
+    const hardTruncated = items.length < lastTotalCount && lastTotalCount > maxPages * perPage;
+    throw new ApiRequestError(
+      `GitHub API response ${items.length < lastTotalCount ? "truncated" : "inconsistent"} for ${initialUrl}: received ${items.length} of ${lastTotalCount} items.`,
+      {
+        status: 0,
+        retryable: !hardTruncated,
+        code: hardTruncated ? "API_PAGINATION_TRUNCATED" : "API_PAGINATION_INCOMPLETE",
+      }
+    );
   }
 
   return items;
@@ -139,8 +237,8 @@ export function filterMatchingRuns(runs, { repo, workflowId, workflowPath, branc
     if (!Number.isInteger(run.id) || run.id <= 0) return false;
     if (!Number.isInteger(run.run_attempt) || run.run_attempt < 1) return false;
     if (run.workflow_id !== workflowId) return false;
-    if (run.path && run.path !== workflowPath) return false;
-    if (run.repository?.full_name && run.repository.full_name.toLowerCase() !== targetRepo) {
+    if (run.path !== workflowPath) return false;
+    if (typeof run.repository?.full_name !== "string" || run.repository.full_name.toLowerCase() !== targetRepo) {
       return false;
     }
     if (run.head_branch !== branch) return false;
@@ -341,6 +439,10 @@ export async function verifyReleaseCi({
   if (!SHA_RE.test(sha ?? "")) {
     throw new Error(`Invalid release commit SHA '${sha ?? ""}'.`);
   }
+  assertValidNumber(pollIntervalMs, "pollIntervalMs", { min: 0 });
+  assertValidNumber(timeoutMs, "timeoutMs", { min: 0 });
+  assertValidNumber(missingRunGraceMs, "missingRunGraceMs", { min: 0, allowZero: true });
+  assertValidNumber(maxConsecutiveApiErrors, "maxConsecutiveApiErrors", { min: 1, allowZero: true, integer: true });
 
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const expectedWorkflowPath = `.github/workflows/${workflowFile}`;
@@ -393,7 +495,10 @@ export async function verifyReleaseCi({
 
   while (true) {
     try {
-      const allRuns = await fetchAllPages(runsUrl, "workflow_runs", token, fetchImpl);
+      const allRuns = await fetchAllPages(runsUrl, "workflow_runs", token, fetchImpl, MAX_PAGES, {
+        totalCountKey: "total_count",
+        dedupeKey: "id",
+      });
       const matchingRuns = filterMatchingRuns(allRuns, {
         repo,
         workflowId: workflow.id,
@@ -427,7 +532,10 @@ export async function verifyReleaseCi({
         const { run } = runEval;
         const jobsUrl =
           `${baseUrl}/repos/${repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`;
-        const jobs = await fetchAllPages(jobsUrl, "jobs", token, fetchImpl);
+        const jobs = await fetchAllPages(jobsUrl, "jobs", token, fetchImpl, MAX_PAGES, {
+          totalCountKey: "total_count",
+          dedupeKey: "id",
+        });
 
         // Re-confirm the run itself has not advanced to a newer attempt while fetching jobs.
         const { data: refreshedRun } = await githubGetJson(
@@ -486,22 +594,107 @@ export async function verifyReleaseCi({
   }
 }
 
+/** Runs both full CI verification and AMD64/ARM64 embedder evidence verification as one fail-closed gate. */
+export async function verifyReleaseGate({
+  repo,
+  token,
+  sha,
+  branch = "main",
+  branchRef = `refs/remotes/origin/${branch}`,
+  ciWorkflowFile = "ci.yml",
+  ciEvent = "push",
+  embedderWorkflowFile = "embedder.yml",
+  apiUrl = "https://api.github.com",
+  serverUrl = "https://github.com",
+  cwd = process.cwd(),
+  noWait = false,
+  pollIntervalMs = 15_000,
+  timeoutMs = 20 * 60 * 1000,
+  missingRunGraceMs = 2 * 60 * 1000,
+  maxConsecutiveApiErrors = 5,
+  verifyCiImpl = verifyReleaseCi,
+  verifyEmbedderImpl = null,
+  fetchImpl = fetch,
+  sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  nowImpl = () => Date.now(),
+  log = (msg) => console.log(msg),
+}) {
+  assertValidNumber(pollIntervalMs, "pollIntervalMs", { min: 0 });
+  assertValidNumber(timeoutMs, "timeoutMs", { min: 0 });
+  assertValidNumber(missingRunGraceMs, "missingRunGraceMs", { min: 0, allowZero: true });
+  assertValidNumber(maxConsecutiveApiErrors, "maxConsecutiveApiErrors", { min: 1, allowZero: true, integer: true });
+
+  const embedderVerifier =
+    verifyEmbedderImpl ?? (await import("./verify-embedder-evidence.mjs")).verifyEmbedderEvidence;
+
+  const shared = {
+    repo,
+    token,
+    sha,
+    branch,
+    apiUrl,
+    noWait,
+    pollIntervalMs,
+    timeoutMs,
+    missingRunGraceMs,
+    maxConsecutiveApiErrors,
+    fetchImpl,
+    sleepImpl,
+    nowImpl,
+    log,
+  };
+
+  const [ciResult, embedderResult] = await Promise.all([
+    verifyCiImpl({
+      ...shared,
+      workflowFile: ciWorkflowFile,
+      event: ciEvent,
+    }),
+    embedderVerifier({
+      ...shared,
+      workflowFile: embedderWorkflowFile,
+      branchRef,
+      serverUrl,
+      cwd,
+    }),
+  ]);
+
+  return { ciResult, embedderResult };
+}
+
 async function main() {
   const noWait = process.argv.includes("--no-wait");
-  const pollIntervalSeconds = Number(process.env.POLL_INTERVAL_SECONDS ?? "15");
-  const timeoutSeconds = Number(process.env.TIMEOUT_SECONDS ?? "1200");
-  const missingRunGraceSeconds = Number(process.env.MISSING_RUN_GRACE_SECONDS ?? "120");
-  const maxConsecutiveApiErrors = Number(process.env.MAX_CONSECUTIVE_API_ERRORS ?? "5");
 
   try {
-    await verifyReleaseCi({
+    const pollIntervalSeconds = parseNumericEnv(process.env.POLL_INTERVAL_SECONDS, 15, "POLL_INTERVAL_SECONDS", {
+      min: 0,
+    });
+    const timeoutSeconds = parseNumericEnv(process.env.TIMEOUT_SECONDS, 1200, "TIMEOUT_SECONDS", { min: 0 });
+    const missingRunGraceSeconds = parseNumericEnv(
+      process.env.MISSING_RUN_GRACE_SECONDS,
+      120,
+      "MISSING_RUN_GRACE_SECONDS",
+      { min: 0, allowZero: true }
+    );
+    const maxConsecutiveApiErrors = parseNumericEnv(
+      process.env.MAX_CONSECUTIVE_API_ERRORS,
+      5,
+      "MAX_CONSECUTIVE_API_ERRORS",
+      { min: 1, allowZero: true, integer: true }
+    );
+    const branch = process.env.BRANCH ?? "main";
+
+    await verifyReleaseGate({
       repo: process.env.GH_REPO ?? "",
       token: process.env.GH_TOKEN ?? "",
       sha: process.env.SHA ?? "",
-      workflowFile: process.env.WORKFLOW_FILE ?? "ci.yml",
-      branch: process.env.BRANCH ?? "main",
-      event: process.env.EVENT ?? "push",
+      branch,
+      branchRef: process.env.MAIN_BRANCH_REF ?? `refs/remotes/origin/${branch}`,
+      ciWorkflowFile: process.env.WORKFLOW_FILE ?? "ci.yml",
+      ciEvent: process.env.EVENT ?? "push",
+      embedderWorkflowFile: process.env.EMBEDDER_WORKFLOW_FILE ?? "embedder.yml",
       apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
+      serverUrl: process.env.GITHUB_SERVER_URL ?? "https://github.com",
       noWait,
       pollIntervalMs: pollIntervalSeconds * 1000,
       timeoutMs: timeoutSeconds * 1000,

@@ -10,6 +10,7 @@ const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const NOT_FOUND_RE = /\b(not found|manifest unknown|name unknown)\b/i;
 
 export const DEFAULT_IMAGES = ["web", "api", "embedder"];
+export const REQUIRED_PLATFORMS = ["linux/amd64", "linux/arm64"];
 
 /** Parses a strict MAJOR.MINOR.PATCH version string into numeric components. */
 export function parseStableVersion(version) {
@@ -206,7 +207,11 @@ export function inspectImageDigest(ref, { allowNotFound = false, cwd = process.c
 }
 
 /** Extracts stable OCI image metadata (version and optional revision) from `imagetools inspect --format '{{json .Image}}'`. */
-export function extractImageMetadataFromJson(rawJson, ref, { requireRevision = false } = {}) {
+export function extractImageMetadataFromJson(
+  rawJson,
+  ref,
+  { requireRevision = false, requiredPlatforms = null } = {}
+) {
   let parsed;
   try {
     parsed = JSON.parse(rawJson);
@@ -217,10 +222,43 @@ export function extractImageMetadataFromJson(rawJson, ref, { requireRevision = f
     throw new Error(`Unexpected image metadata structure for ${ref}.`);
   }
 
-  // Handle single-platform ({ config: { Labels } }) and multi-platform ({ "linux/amd64": { config: { Labels } }, ... }).
-  const configs = parsed.config ? [parsed] : Object.values(parsed);
+  let platformEntries;
+  if (Array.isArray(requiredPlatforms) && requiredPlatforms.length > 0) {
+    if (parsed.config) {
+      throw new Error(
+        `Image ${ref} is a single-platform manifest; required multi-architecture platforms: ${requiredPlatforms.join(", ")}.`
+      );
+    }
+    for (const platform of requiredPlatforms) {
+      if (!Object.prototype.hasOwnProperty.call(parsed, platform) || !parsed[platform] || typeof parsed[platform] !== "object") {
+        throw new Error(`Image ${ref} is missing required platform '${platform}'.`);
+      }
+      const entry = parsed[platform];
+      if (
+        typeof entry.os !== "string" ||
+        entry.os.trim() === "" ||
+        typeof entry.architecture !== "string" ||
+        entry.architecture.trim() === ""
+      ) {
+        throw new Error(
+          `Image ${ref} platform entry '${platform}' is missing required os/architecture metadata.`
+        );
+      }
+      const declared = `${entry.os.trim()}/${entry.architecture.trim()}`;
+      if (declared !== platform) {
+        throw new Error(
+          `Image ${ref} platform entry '${platform}' reports mismatched os/architecture '${declared}'.`
+        );
+      }
+    }
+    platformEntries = Object.entries(parsed);
+  } else {
+    // Handle single-platform ({ config: { Labels } }) and multi-platform ({ "linux/amd64": { config: { Labels } }, ... }).
+    platformEntries = parsed.config ? [["single", parsed]] : Object.entries(parsed);
+  }
+
   const metadata = [];
-  for (const entry of configs) {
+  for (const [platform, entry] of platformEntries) {
     if (!entry || typeof entry !== "object") {
       throw new Error(`Malformed platform image metadata entry for ${ref}.`);
     }
@@ -245,7 +283,7 @@ export function extractImageMetadataFromJson(rawJson, ref, { requireRevision = f
       revision = revisionLabel.trim().toLowerCase();
     }
 
-    metadata.push({ version, revision });
+    metadata.push({ platform, version, revision });
   }
 
   if (metadata.length === 0) {
@@ -285,8 +323,11 @@ export function verifyRollingTagNotNewer(ref, exactVersion, { cwd = process.cwd(
   return metadata[0].version;
 }
 
-/** Verifies an exact-version GHCR image exists and every platform matches the expected version and commit SHA. */
-export function verifyExactImageIdentity(ref, { version, sha, cwd = process.cwd(), execImpl = defaultExec }) {
+/** Verifies a GHCR multi-arch image exists and every required platform matches the expected version and commit SHA. */
+export function verifyExactImageIdentity(
+  ref,
+  { version, sha, requiredPlatforms = REQUIRED_PLATFORMS, cwd = process.cwd(), execImpl = defaultExec }
+) {
   const expectedVersion = parseStableVersion(version);
   if (!expectedVersion) {
     throw new Error(`Invalid release version '${version}'. Expected MAJOR.MINOR.PATCH.`);
@@ -305,7 +346,10 @@ export function verifyExactImageIdentity(ref, { version, sha, cwd = process.cwd(
     throw new Error(`Exact-version image ${ref} is missing or inaccessible: ${detail || "unknown error"}`);
   }
 
-  const metadata = extractImageMetadataFromJson(res.stdout, ref, { requireRevision: true });
+  const metadata = extractImageMetadataFromJson(res.stdout, ref, {
+    requireRevision: true,
+    requiredPlatforms,
+  });
   const targetSha = sha.toLowerCase();
   for (const entry of metadata) {
     if (entry.version.raw !== expectedVersion.raw) {
@@ -324,12 +368,14 @@ export function verifyExactImageIdentity(ref, { version, sha, cwd = process.cwd(
 }
 
 /**
- * Verifies all candidates exist, ensures rolling tags (:latest, :<minor>) are not already at a newer version,
+ * Verifies all candidates exist with both required platforms and exact OCI identity,
+ * ensures rolling tags (:latest, :<minor>) are not already at a newer version,
  * and ensures no already-published exact-version image would be overwritten with a different manifest digest.
  */
 export function verifyCandidatesAndImmutability({
   images = DEFAULT_IMAGES,
   imagePrefix = "ghcr.io/naveenkharwar/ink-",
+  requiredPlatforms = REQUIRED_PLATFORMS,
   sha,
   version,
   minor,
@@ -347,6 +393,13 @@ export function verifyCandidatesAndImmutability({
 
     const candidateDigest = inspectImageDigest(candidateRef, {
       allowNotFound: false,
+      cwd,
+      execImpl,
+    });
+    verifyExactImageIdentity(`${image}@${candidateDigest}`, {
+      version,
+      sha,
+      requiredPlatforms,
       cwd,
       execImpl,
     });
