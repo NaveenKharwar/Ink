@@ -1,0 +1,10 @@
+{
+  "name": "ink-bruno-cli",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@usebruno/cli": "4.4.0"
+  }
+}

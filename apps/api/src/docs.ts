@@ -22,6 +22,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
+import { encodeCursor } from "./pieces/routes.js";
 
 // Shared Zod schemas describe the common request and response shapes.
 const toSchema = (schema: z.ZodTypeAny) =>
@@ -80,6 +81,10 @@ const otherIdParam = { ...idParam, name: "otherId" };
 const empty = { description: "Done." };
 const missing = json(errorBody, "Not found.");
 const limited = json(errorBody, "Too many requests.");
+const exportCursorExample = encodeCursor({
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  id: "00000000-0000-4000-8000-000000000000"
+});
 
 const existingPaths = {
     "/health": {
@@ -121,7 +126,7 @@ const existingPaths = {
     "/api/export": {
       get: {
         summary: "Download your writing",
-        parameters: [{ name: "cursor", in: "query", required: false, schema: { type: "string", minLength: 1, maxLength: 200 } }],
+        parameters: [{ name: "cursor", in: "query", required: false, example: exportCursorExample, schema: { type: "string", minLength: 1, maxLength: 200 } }],
         responses: { "200": json(exportBody, "One page."), "400": json(errorBody, "Invalid cursor."), "429": limited, ...errors }
       }
     },

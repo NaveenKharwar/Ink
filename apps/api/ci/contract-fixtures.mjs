@@ -72,6 +72,17 @@ const page = await (await request("/api/export", 200)).json();
 if (!Array.isArray(page.items) || page.items.length < 3) throw new Error("The contract writer has too few pieces to test export");
 
 // The deletion controls use accounts separate from the contract writer.
+function parsePositiveInt(raw, fallback, name) {
+  if (raw === undefined || raw === "") return fallback;
+  if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a positive integer`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+const maxExamples = parsePositiveInt(process.env.CONTRACT_MAX_EXAMPLES, 3, "CONTRACT_MAX_EXAMPLES");
+// Budget: 1 positive Coverage call + maxExamples Fuzzing calls + headroom for replay/shrinking/stateful calls.
+const confirmPoolSize = Math.max(maxExamples * 2 + 2, 8);
+
 const pool = new pg.Pool({ connectionString: database, ssl: false });
 async function deletionLink() {
   const deletion = await fetch(new URL("/auth/v1/admin/users", address), {
@@ -88,14 +99,18 @@ async function deletionLink() {
 }
 let deletionToken;
 let checkToken;
-let confirmToken;
+const confirmTokens = [];
 try {
   deletionToken = await deletionLink();
   checkToken = await deletionLink();
-  confirmToken = await deletionLink();
+  for (let i = 0; i < confirmPoolSize; i += 1) {
+    confirmTokens.push(await deletionLink());
+  }
 } finally {
   await pool.end();
 }
+const confirmTokenList = confirmTokens.join(",");
+console.log(`::add-mask::${confirmTokenList}`);
 const deletionBody = JSON.stringify({ token: deletionToken });
 const deletionCheck = await request("/api/account/deletion/check", 200, { method: "POST", headers: { "content-type": "application/json" }, body: deletionBody });
 const deletionDetails = await deletionCheck.json();
@@ -103,5 +118,5 @@ if (typeof deletionDetails.email !== "string" || deletionDetails.pieces !== 0 ||
   throw new Error("The deletion control returned unexpected account details");
 }
 await request("/api/account/deletion", 204, { method: "POST", headers: { "content-type": "application/json" }, body: deletionBody });
-appendFileSync(output, `CONTRACT_TOKEN=${token}\nCONTRACT_ID=${id}\nCONTRACT_OTHER_ID=${otherId}\nCONTRACT_DELETE_ID=${deleteId}\nCONTRACT_CHECK_TOKEN=${checkToken}\nCONTRACT_CONFIRM_TOKEN=${confirmToken}\nCONTRACT_SYNC_UPDATE=${update}\n`);
+appendFileSync(output, `CONTRACT_TOKEN=${token}\nCONTRACT_ID=${id}\nCONTRACT_OTHER_ID=${otherId}\nCONTRACT_DELETE_ID=${deleteId}\nCONTRACT_CHECK_TOKEN=${checkToken}\nCONTRACT_CONFIRM_TOKENS=${confirmTokenList}\nCONTRACT_SYNC_UPDATE=${update}\n`);
 console.log("Contract writer and resource controls are ready.");

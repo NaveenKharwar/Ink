@@ -134,23 +134,31 @@ jobs:
     needs: [prepare, candidate-images]
     if: needs.prepare.outputs.release == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
 
-      - name: Verify full CI passed on the release commit
+      - name: Verify full CI and embedder test evidence
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
           GITHUB_API_URL: ${{ github.api_url }}
-        run: node .github/verify-release-ci.mjs
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          TIMEOUT_SECONDS: "1800"
+        run: |
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" \
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node .github/verify-release-ci.mjs
 
   promote:
     needs: [prepare, candidate-images, verify-ci]
@@ -169,13 +177,19 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
 
-      - name: Re-verify CI on the release commit
+      - name: Re-verify CI and embedder evidence
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
           GITHUB_API_URL: ${{ github.api_url }}
-        run: node .github/verify-release-ci.mjs --no-wait
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+        run: |
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" \
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node .github/verify-release-ci.mjs --no-wait
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -213,13 +227,15 @@ jobs:
           fetch-depth: 0
           ref: ${{ needs.prepare.outputs.sha }}
 
-      - name: Re-verify CI on the release commit
+      - name: Re-verify CI and embedder evidence
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.prepare.outputs.sha }}
           GITHUB_API_URL: ${{ github.api_url }}
-        run: node .github/verify-release-ci.mjs --no-wait
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node .github/verify-release-ci.mjs --no-wait
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 

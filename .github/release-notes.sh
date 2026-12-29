@@ -14,12 +14,20 @@ if [ ! -f "$changelog" ]; then
   exit 1
 fi
 
-escaped=${version//./\\.}
 if ! notes=$(
-  awk -v version="$escaped" '
-    $0 ~ "^## \\[?" version "(\\]|[[:space:]]|$)" {
-      found = 1
-      next
+  awk -v version="$version" '
+    !found && $0 ~ /^## / {
+      line = substr($0, 4)
+      if (substr(line, 1, 1) == "[") {
+        line = substr(line, 2)
+      }
+      if (index(line, version) == 1) {
+        after = substr(line, length(version) + 1, 1)
+        if (after == "]" || after == "" || after ~ /^[[:space:]]$/) {
+          found = 1
+          next
+        }
+      }
     }
     found && /^## / {
       exit

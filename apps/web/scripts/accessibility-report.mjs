@@ -29,10 +29,15 @@ function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? (entry.name === 'attachments' ? [] : files(path.join(dir, entry.name))) : /^accessibility-.*\.json$/.test(entry.name) ? [path.join(dir, entry.name)] : []);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const results = files(process.argv[2] || 'test-results').map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+  const inputDir = process.argv[2] || 'test-results';
+  const results = files(inputDir).map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
   const manual = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) : {};
   const report = evaluate(results, manual);
   fs.mkdirSync('test-results', { recursive: true });
   fs.writeFileSync('test-results/conformance-report.json', JSON.stringify(report, null, 2) + '\n');
   console.log(`${report.scans} scans; ${report.criteria.filter(row => row.status === 'fail').length} failing criteria; ${report.criteria.filter(row => row.status === 'review').length} criteria require review. See test-results/conformance-report.json.`);
+  if (report.scans === 0) {
+    console.error(`Missing accessibility scan evidence: found 0 accessibility-*.json files in ${inputDir}.`);
+    process.exitCode = 1;
+  }
 }

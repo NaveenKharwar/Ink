@@ -57,13 +57,21 @@ Merging the release pull request changes `version.txt` on `main`. The same Relea
    - `ghcr.io/naveenkharwar/ink-web`
    - `ghcr.io/naveenkharwar/ink-api`
    - `ghcr.io/naveenkharwar/ink-embedder`
-3. Waits for and verifies that full `CI` (`preflight`, `build`, and all mandatory integration phases of `api-checks`) succeeds on the exact release commit.
-4. Re-verifies `CI`, checks stable semver ordering, existing tag ownership, merged Release Please pull request origin, candidate manifests, and exact-version digest immutability, then promotes every candidate to three tags:
+3. Waits for and verifies that full `CI` (`preflight`, `build`, and all mandatory integration phases of `api-checks`) succeeds on the exact release commit, and that the `Embedder` workflow passes real-model tests on both `linux/amd64` and `linux/arm64` for the candidate's embedder build inputs on `main`.
+4. Re-verifies `CI` and `Embedder` evidence, checks stable semver ordering, existing tag ownership, merged Release Please pull request origin, multi-architecture candidate manifests (`linux/amd64` and `linux/arm64`), and exact-version digest immutability, then promotes every candidate to three tags:
    - `0.1.0` is the exact release.
    - `0.1` follows the highest patch release in that minor series.
    - `latest` follows the most recently published release.
-5. Re-verifies `CI`, extracts the release notes from the release commit, creates the annotated `v0.1.0` tag on the reviewed commit, and creates the GitHub Release.
+5. Re-verifies `CI` and `Embedder` evidence, extracts the release notes from the release commit, creates the annotated `v0.1.0` tag on the reviewed commit, and creates the GitHub Release.
 6. Verifies the tag and published GitHub Release, then changes the merged release pull request's label from `autorelease: pending` to `autorelease: tagged`.
+
+### Embedder test evidence and retention
+
+The release gate computes a canonical SHA-256 fingerprint over `apps/embedder/**`, `.dockerignore`, and `.github/workflows/embedder.yml`, walks `main` first-parent history without path-history simplification, and requires a successful `Embedder` workflow run (`push` or `workflow_dispatch` on `main`) within the contiguous unchanged-input window. Both `embedder-tests (amd64)` on `ubuntu-24.04` and `embedder-tests (arm64)` on `ubuntu-24.04-arm` must succeed with verified GitHub-hosted runner labels and mandatory build and test steps.
+
+`Embedder` runs native AMD64 and ARM64 containers built from the `test` stage of `apps/embedder/Dockerfile`, which shares the digest-pinned base image, hash-locked runtime dependencies, and source files with the `runtime` stage promoted by `Release`. These tests prove input-equivalent multi-architecture behavior rather than executing the promoted QEMU-built `runtime` manifest digest directly. Model weights download at runtime from Hugging Face at the pinned commit revision in `apps/embedder/server.py`, and CI API integration tests run against the stand-in embedder rather than the live model.
+
+While embedder inputs stay unchanged, releases reuse valid historical `Embedder` runs on `main` without repeating model tests. GitHub retains workflow runs on public repositories for up to 90 days. If embedder inputs stay unchanged past the retention window, or if no passing `main` run exists for the current inputs, release verification fails closed. Trigger the `Embedder` workflow on `main` (`workflow_dispatch`) before merging new embedder changes, wait for both architectures to pass, and rerun failed jobs on `Release`. If a higher-numbered `Embedder` run in the unchanged window fails or is cancelled, recovery requires a fresh passing `workflow_dispatch` run on `main`; rerunning a lower-numbered run does not override a newer failed or cancelled run. Verification re-checks the selected run, `main` ref, and newest `main` runs immediately before authorizing, though GitHub Actions provides no atomic lock between verification completion and subsequent GHCR tag promotion.
 
 A normal push to `main` updates the release pull request and publishes nothing. Candidate tags are not deployment versions. A failed candidate build promotes nothing and creates no tag or GitHub Release. A rerun for an earlier version cannot move rolling tags behind a published release.
 
@@ -121,7 +129,7 @@ done
 GitHub's **Re-run failed jobs** action on the failed `Release` run is safe for the latest release commit in each stage:
 
 - **`candidate-images` failure:** Nothing is promoted and no tag or GitHub Release exists. Rerunning failed jobs rebuilds the missing candidate image(s), verifies `CI`, and runs `promote` and `publish-release`.
-- **`verify-ci` failure:** Nothing is promoted and no tag or GitHub Release exists. Resolve or rerun `CI` on the release commit first, then rerun failed jobs on the `Release` run; existing candidate images are reused without rebuilding.
+- **`verify-ci` failure:** Nothing is promoted and no tag or GitHub Release exists. Resolve or rerun `CI` on the release commit, or run `Embedder` on `main` (`workflow_dispatch`) when embedder test evidence is missing, expired, or failed, then rerun failed jobs on the `Release` run; existing candidate images are reused without rebuilding.
 - **`promote` failure:** Candidate images already exist in GHCR. Rerunning failed jobs re-verifies `CI`, release origin, tag ownership, version ordering, candidate manifests, and exact-version digest immutability before idempotently writing `<exact>`, `<major>.<minor>`, and `latest` for all three images.
 - **`publish-release` failure:** All three release image tags already exist. Rerunning failed jobs re-verifies `CI`, extracts release notes directly from the release commit, verifies that an existing `v<version>` tag points to the release commit SHA, creates or updates the GitHub Release, and idempotently updates the merged release pull request label to `autorelease: tagged`.
 

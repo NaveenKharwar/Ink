@@ -815,6 +815,30 @@ test("search adds pieces close in meaning after the words, never repeats one, an
   assert.equal(embedder.calls.length, before);
 });
 
+test("meaning search matches a piece through its title when the body has no matching words", async () => {
+  const embedder = fakeEmbeddingProvider();
+  const ctx = await setup(memoryRepo(), embedder);
+  const save = async (user: string, title: string, line: string) => {
+    const d = device();
+    d.write([line]);
+    d.setMeta({ title });
+    const id = randomUUID();
+    await syncFrom(ctx, user, id, d, null);
+    return id;
+  };
+  const titleMatch = await save(ASHA, "amber lantern harbour fog", "quiet wooden bench today");
+  await save(RAVI, "amber lantern harbour fog", "quiet wooden bench today");
+
+  const res = await ctx.app.inject({
+    method: "GET",
+    url: "/api/search?q=amber%20lantern%20harbour%20fog%20willow",
+    headers: ctx.as(ASHA)
+  });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json().items, []);
+  assert.deepEqual(res.json().close.map((i: { id: string }) => i.id), [titleMatch]);
+});
+
 test("a save that writes queues the piece for embedding; a read or a refused save does not", async () => {
   const ctx = await setup();
   const id = randomUUID();

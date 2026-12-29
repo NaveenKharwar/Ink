@@ -66,11 +66,35 @@ MOCK_LABEL_MISSING=true bash .github/mark-release.sh
 test -e "$MOCK_CREATED_LABEL"
 rm "$MOCK_EDIT_FILE" "$MOCK_LABEL_FILE" "$MOCK_CREATED_LABEL"
 
-! MOCK_TAG_SHA=wrong-sha bash .github/mark-release.sh
-! MOCK_DRAFT=true bash .github/mark-release.sh
-! MOCK_PR=null bash .github/mark-release.sh
-! MOCK_LABELS='[]' bash .github/mark-release.sh
+expect_fail() {
+  local expected=$1
+  shift
+  local output
+  if output=$(env "$@" bash .github/mark-release.sh 2>&1); then
+    echo "Expected mark-release.sh to fail for: $*" >&2
+    if [ -n "$output" ]; then
+      echo "$output" >&2
+    fi
+    exit 1
+  fi
+  if [ -n "$expected" ]; then
+    if ! grep -Fq -- "$expected" <<< "$output"; then
+      echo "Expected error containing '$expected' for: $*" >&2
+      echo "$output" >&2
+      exit 1
+    fi
+  elif [ -n "$output" ]; then
+    echo "Expected empty failure output for: $*" >&2
+    echo "$output" >&2
+    exit 1
+  fi
+}
+
+expect_fail "::error::v0.1.0 does not point to release-sha." MOCK_TAG_SHA=wrong-sha
+expect_fail "::error::v0.1.0 is not a published GitHub Release." MOCK_DRAFT=true
+expect_fail "" MOCK_PR=null
+expect_fail "::error::Release pull request #75 has no pending label." MOCK_LABELS='[]'
 test ! -e "$MOCK_EDIT_FILE"
-! MOCK_EDIT_NOOP=true bash .github/mark-release.sh
+expect_fail "::error::Release pull request #75 has no published label." MOCK_EDIT_NOOP=true
 test -e "$MOCK_EDIT_FILE"
 test ! -e "$MOCK_LABEL_FILE"

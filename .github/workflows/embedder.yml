@@ -1,28 +1,38 @@
 name: Embedder
 
 # The embedder's own tests, with the real model, inside its Docker image: on every pull request and
-# push to main that changes the embedder (or this file). Once on Intel and once on ARM, so both
-# locked package lists install.
+# push to main that changes the embedder (or this file), and on demand via workflow_dispatch on main.
+# Once on Intel (amd64) and once on ARM (arm64), so both locked package lists install and execute.
 on:
   push:
     branches: [main]
     paths: ["apps/embedder/**", ".dockerignore", ".github/workflows/embedder.yml"]
   pull_request:
     paths: ["apps/embedder/**", ".dockerignore", ".github/workflows/embedder.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Cancel superseded pull request runs; isolate push and dispatch runs per commit SHA so rapid
+# main pushes never cancel queued evidence runs.
 concurrency:
-  group: embedder-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('embedder-pr-{0}', github.ref) || format('embedder-{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   embedder-tests:
+    name: embedder-tests (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            expected_uname: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            expected_uname: aarch64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -41,8 +51,8 @@ jobs:
           target: test
           tags: ink-embedder:ci
           load: true
-          cache-from: type=gha,scope=embedder-${{ matrix.runner }}
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=embedder-{0},mode=min,ignore-error=true', matrix.runner) || '' }}
+          cache-from: type=gha,scope=embedder-${{ matrix.arch }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=embedder-{0},mode=min,ignore-error=true', matrix.arch) || '' }}
 
       # The model (about 2 GB) at its pinned revision, kept between runs.
       - name: Keep the model between runs
@@ -52,7 +62,71 @@ jobs:
           key: bge-m3-9a0624b896d81da7492a910ffa53731274b6cf3d
 
       - name: Run the tests in the image
+        env:
+          EXPECTED_UNAME: ${{ matrix.expected_uname }}
         run: |
           mkdir -p .hf
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e EMBEDDER_HOST=127.0.0.1 \
-            -v "$PWD/.hf:/models" ink-embedder:ci pytest -v
+          report_dir=$(mktemp -d)
+          trap 'rm -rf "$report_dir"' EXIT
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e EMBEDDER_HOST=127.0.0.1 \
+            -v "$PWD/.hf:/models" \
+            -v "$report_dir:/tmp/report" \
+            ink-embedder:ci sh -eu -c 'uname -m > /tmp/report/uname.txt && pytest -v --junitxml=/tmp/report/junit.xml'
+          python3 - "$report_dir/uname.txt" "$report_dir/junit.xml" "$EXPECTED_UNAME" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          uname_path, junit_path, expected_uname = sys.argv[1:4]
+          with open(uname_path, encoding="utf-8") as handle:
+              actual_uname = handle.read().strip()
+          if actual_uname != expected_uname:
+              raise SystemExit(
+                  f"Architecture mismatch: container ran on {actual_uname!r}, expected {expected_uname!r}."
+              )
+
+          root = ET.parse(junit_path).getroot()
+          cases = root.findall(".//testcase")
+          if not cases:
+              raise SystemExit("Pytest produced zero test cases.")
+
+          required_suites = {
+              "test_model.Embedder",
+              "test_model.LongPieces",
+              "test_parts.SplitParts",
+          }
+          required_cases = {
+              ("test_model.Embedder", "test_one_normalised_vector_of_1024_per_text_in_order"),
+              ("test_model.Embedder", "test_close_meanings_are_closer_than_far_ones"),
+              ("test_model.LongPieces", "test_the_end_of_a_long_piece_counts"),
+          }
+          seen_suites = set()
+          seen_cases = set()
+
+          for case in cases:
+              classname = case.attrib.get("classname", "")
+              name = case.attrib.get("name", "")
+              if case.find("failure") is not None or case.find("error") is not None:
+                  raise SystemExit(f"Test case failed: {classname}::{name}")
+              matched_suite = next(
+                  (suite for suite in required_suites if classname == suite or classname.endswith("." + suite)),
+                  None,
+              )
+              if matched_suite:
+                  if case.find("skipped") is not None:
+                      raise SystemExit(f"Required real-model test was skipped: {classname}::{name}")
+                  seen_suites.add(matched_suite)
+                  if (matched_suite, name) in required_cases:
+                      seen_cases.add((matched_suite, name))
+
+          missing_suites = sorted(required_suites - seen_suites)
+          if missing_suites:
+              raise SystemExit(f"Missing required real-model test suites: {', '.join(missing_suites)}")
+          missing_cases = sorted(required_cases - seen_cases)
+          if missing_cases:
+              formatted = ", ".join(f"{suite}::{name}" for suite, name in missing_cases)
+              raise SystemExit(f"Missing required real-model test cases: {formatted}")
+
+          print(f"Verified {len(cases)} pytest cases on {actual_uname} (required real-model suites passed).")
+          PY

@@ -75,7 +75,9 @@ export function memoryMeaningRepo(pieces: PiecesRepo, embedder: EmbeddingProvide
   return {
     async closeTo(userId, vector, exclude, minSimilarity, limit) {
       const mine = (await pieces.library(userId)).filter((p) => p.includeInMemory && p.language !== "hi-Latn" && p.text.trim().split(/\s+/).length >= MIN_WORDS && !exclude.includes(p.id));
-      const vectors = mine.length ? await embedder.embed(mine.map((p) => p.text)) : [];
+      const vectors = mine.length
+        ? await embedder.embed(mine.map((p) => [p.title, p.text].filter(Boolean).join("\n\n").trim()))
+        : [];
       return mine
         .map((p, i) => ({ p, similarity: cosine(vector, vectors[i]!) }))
         .filter(({ similarity }) => similarity >= minSimilarity)
