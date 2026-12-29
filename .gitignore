@@ -19,5 +19,7 @@ __pycache__/
 .pytest_cache/
 logs/
 playwright-report/
+playwright-report-webkit/
 test-results/
+test-results-webkit/
 .lighthouseci/
