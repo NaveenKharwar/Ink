@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { fetchAllPages } from "./verify-release-ci.mjs";
+import { fetchAllPages } from "./release-github-utils.mjs";
 
 const SEMVER_RE = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
 const STABLE_TAG_RE = /^v([0-9]+)\.([0-9]+)\.([0-9]+)$/;

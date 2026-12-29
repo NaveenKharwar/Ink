@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
@@ -3456,5 +3457,251 @@ describe("static workflow alignment for ci.yml, embedder.yml, Dockerfile, and re
     assert.doesNotMatch(releaseYaml, /upload-artifact|download-artifact/);
     assert.match(releaseYaml, /\.github\/release-notes\.sh "\$VERSION" > release-notes\.md/);
     assert.deepEqual(REQUIRED_PLATFORMS, ["linux/amd64", "linux/arm64"]);
+  });
+
+  test("release verifier scripts share release-github-utils.mjs without circular imports", () => {
+    const utilsSrc = readFileSync(resolve(REPO_ROOT, ".github/release-github-utils.mjs"), "utf8");
+    const ciSrc = readFileSync(resolve(REPO_ROOT, ".github/verify-release-ci.mjs"), "utf8");
+    const embedderSrc = readFileSync(resolve(REPO_ROOT, ".github/verify-embedder-evidence.mjs"), "utf8");
+    const promoteSrc = readFileSync(resolve(REPO_ROOT, ".github/promote-release.mjs"), "utf8");
+
+    assert.doesNotMatch(utilsSrc, /^\s*import\s+/m);
+    assert.match(ciSrc, /from "\.\/release-github-utils\.mjs"/);
+    assert.match(ciSrc, /await main\(\);/);
+    assert.match(embedderSrc, /from "\.\/release-github-utils\.mjs"/);
+    assert.doesNotMatch(embedderSrc, /verify-release-ci\.mjs/);
+    assert.match(promoteSrc, /from "\.\/release-github-utils\.mjs"/);
+    assert.doesNotMatch(promoteSrc, /verify-release-ci\.mjs/);
+  });
+});
+
+describe("verify-release-ci.mjs real CLI subprocess", () => {
+  const EMBEDDER_WF_ID = 491827364;
+  const CLI_SCRIPT = resolve(REPO_ROOT, ".github/verify-release-ci.mjs");
+  const CLI_TIMEOUT_MS = 10_000;
+
+  function createFixtureRepo() {
+    const dir = makeTempDir("ink-release-cli-");
+    const runGit = (...args) =>
+      execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    const putFile = (relPath, content) => {
+      const full = join(dir, relPath);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content, "utf8");
+    };
+    runGit("init", "-q", "-b", "main");
+    runGit("config", "user.name", "Test Maintainer");
+    runGit("config", "user.email", "maintainer@example.invalid");
+    putFile(".dockerignore", ".git\n.venv\n");
+    putFile(".github/workflows/embedder.yml", "name: Embedder\n");
+    putFile("apps/embedder/Dockerfile", "FROM python:3.11-slim@sha256:" + "a".repeat(64) + " AS base\n");
+    putFile("apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n');
+    putFile("apps/embedder/test_model.py", "def test_model(): pass\n");
+    putFile("apps/embedder/test_parts.py", "def test_parts(): pass\n");
+    putFile("apps/embedder/requirements-pip.txt", "pip==26.0.1\n");
+    putFile("apps/embedder/requirements-ci.txt", "torch==2.14.0+cpu\n");
+    putFile("apps/embedder/requirements-arm64.txt", "torch==2.14.0+cpu\n");
+    putFile("apps/embedder/requirements-dev.txt", "pytest==9.2.0\n");
+    runGit("add", ".");
+    runGit("commit", "-q", "-m", "chore: initial fixture");
+    const sha = runGit("rev-parse", "main");
+    runGit("update-ref", "refs/remotes/origin/main", sha);
+    return { dir, sha };
+  }
+
+  function makeEmbedderCliJobs(sha, overrides = {}) {
+    return REQUIRED_EMBEDDER_JOBS.map((spec) => ({
+      name: spec.name,
+      head_sha: sha,
+      head_branch: "main",
+      run_attempt: 1,
+      status: "completed",
+      conclusion: overrides[spec.arch] ?? "success",
+      labels: [spec.expectedLabel],
+      runner_group_name: EXPECTED_RUNNER_GROUP_NAME,
+      steps: [
+        { name: "Set up job", status: "completed", conclusion: "success" },
+        ...REQUIRED_EMBEDDER_STEPS.map((name) => ({ name, status: "completed", conclusion: "success" })),
+      ],
+    }));
+  }
+
+  async function withMockGitHubServer(handler, fn) {
+    const server = createServer((req, res) => {
+      const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+      const result = handler(reqUrl.pathname + reqUrl.search);
+      if (!result) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: `Unmocked path: ${reqUrl.pathname}${reqUrl.search}` }));
+        return;
+      }
+      res.writeHead(result.status ?? 200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(result.body));
+    });
+    await new Promise((resolveListen, rejectListen) => {
+      server.once("error", rejectListen);
+      server.listen(0, "127.0.0.1", resolveListen);
+    });
+    const addr = server.address();
+    const apiUrl = `http://127.0.0.1:${addr.port}`;
+    try {
+      return await fn(apiUrl);
+    } finally {
+      await new Promise((resolveClose) => server.close(resolveClose));
+    }
+  }
+
+  function runCli(cwd, apiUrl, sha) {
+    return new Promise((resolveRun, rejectRun) => {
+      const child = spawn(process.execPath, [CLI_SCRIPT, "--no-wait"], {
+        cwd,
+        env: {
+          ...process.env,
+          GH_TOKEN: "mock-token",
+          GH_REPO: REPO,
+          SHA: sha,
+          GITHUB_API_URL: apiUrl,
+          GITHUB_SERVER_URL: "https://github.com",
+          MISSING_RUN_GRACE_SECONDS: "0",
+          TIMEOUT_SECONDS: "10",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+      }, CLI_TIMEOUT_MS);
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.once("error", (err) => {
+        clearTimeout(timer);
+        rejectRun(err);
+      });
+      child.once("close", (code, signal) => {
+        clearTimeout(timer);
+        resolveRun({ code, signal, timedOut, stdout, stderr });
+      });
+    });
+  }
+
+  function buildRoutes({
+    sha,
+    ciConclusion = "success",
+    ciJobs = null,
+    embedderRuns = null,
+    embedderJobs = null,
+  }) {
+    const ciRun = makeRun({ id: 5001, runNumber: 100, sha, conclusion: ciConclusion });
+    const embRun = {
+      id: 7001,
+      run_number: 50,
+      run_attempt: 1,
+      status: "completed",
+      conclusion: "success",
+      head_sha: sha,
+      head_branch: "main",
+      event: "push",
+      workflow_id: EMBEDDER_WF_ID,
+      path: EMBEDDER_WORKFLOW_PATH,
+      repository: { full_name: REPO },
+      head_repository: { full_name: REPO },
+      created_at: "2026-12-29T08:43:17Z",
+      run_started_at: "2026-12-29T08:43:17Z",
+      updated_at: "2026-12-29T08:47:40Z",
+    };
+    const resolvedEmbRuns = embedderRuns ?? [embRun];
+    return {
+      [`/repos/${REPO}/actions/workflows/ci.yml`]: {
+        body: { id: WORKFLOW_ID, name: "CI", path: ".github/workflows/ci.yml", state: "active" },
+      },
+      [`/repos/${REPO}/actions/workflows/${WORKFLOW_ID}/runs?head_sha=${sha}&event=push&branch=main&per_page=100`]: {
+        body: { workflow_runs: [ciRun], total_count: 1 },
+      },
+      [`/repos/${REPO}/actions/runs/${ciRun.id}/attempts/1/jobs?per_page=100`]: {
+        body: { jobs: ciJobs ?? makeFullJobs({ sha }), total_count: (ciJobs ?? makeFullJobs({ sha })).length },
+      },
+      [`/repos/${REPO}/actions/runs/${ciRun.id}`]: { body: ciRun },
+      [`/repos/${REPO}/actions/workflows/embedder.yml`]: {
+        body: { id: EMBEDDER_WF_ID, name: "Embedder", path: EMBEDDER_WORKFLOW_PATH, state: "active" },
+      },
+      [`/repos/${REPO}/git/ref/heads/main`]: {
+        body: { ref: "refs/heads/main", object: { sha, type: "commit" } },
+      },
+      [`/repos/${REPO}/actions/workflows/${EMBEDDER_WF_ID}/runs?branch=main&per_page=100`]: {
+        body: { workflow_runs: resolvedEmbRuns, total_count: resolvedEmbRuns.length },
+      },
+      [`/repos/${REPO}/actions/runs/${embRun.id}/attempts/1/jobs?per_page=100`]: {
+        body: {
+          jobs: embedderJobs ?? makeEmbedderCliJobs(sha),
+          total_count: (embedderJobs ?? makeEmbedderCliJobs(sha)).length,
+        },
+      },
+      [`/repos/${REPO}/actions/runs/${embRun.id}`]: { body: embRun },
+    };
+  }
+
+  test("exits 0 with no unsettled top-level await when CI and embedder evidence pass", async () => {
+    const { dir, sha } = createFixtureRepo();
+    const routes = buildRoutes({ sha });
+    const res = await withMockGitHubServer(
+      (pathAndQuery) => routes[pathAndQuery] ?? null,
+      (apiUrl) => runCli(dir, apiUrl, sha)
+    );
+    assert.equal(res.timedOut, false);
+    assert.notEqual(res.code, 13);
+    assert.equal(res.code, 0, `expected exit 0, got ${res.code}\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+    assert.doesNotMatch(res.stderr, /unsettled top-level await/i);
+    assert.match(res.stdout, new RegExp(`CI run 5001 .* passed all required jobs.* ${sha}`));
+    assert.match(res.stdout, /Embedder run 7001 .* passed AMD64 and ARM64 real-model tests/);
+  });
+
+  test("fails closed with exit code 1 when CI evidence fails even if embedder evidence passes", async () => {
+    const { dir, sha } = createFixtureRepo();
+    const failingJobs = makeFullJobs({ sha, jobOverrides: { "api-checks": { conclusion: "failure" } } });
+    const routes = buildRoutes({ sha, ciConclusion: "failure", ciJobs: failingJobs });
+    const res = await withMockGitHubServer(
+      (pathAndQuery) => routes[pathAndQuery] ?? null,
+      (apiUrl) => runCli(dir, apiUrl, sha)
+    );
+    assert.equal(res.timedOut, false);
+    assert.notEqual(res.code, 13);
+    assert.equal(res.code, 1);
+    assert.doesNotMatch(res.stderr, /unsettled top-level await/i);
+    assert.match(res.stderr, /::error::.*(CI run|api-checks|failure)/i);
+  });
+
+  test("fails closed with exit code 1 when embedder evidence is missing even if CI passes", async () => {
+    const { dir, sha } = createFixtureRepo();
+    const routes = buildRoutes({ sha, embedderRuns: [] });
+    const res = await withMockGitHubServer(
+      (pathAndQuery) => routes[pathAndQuery] ?? null,
+      (apiUrl) => runCli(dir, apiUrl, sha)
+    );
+    assert.equal(res.timedOut, false);
+    assert.notEqual(res.code, 13);
+    assert.equal(res.code, 1);
+    assert.doesNotMatch(res.stderr, /unsettled top-level await/i);
+    assert.match(res.stderr, /::error::.*embedder/i);
+  });
+
+  test("fails closed with exit code 1 when embedder ARM64 job fails even if CI passes", async () => {
+    const { dir, sha } = createFixtureRepo();
+    const routes = buildRoutes({ sha, embedderJobs: makeEmbedderCliJobs(sha, { arm64: "failure" }) });
+    const res = await withMockGitHubServer(
+      (pathAndQuery) => routes[pathAndQuery] ?? null,
+      (apiUrl) => runCli(dir, apiUrl, sha)
+    );
+    assert.equal(res.timedOut, false);
+    assert.notEqual(res.code, 13);
+    assert.equal(res.code, 1);
+    assert.doesNotMatch(res.stderr, /unsettled top-level await/i);
+    assert.match(res.stderr, /::error::.*(arm64|embedder)/i);
   });
 });

@@ -7,7 +7,7 @@ import {
   fetchAllPages,
   githubGetJson,
   parseNumericEnv,
-} from "./verify-release-ci.mjs";
+} from "./release-github-utils.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
