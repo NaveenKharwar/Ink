@@ -1,4 +1,7 @@
 {
+  "0.16.0": [
+    "Ink runs stricter checks before publishing each update, including testing search by meaning."
+  ],
   "0.15.0": [
     "Cover images, pictures, PDFs, and rough sheets now share compact, contextual controls with direct resizing, smoother alignment and size transitions, and clearer removal confirmations that keep long filenames tidy.",
     "The Notes toolbar stays on one row alongside narrow writing spaces.",
