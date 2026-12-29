@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.0](https://github.com/NaveenKharwar/Ink/compare/v0.15.0...v0.16.0) (2026-12-29)
+
+
+### Features
+
+* **release:** enforce embedder evidence and harden CI checks ([#171](https://github.com/NaveenKharwar/Ink/issues/171)) ([64fc60b](https://github.com/NaveenKharwar/Ink/commit/64fc60bf698ad2ab441bf130ab9f49b0dfc623cf))
+
+
+### Bug Fixes
+
+* **release:** break circular import in verifier CLI ([#173](https://github.com/NaveenKharwar/Ink/issues/173)) ([556d15d](https://github.com/NaveenKharwar/Ink/commit/556d15d8f2da1a57ef9421b9e28356d1800b3d52))
+
 ## [0.15.0](https://github.com/NaveenKharwar/Ink/compare/v0.14.0...v0.15.0) (2026-12-28)
 
 
