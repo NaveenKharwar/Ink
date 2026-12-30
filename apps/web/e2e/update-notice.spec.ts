@@ -49,5 +49,15 @@ test("shows a card when a newer version is deployed, reloads into it, and shows 
   await expect(page.getByText("Updated from 0.2.0 to 0.3.0")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
+
+  // Manual reload or returning after multiple releases still shows every missed version.
+  servedVersion = "0.5.0";
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText("Updated from 0.3.0 to 0.5.0")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "0.5.0" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "0.4.0" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(problems).toEqual([]);
 });

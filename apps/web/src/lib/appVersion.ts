@@ -2,12 +2,71 @@ import type { Buffer } from "./buffer";
 
 export const VERSION_POLL_MS = 5 * 60 * 1000;
 export const MAX_BACKOFF_STEPS = 4;
+export const RELOAD_SYNC_TIMEOUT_MS = 10_000;
 const UPDATED_FROM_KEY = "ink:updated-from";
+const LAST_SEEN_VERSION_PREFIX = "ink:last-seen-version:";
 
 export type ReloadHandoff = {
   from: string;
   to: string;
 };
+
+export type ReleaseEntry = {
+  version: string;
+  notes: string[];
+};
+
+/** Parses a plain `MAJOR.MINOR.PATCH` version string (ignoring an optional leading `v`). */
+export function parseSemver(version: string): [number, number, number] | null {
+  const match = version.trim().match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/** Compares two semver strings. Returns `> 0` when `a` is newer than `b`, `0` when equal or unparseable. */
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+  for (let i = 0; i < 3; i++) {
+    if (pa[i]! !== pb[i]!) return pa[i]! - pb[i]!;
+  }
+  return 0;
+}
+
+function getLocalStorage(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readLastSeenVersion(
+  userId: string,
+  storage: Pick<Storage, "getItem"> | null = getLocalStorage()
+): string | null {
+  if (!userId || !storage) return null;
+  try {
+    const value = storage.getItem(`${LAST_SEEN_VERSION_PREFIX}${userId}`);
+    return value && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastSeenVersion(
+  userId: string,
+  version: string,
+  storage: Pick<Storage, "setItem"> | null = getLocalStorage()
+): void {
+  if (!userId || !version.trim() || !storage) return;
+  try {
+    storage.setItem(`${LAST_SEEN_VERSION_PREFIX}${userId}`, version.trim());
+  } catch {
+    // Private browsing or full storage should not break the app.
+  }
+}
 
 /** Extracts the runtime version string from `/config.js` without evaluating script text. */
 export function parseConfigVersion(configJs: string): string | null {
@@ -26,17 +85,47 @@ export async function fetchDeployedVersion(fetchFn: typeof fetch = fetch): Promi
   return typeof data.version === "string" && data.version.trim() ? data.version.trim() : null;
 }
 
-export async function fetchReleaseNotes(version: string, fetchFn: typeof fetch = fetch): Promise<string[]> {
+export async function fetchAllReleaseNotes(fetchFn: typeof fetch = fetch): Promise<Record<string, string[]>> {
   try {
     const res = await fetchFn("/release-notes.json", { cache: "no-store" });
-    if (!res.ok) return [];
+    if (!res.ok) return {};
     const data = (await res.json()) as Record<string, unknown>;
-    const list = data?.[version];
-    if (!Array.isArray(list)) return [];
-    return list.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+    if (!data || typeof data !== "object") return {};
+    const out: Record<string, string[]> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (!Array.isArray(value)) continue;
+      const lines = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+      if (lines.length > 0) out[key] = lines;
+    }
+    return out;
   } catch {
-    return [];
+    return {};
   }
+}
+
+export async function fetchReleaseNotes(version: string, fetchFn: typeof fetch = fetch): Promise<string[]> {
+  const all = await fetchAllReleaseNotes(fetchFn);
+  return all[version] ?? [];
+}
+
+/**
+ * Collects every release with notes strictly newer than `fromVersion` up to and including `toVersion`,
+ * ordered newest first so writers returning after multiple releases see everything they missed.
+ */
+export function collectMissedReleases(
+  allNotes: Record<string, string[]>,
+  fromVersion: string,
+  toVersion: string
+): ReleaseEntry[] {
+  if (!parseSemver(fromVersion) || !parseSemver(toVersion)) return [];
+  if (compareSemver(toVersion, fromVersion) <= 0) return [];
+  return Object.entries(allNotes)
+    .filter(([version, notes]) => {
+      if (!parseSemver(version) || notes.length === 0) return false;
+      return compareSemver(version, fromVersion) > 0 && compareSemver(version, toVersion) <= 0;
+    })
+    .sort(([a], [b]) => compareSemver(b, a))
+    .map(([version, notes]) => ({ version, notes }));
 }
 
 export function saveReloadHandoff(handoff: ReloadHandoff, storage: Pick<Storage, "setItem"> = sessionStorage): void {
@@ -84,7 +173,8 @@ export function consumeReloadHandoff(
 
 /**
  * Flushes any locally buffered writing for `userId` before reloading.
- * Returns `"reloaded"` when safe to reload, or `"unsynced"` if local writing could not reach the server yet.
+ * Returns `"reloaded"` when safe to reload, `"unsynced"` if local writing could not reach the server
+ * in time, or `"error"` if reading the local buffer threw.
  */
 export async function flushAndReload(opts: {
   userId: string;
@@ -94,17 +184,45 @@ export async function flushAndReload(opts: {
   toVersion: string;
   reload: () => void;
   storage?: Pick<Storage, "setItem">;
-}): Promise<"reloaded" | "unsynced"> {
-  const before = await opts.buffer.unsynced(opts.userId);
-  if (before.length > 0) {
-    const result = await opts.syncAll(opts.userId);
-    if (result.failed > 0) return "unsynced";
-    const after = await opts.buffer.unsynced(opts.userId);
-    if (after.length > 0) return "unsynced";
+  timeoutMs?: number;
+}): Promise<"reloaded" | "unsynced" | "error"> {
+  const timeoutMs = opts.timeoutMs ?? RELOAD_SYNC_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const work = async (): Promise<"reloaded" | "unsynced"> => {
+      const before = await opts.buffer.unsynced(opts.userId);
+      if (before.length > 0) {
+        const result = await opts.syncAll(opts.userId);
+        if (result.failed > 0) return "unsynced";
+        const after = await opts.buffer.unsynced(opts.userId);
+        if (after.length > 0) return "unsynced";
+      }
+      return "reloaded";
+    };
+
+    const timedOut = new Promise<"unsynced">((resolve) => {
+      timer = setTimeout(() => resolve("unsynced"), timeoutMs);
+    });
+
+    const outcome = await Promise.race([work(), timedOut]);
+    if (outcome !== "reloaded") return outcome;
+  } catch {
+    return "error";
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
+
   saveReloadHandoff({ from: opts.fromVersion, to: opts.toVersion }, opts.storage);
   opts.reload();
   return "reloaded";
+}
+
+export function triggerReload(loc: Pick<Location, "reload" | "replace" | "href"> = window.location): void {
+  try {
+    loc.reload();
+  } catch {
+    loc.replace(loc.href);
+  }
 }
 
 export type VersionMonitorDeps = {
