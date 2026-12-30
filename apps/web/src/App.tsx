@@ -10,7 +10,10 @@ import { PRIVACY_URL } from "./lib/site";
 import { supabase } from "./lib/supabase";
 import { clearTrouble, currentTrouble, reportTrouble, useTrouble } from "./lib/trouble";
 import { useDocumentTitle } from "./lib/useDocumentTitle";
+import { replaceLocation } from "./lib/location";
+import { clearWriterBesideStates } from "./lib/reading";
 import { clearAllOnboardingDrafts } from "./onboarding/onboardingState";
+import { clearStudyInputMode } from "./writing/studySession";
 import { BrokenScreen } from "./ui/BrokenScreen";
 import { ScreenLoader } from "./ui/Loader";
 
@@ -111,7 +114,7 @@ function SignedInOrNot() {
         if (!needsOnboarding) {
           const savedReturn = consumeOAuthReturnPath();
           if (savedReturn && window.location.pathname === "/" && !window.location.search) {
-            window.history.replaceState(null, "", savedReturn);
+            replaceLocation(savedReturn, null);
           }
         }
         setBoot({ key: checking, needsOnboarding, invite: onboarding.status !== "legacy" });
@@ -146,6 +149,8 @@ function SignedInOrNot() {
           trouble === "signed-out"
             ? () => {
                 clearAllOnboardingDrafts();
+                clearWriterBesideStates(session.user.id);
+                clearStudyInputMode(session.user.id);
                 clearOAuthReturnPath();
                 void supabase.auth.signOut({ scope: "local" });
               }

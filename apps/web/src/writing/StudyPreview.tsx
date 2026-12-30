@@ -37,11 +37,12 @@ import {
 } from "./markupTools";
 
 import { StudyRecovery } from "./StudyRecovery";
+import { readStudyInputMode, writeStudyInputMode, type StudyInputMode } from "./studySession";
 import type { SceneRevision } from "./studyPersistence";
 
 export type StudyPreviewLayout = { alignment?: BlockAlignment; previewHeight?: number; previewWidth?: number };
 type Resource = StudyPreviewLayout & { id: string; kind: "pdf" | "sheet"; name: string; documentId?: string; strokes: Stroke[]; page?: number; image?: string; description?: string; scenes?: SceneRevision[] };
-type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; setActive: (id: string | null) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, before: Stroke[], after: Stroke[]) => Stroke[] | null; onAttachmentLayout?: (id: string, layout: StudyPreviewLayout) => void; onSheetScene?: (id: string, scene: string, base: string | undefined, draftId: string) => string | undefined; recovery?: React.ReactNode };
+type Props = { editor: Editor; userId: string; pieceId: string; wide: boolean; resources: Resource[]; setResources: React.Dispatch<React.SetStateAction<Resource[]>>; active: string | null; activePage?: number; setActive: (id: string | null) => void; onOpenActive?: (id: string, page: number) => void; onCloseActive?: (id: string) => void; onRemoveActive?: (id: string) => void; onPageChange?: (id: string, page: number) => void; onPdfAttach: (id: string, file: DocumentItem) => void; onPdfDetach: (id: string) => void; onPdfMarks?: (id: string, before: Stroke[], after: Stroke[]) => Stroke[] | null; onAttachmentLayout?: (id: string, layout: StudyPreviewLayout) => void; onSheetScene?: (id: string, scene: string, base: string | undefined, draftId: string) => string | undefined; recovery?: React.ReactNode };
 
 const MIN_HEIGHT = 160;
 const MAX_HEIGHT = 800;
@@ -90,7 +91,7 @@ function PendingPdfMarks({ ref }: { ref: Ref<ShowPending> }) {
   ));
 }
 
-export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, setActive, onPdfAttach, onPdfDetach, onPdfMarks, onAttachmentLayout, onSheetScene, recovery }: Props) {
+export function StudyPreview({ editor, userId, pieceId, wide, resources, setResources, active, activePage, setActive, onOpenActive, onCloseActive, onRemoveActive, onPageChange, onPdfAttach, onPdfDetach, onPdfMarks, onAttachmentLayout, onSheetScene, recovery }: Props) {
   const sheetEscape = useRef<RoughSheetEscape>(null);
   const [sheetPalette, setSheetPalette] = useState<RoughSheetPalette>();
   const [markAnnouncement, setMarkAnnouncement] = useState<{ sequence: number; text: string }>();
@@ -159,9 +160,10 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     update();
     return () => { editor.off("transaction", update); };
   }, [editor]);
-  const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>());
+  const [initialInputMode] = useState<StudyInputMode | null>(() => readStudyInputMode(userId));
+  const contacts = useRef(new PalmRejection<Omit<Stroke, "points">>({ fingerMode: initialInputMode === "finger" }));
   const [touchCapable] = useState(() => navigator.maxTouchPoints > 0 || window.matchMedia("(any-pointer: coarse)").matches);
-  const [inputMode, setInputMode] = useState<"finger" | "pen" | null>(null);
+  const [inputMode, setInputMode] = useState<StudyInputMode | null>(initialInputMode);
   const pendingLayer = useRef<ShowPending>(null);
   const pendingFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(pendingFrame.current), []);
@@ -175,12 +177,19 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const sharingCounts = palmCountsEnabled && countsChoice === "yes";
   const resetCounts = () => { counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear(); };
   const reportMode = (): PalmInputMode => touchCapable ? inputMode ?? "unknown" : "mouse";
-  const closeActive = () => { if (sharingCounts) sendPalmCounts(userId, counts.current, reportMode()); resetCounts(); setSheetPalette(undefined); setActive(null); };
-  const chooseInputMode = (next: "finger" | "pen") => {
+  const closeActive = () => {
+    if (sharingCounts) sendPalmCounts(userId, counts.current, reportMode());
+    resetCounts();
+    setSheetPalette(undefined);
+    if (active && onCloseActive) onCloseActive(active);
+    else setActive(null);
+  };
+  const chooseInputMode = (next: StudyInputMode) => {
     if (inputMode === next) return;
     if (sharingCounts && inputMode) sendPalmCounts(userId, counts.current, inputMode);
     resetCounts();
     clearPending();
+    writeStudyInputMode(userId, next);
     contacts.current = new PalmRejection({ fingerMode: next === "finger" });
     setInputMode(next);
   };
@@ -215,10 +224,11 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
 
   useEffect(() => {
     const choice = readPalmCountsChoice(userId);
+    const savedMode = readStudyInputMode(userId);
     setCountsChoice(choice); setCountsExpanded(choice === null); setCountsDismissed(readPalmCountsDismissed(userId)); setCountsFailed(false);
     counts.current = { contacts: 0, completed: 0, cancelled: 0, undo: 0 }; countedPointers.current.clear();
-    contacts.current = new PalmRejection();
-    setInputMode(null);
+    contacts.current = new PalmRejection({ fingerMode: savedMode === "finger" });
+    setInputMode(savedMode);
   }, [userId]);
 
   const removePdf = (id: string) => {
@@ -226,7 +236,10 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     const anchors = studyWidgetKey.getState(editor.state) ?? [];
     editor.view.dispatch(editor.state.tr.setMeta(studyWidgetKey, anchors.filter((anchor) => anchor.id !== id)));
     setResources((all) => all.filter((resource) => resource.id !== id));
-    if (active === id) setActive(null);
+    if (active === id) {
+      if (onRemoveActive) onRemoveActive(id);
+      else setActive(null);
+    }
     editor.commands.focus();
   };
 
@@ -276,7 +289,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
       kind: markupTool,
       color: colors[markupTool],
       width: strokeWidthForTool(markupTool, sizes[markupTool]),
-      ...(item?.kind === "pdf" ? { page: item.page ?? 1 } : {}),
+      ...(item?.kind === "pdf" ? { page: activePage ?? item.page ?? 1 } : {}),
     };
     contacts.current.down(sample(event), stroke);
     showPending();
@@ -314,15 +327,16 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   const undo = () => {
     clearPending();
     if (sharingCounts) counts.current.undo = Math.min(5000, counts.current.undo + 1);
-    if (updateStrokes((resource) => undoLastStrokeGroup(resource.strokes, (stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (resource.page ?? 1)))) {
+    const currentPage = activePage ?? item?.page ?? 1;
+    if (updateStrokes((resource) => undoLastStrokeGroup(resource.strokes, (stroke) => resource.kind === "sheet" || (stroke.page ?? 1) === (active === resource.id ? currentPage : (resource.page ?? 1))))) {
       announceMark("Last mark undone.");
     }
   };
-  const drawing = (resource: Resource, interactive = false) => (
+  const drawing = (resource: Resource, interactive = false, pageOverride?: number) => (
     <svg viewBox="0 0 1000 1400" preserveAspectRatio="none" data-study-drawing={interactive ? "active" : "preview"} aria-hidden="true" focusable="false"
       className={`absolute inset-0 z-10 h-full w-full ${interactive && mode === "write" ? "pointer-events-auto touch-none select-none" : "pointer-events-none"}`}
       onPointerDown={interactive ? start : undefined} onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? end : undefined} onPointerCancel={interactive ? cancel : undefined} onLostPointerCapture={interactive ? cancel : undefined}>
-      <CommittedPdfMarks strokes={resource.strokes} page={resource.kind === "pdf" ? resource.page ?? 1 : undefined} />
+      <CommittedPdfMarks strokes={resource.strokes} page={resource.kind === "pdf" ? (pageOverride ?? resource.page ?? 1) : undefined} />
       {interactive && <PendingPdfMarks ref={pendingLayer} />}
     </svg>
   );
@@ -342,18 +356,19 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           onChoose={(file) => onPdfAttach(resource.id, file)} onRemove={() => removePdf(resource.id)} />, host, resource.id);
       }
       if (resource.kind === "pdf" && resource.documentId) {
-        const page = resource.page ?? 1;
+        const page = active === resource.id && activePage !== undefined ? activePage : (resource.page ?? 1);
         return createPortal(<StoredStudyPdf key={resource.documentId} writer={userId} id={resource.documentId} name={resource.name} page={page} wide={wide}
           size={size} onAlign={(value) => changeAlignment(resource.id, value)} onHeight={(value) => changeHeight(resource, value)} onWidth={(value) => changeWidth(resource.id, value)} onResizeEnd={() => flushSize(resource.id)} onResetSize={() => resetSize(resource)}
-          onOpen={() => { setMode("move"); setActive(resource.id); }} onClose={closeActive} onRemove={() => removePdf(resource.id)} experimentConsent={experimentConsent}
+          onOpen={() => { setMode("move"); if (onOpenActive) onOpenActive(resource.id, page); else setActive(resource.id); }} onClose={closeActive} onRemove={() => removePdf(resource.id)} experimentConsent={experimentConsent}
           touchCapable={touchCapable} inputMode={inputMode} onInputMode={chooseInputMode}
           onPage={(number) => {
             clearPending();
             setMarkAnnouncement(undefined);
             setResources((all) => all.map((entry) => entry.id === resource.id ? { ...entry, page: number } : entry));
+            onPageChange?.(resource.id, number);
           }}
-          ink={drawing(resource)} reader={active === resource.id ? {
-            ink: drawing(resource, true),
+          ink={drawing(resource, false, page)} reader={active === resource.id ? {
+            ink: drawing(resource, true, page),
             recovery,
             markSummary: describePageMarks(resource.strokes, page),
             markAnnouncement,
@@ -395,7 +410,7 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
           onWidth={(value) => changeWidth(resource.id, value)}
           onResizeEnd={() => flushSize(resource.id)}
           onResetSize={() => resetSize(resource)}
-          onOpen={() => { setMode("write"); setActive(resource.id); }}
+          onOpen={() => { setMode("write"); if (onOpenActive) onOpenActive(resource.id, 1); else setActive(resource.id); }}
           onRemove={() => removePdf(resource.id)}
           thumbnailId={`${userId}:${resource.id}`}
           scene={resource.scenes?.at(-1)?.scene}

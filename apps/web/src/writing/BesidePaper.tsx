@@ -3,7 +3,7 @@ import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { writingExtensions } from "../editor/extensions";
 import { Picture } from "../editor/picture";
-import { pieces } from "../lib/api";
+import { ApiError, pieces } from "../lib/api";
 import type { BesideTab } from "../lib/reading";
 import { prefersReducedMotion } from "../lib/motion";
 import { noteLabel } from "../lib/related";
@@ -25,6 +25,7 @@ type Props = {
   narrow?: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  onUnavailable?: (id: string) => void;
   onOpenPiece: (id: string) => void;
 };
 
@@ -34,22 +35,30 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const stepButton =
   "flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center self-center rounded-md border-0 bg-transparent p-0 text-ink hover:text-accent disabled:cursor-default disabled:text-ink-subtle disabled:hover:text-ink-subtle";
 
-type Load = { status: "loading" } | { status: "ready"; piece: Piece } | { status: "error" };
+type Load =
+  | { id: string; status: "loading" }
+  | { id: string; status: "ready"; piece: Piece }
+  | { id: string; status: "missing" }
+  | { id: string; status: "error" };
 
 function usePiece(id: string): Load {
-  const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [load, setLoad] = useState<Load>({ id, status: "loading" });
   useEffect(() => {
     let cancelled = false;
-    setLoad({ status: "loading" });
+    setLoad({ id, status: "loading" });
     pieces.get(id).then(
-      (piece) => !cancelled && setLoad({ status: "ready", piece }),
-      () => !cancelled && setLoad({ status: "error" })
+      (piece) => !cancelled && setLoad({ id, status: "ready", piece }),
+      (error: unknown) => {
+        if (cancelled) return;
+        const missing = error instanceof ApiError && (error.status === 404 || error.status === 403);
+        setLoad({ id, status: missing ? "missing" : "error" });
+      }
     );
     return () => {
       cancelled = true;
     };
   }, [id]);
-  return load;
+  return load.id === id ? load : { id, status: "loading" };
 }
 
 // An older piece, read only: the same look as the page (its own writing style), nothing to edit.
@@ -78,9 +87,15 @@ function Reader({ piece, tab, seasonSet, phone, narrow }: { piece: Piece; tab: B
 // A second paper next to the page (desktop), or the next screen after the panel (phone): an older
 // piece to read while writing. Browser-style tabs on top, one per piece, each with its own ✕;
 // closing the last one closes the paper. Never opens by itself.
-export function BesidePaper({ tabs, active, seasonSet, phone = false, flush = false, narrow = false, onSelect, onClose, onOpenPiece }: Props) {
+export function BesidePaper({ tabs, active, seasonSet, phone = false, flush = false, narrow = false, onSelect, onClose, onUnavailable, onOpenPiece }: Props) {
   const current = tabs.find((t) => t.id === active) ?? tabs[0]!;
   const load = usePiece(current.id);
+  useEffect(() => {
+    if (load.status === "missing" && load.id === current.id) {
+      if (onUnavailable) onUnavailable(current.id);
+      else onClose(current.id);
+    }
+  }, [load.status, load.id, current.id, onUnavailable, onClose]);
 
   // Tabs share the strip and shrink to a minimum; past that the strip scrolls sideways, and the
   // tab in use always scrolls into view.
@@ -186,6 +201,11 @@ export function BesidePaper({ tabs, active, seasonSet, phone = false, flush = fa
       {load.status === "loading" && (
         <div className="grow overflow-hidden">
           <PageSkeleton label="Opening" />
+        </div>
+      )}
+      {load.status === "error" && (
+        <div className="flex grow items-center justify-center px-6 text-center text-[14px] text-ink-muted">
+          <p role="alert" className="m-0">This piece couldn’t be loaded right now.</p>
         </div>
       )}
 

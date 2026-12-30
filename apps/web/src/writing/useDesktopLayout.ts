@@ -1,10 +1,12 @@
 import type { RelatedNote } from "@ink/schemas";
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import { desktopLayout, menuWouldTakeReadingRoom } from "../lib/beside";
-import { NOT_READING, readingReducer, tabFor } from "../lib/reading";
+import { NOT_READING, readBesideState, readingReducer, tabFor, writeBesideState, type ReadingState } from "../lib/reading";
 import { useViewportWidth } from "../lib/useViewportWidth";
 
 type Input = {
+  /** The authenticated writer ID, used to scope persisted reading tabs in sessionStorage. */
+  userId: string;
   /** The writer's own choice for the menu (remembered on the device). */
   menuPreferred: boolean;
   setMenuPreferred: (open: boolean) => void;
@@ -13,27 +15,70 @@ type Input = {
   pieceId: string | null;
 };
 
+type ScopedReading = { scope: string; state: ReadingState };
+
+const scopeFor = (userId: string, pieceId: string | null) => (pieceId ? `${userId}:${pieceId}` : "");
+
+function initialReading(userId: string, pieceId: string | null): ScopedReading {
+  const scope = scopeFor(userId, pieceId);
+  if (!pieceId) return { scope, state: NOT_READING };
+  const saved = readBesideState(userId, pieceId);
+  return {
+    scope,
+    state: saved.tabs.length > 0 ? { tabs: saved.tabs, active: saved.active, away: false, awayBy: null } : NOT_READING
+  };
+}
+
 /**
  * How the desktop screen is shared between the menu, the page, the reading paper and the panel,
  * and the older pieces being read. Everything about it is here: the screen only reads the answer
  * and calls the actions. The sizes come from `desktopLayout` (lib/beside.ts), the tabs from
  * `readingReducer` (lib/reading.ts).
  */
-export function useDesktopLayout({ menuPreferred, setMenuPreferred, panelOpen, pieceId }: Input) {
+export function useDesktopLayout({ userId, menuPreferred, setMenuPreferred, panelOpen, pieceId }: Input) {
   const viewport = useViewportWidth();
-  const [state, dispatch] = useReducer(readingReducer, NOT_READING);
+  const currentScope = scopeFor(userId, pieceId);
+  const [scoped, dispatch] = useReducer(
+    (current: ScopedReading, action: Parameters<typeof readingReducer>[1] & { scope?: string }): ScopedReading => {
+      if (action.type === "hydrate") {
+        const nextScope = action.scope ?? current.scope;
+        return { scope: nextScope, state: readingReducer(NOT_READING, action) };
+      }
+      return { scope: current.scope, state: readingReducer(current.state, action) };
+    },
+    undefined,
+    () => initialReading(userId, pieceId)
+  );
+  const hydratedScope = useRef(scoped.scope);
 
-  // Older pieces belong to the piece being written: moving to another piece leaves them.
-  useEffect(() => dispatch({ type: "clear" }), [pieceId]);
+  // Hydrate saved tabs when switching writer or piece; never carry one piece's tabs to another.
+  useEffect(() => {
+    if (hydratedScope.current === currentScope) return;
+    hydratedScope.current = currentScope;
+    if (!pieceId) {
+      dispatch({ type: "hydrate", scope: currentScope, tabs: [], active: null });
+      return;
+    }
+    const saved = readBesideState(userId, pieceId);
+    dispatch({ type: "hydrate", scope: currentScope, tabs: saved.tabs, active: saved.active });
+  }, [userId, pieceId, currentScope]);
 
-  const reading = pieceId !== null && state.tabs.length > 0;
+  const activeState = scoped.scope === currentScope ? scoped.state : NOT_READING;
+
+  // Persist only when the reducer state belongs to the active (userId, pieceId) scope.
+  useEffect(() => {
+    if (!pieceId || scoped.scope !== currentScope) return;
+    writeBesideState(userId, pieceId, { tabs: scoped.state.tabs, active: scoped.state.active });
+  }, [userId, pieceId, currentScope, scoped.scope, scoped.state.tabs, scoped.state.active]);
+
+  const reading = pieceId !== null && activeState.tabs.length > 0;
   const layout = desktopLayout({
     viewport,
     menuPreferred,
     panelOpen,
     reading,
-    readerAway: state.away,
-    awayBy: state.awayBy
+    readerAway: activeState.away,
+    awayBy: activeState.awayBy
   });
 
   // ☰ and ⌘\: asking for the menu while it has stepped aside puts the reading paper away (tabs
@@ -55,9 +100,9 @@ export function useDesktopLayout({ menuPreferred, setMenuPreferred, panelOpen, p
   return {
     layout,
     menuVisible,
-    tabs: state.tabs,
+    tabs: activeState.tabs,
     /** The tab being read (the first one if none is chosen yet). */
-    active: state.active ?? state.tabs[0]?.id ?? null,
+    active: activeState.active ?? activeState.tabs[0]?.id ?? null,
     read: useCallback((note: RelatedNote) => dispatch({ type: "open", tab: tabFor(note) }), []),
     select: useCallback((id: string) => dispatch({ type: "select", id }), []),
     close: useCallback((id: string) => dispatch({ type: "close", id }), []),
