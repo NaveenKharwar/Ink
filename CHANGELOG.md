@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/NaveenKharwar/Ink/compare/v0.17.0...v0.17.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **web:** make update reload reliable and show missed changelogs ([#177](https://github.com/NaveenKharwar/Ink/issues/177)) ([c4b1f1a](https://github.com/NaveenKharwar/Ink/commit/c4b1f1a63aa59c12086d43d0a996024e76255bab))
+
 ## [0.17.0](https://github.com/NaveenKharwar/Ink/compare/v0.16.0...v0.17.0) (2026-12-30)
 
 
