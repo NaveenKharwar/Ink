@@ -1,4 +1,9 @@
 {
+  "0.17.0": [
+    "Focus mode, open PDFs, rough sheets, PDF page positions, Version History views, and Files filters stay in place when you refresh the page, with cleaner Back and Forward navigation.",
+    "Open reading tabs beside a piece and your Finger or Stylus choice for marking PDFs persist for your session and clear when you sign out.",
+    "The desktop writing toolbar hides its horizontal scrollbar."
+  ],
   "0.16.0": [
     "Ink runs stricter checks before publishing each update, including testing search by meaning."
   ],
