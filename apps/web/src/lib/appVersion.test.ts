@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  collectMissedReleases,
+  compareSemver,
   consumeReloadHandoff,
   createVersionMonitor,
   fetchReleaseNotes,
   flushAndReload,
   parseConfigVersion,
-  saveReloadHandoff
+  parseSemver,
+  readLastSeenVersion,
+  saveReloadHandoff,
+  writeLastSeenVersion
 } from "./appVersion";
 import type { BufferedPiece } from "./buffer";
 
@@ -160,4 +165,96 @@ test("fetchReleaseNotes consumes the repo release-notes.json for the current ver
     ),
     []
   );
+});
+
+test("parseSemver and compareSemver order versions accurately", () => {
+  assert.deepEqual(parseSemver("0.17.0"), [0, 17, 0]);
+  assert.deepEqual(parseSemver("v1.2.3"), [1, 2, 3]);
+  assert.equal(parseSemver("development"), null);
+  assert.ok(compareSemver("0.17.0", "0.9.3") > 0);
+  assert.ok(compareSemver("0.9.3", "0.17.0") < 0);
+  assert.equal(compareSemver("0.17.0", "0.17.0"), 0);
+  assert.equal(compareSemver("development", "0.17.0"), 0);
+});
+
+test("collectMissedReleases returns every version in (from, to] newest first", () => {
+  const notes = {
+    "0.17.0": ["Latest change"],
+    "0.16.0": ["Middle change"],
+    "0.15.0": ["Older change"],
+    "0.14.0": ["Already seen"],
+    "0.18.0": ["Future release"]
+  };
+  assert.deepEqual(collectMissedReleases(notes, "0.14.0", "0.17.0"), [
+    { version: "0.17.0", notes: ["Latest change"] },
+    { version: "0.16.0", notes: ["Middle change"] },
+    { version: "0.15.0", notes: ["Older change"] }
+  ]);
+  assert.deepEqual(collectMissedReleases(notes, "0.17.0", "0.17.0"), []);
+  assert.deepEqual(collectMissedReleases(notes, "development", "0.17.0"), []);
+});
+
+test("last-seen version storage is scoped by writer and ignores errors", () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v)
+  };
+  assert.equal(readLastSeenVersion("u1", storage), null);
+  writeLastSeenVersion("u1", "0.16.0", storage);
+  assert.equal(readLastSeenVersion("u1", storage), "0.16.0");
+  assert.equal(readLastSeenVersion("u2", storage), null);
+
+  const broken = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    }
+  };
+  assert.equal(readLastSeenVersion("u1", broken), null);
+  assert.doesNotThrow(() => writeLastSeenVersion("u1", "0.17.0", broken));
+});
+
+test("flushAndReload handles buffer errors and sync timeouts without hanging", async () => {
+  let reloaded = false;
+  const errResult = await flushAndReload({
+    userId: "u1",
+    buffer: {
+      unsynced: async () => {
+        throw new Error("idb unavailable");
+      }
+    },
+    syncAll: async () => ({ synced: 0, failed: 0 }),
+    fromVersion: "0.16.0",
+    toVersion: "0.17.0",
+    reload: () => {
+      reloaded = true;
+    }
+  });
+  assert.equal(errResult, "error");
+  assert.equal(reloaded, false);
+
+  const piece: BufferedPiece = {
+    key: "u1:p1",
+    userId: "u1",
+    id: "p1",
+    state: new Uint8Array([1, 2]),
+    serverVector: null,
+    updatedAt: 1
+  };
+  const timeoutResult = await flushAndReload({
+    userId: "u1",
+    buffer: { unsynced: async () => [piece] },
+    syncAll: () => new Promise(() => {}),
+    fromVersion: "0.16.0",
+    toVersion: "0.17.0",
+    reload: () => {
+      reloaded = true;
+    },
+    timeoutMs: 20
+  });
+  assert.equal(timeoutResult, "unsynced");
+  assert.equal(reloaded, false);
 });
