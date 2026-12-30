@@ -239,6 +239,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
   };
 
   const bar = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   // Keep notices clear of the floating toolbar as its rendered height changes.
   useEffect(() => {
     const el = bar.current;
@@ -256,6 +257,27 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       paper.style.removeProperty("--ink-toolbar-clearance");
     };
   }, [wide, tucked]);
+
+  // Fade overflowing edges of the desktop formatting strip instead of showing a native scrollbar.
+  useEffect(() => {
+    const el = strip.current;
+    if (!el || !wide || tucked) return;
+    const update = () => {
+      const right = el.scrollWidth - el.clientWidth - el.scrollLeft;
+      el.style.setProperty("--fade-left", `${Math.min(16, Math.max(0, el.scrollLeft))}px`);
+      el.style.setProperty("--fade-right", `${Math.min(16, Math.max(0, right))}px`);
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      observer.disconnect();
+      el.style.removeProperty("--fade-left");
+      el.style.removeProperty("--fade-right");
+    };
+  }, [wide, tucked, style]);
 
   // Word count, language (desktop; on phone it is in the top bar) and save state, separated by even gaps and dividers.
   const metaItems: Array<{ key: string; node: ReactNode }> = [
@@ -419,7 +441,10 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
           tucked ? "pointer-events-none translate-y-[calc(100%+20px)] opacity-0" : "translate-y-0 opacity-100"
         }`}
       >
-        <div className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain scroll-px-1 p-1 [scrollbar-width:thin]">
+        <div
+          ref={strip}
+          className="flex min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain scroll-px-1 p-1 [scrollbar-width:none] [mask-image:linear-gradient(to_right,transparent,black_var(--fade-left,0px),black_calc(100%-var(--fade-right,0px)),transparent)] [&::-webkit-scrollbar]:hidden"
+        >
           {blockPicker}
           {toolButtons}
         </div>
