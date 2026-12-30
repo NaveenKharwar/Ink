@@ -14,7 +14,8 @@ import {
   rememberPictureDimensions,
   usePicture
 } from "../lib/pictures";
-import { parsePdfQuery, parsePictureQuery, pdfAddress, pictureAddress, FILES } from "../lib/route";
+import { clearOverlayState, closeOverlayLocation, overlayHistoryState, pushLocation, replaceLocation, replaceUrl, useLocation } from "../lib/location";
+import { FILES, parseFilesQuery, withFilesQuery, type FilesFilter } from "../lib/route";
 import { ActionPill } from "../ui/ActionPill";
 import { Button } from "../ui/Button";
 import { FadeScroll } from "../ui/FadeScroll";
@@ -37,7 +38,7 @@ const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-
 const VIEW_STORAGE_KEY = "ink:pictures-view";
 
 type ViewMode = "grid" | "list";
-type FilterMode = "all" | "used" | "unused" | "pdf";
+type FilterMode = FilesFilter;
 const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 const usageText = (count: number) => count === 0 ? "Not in any piece" : `Used in ${count} ${count === 1 ? "piece" : "pieces"}`;
 
@@ -91,69 +92,70 @@ export function PicturesPage({ userId, pdfThumbnails, wide, showMenuButton, onMe
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
-  const [pdfId, setPdfId] = useState(() => parsePdfQuery(window.location.search));
+  const loc = useLocation();
+  const filesQuery = useMemo(() => parseFilesQuery(loc.search), [loc.search]);
+  const pdfId = filesQuery.pdfId;
+  const pdfPage = filesQuery.page;
+  const openId = filesQuery.pictureId;
+  const filter = filesQuery.filter;
   const pdfs = library?.pdfs.items ?? [];
   const activePdf = pdfs.find(({ id }) => id === pdfId);
   const [prepareFile, setPrepareFile] = useState<File>();
-  const pictureInAddress = () => parsePictureQuery(window.location.search);
-  const [openId, setOpenId] = useState<string | null>(pictureInAddress);
-  useEffect(() => {
-    const onPop = () => {
-      setOpenId(pictureInAddress());
-      setPdfId(parsePdfQuery(window.location.search));
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
 
   const items = library?.pictures.items;
   const open: PictureSummary | null = (openId && items?.find((p) => p.id === openId)) || null;
   useEffect(() => {
-    if (window.location.pathname !== "/pictures" && window.location.pathname !== "/pictures/") return;
-    window.history.replaceState(window.history.state, "", FILES + window.location.search);
-  }, []);
+    if (loc.pathname !== "/pictures" && loc.pathname !== "/pictures/") return;
+    replaceLocation(FILES + loc.search, window.history.state);
+  }, [loc.pathname, loc.search]);
   useEffect(() => {
-    if (!library || !new URLSearchParams(window.location.search).has("pdf") || activePdf) return;
-    window.history.replaceState(null, "", FILES);
-    setPdfId(null);
-  }, [library, activePdf]);
+    const params = new URLSearchParams(loc.search);
+    if (!params.has("pdf")) return;
+    if (!pdfId) {
+      replaceLocation(FILES + withFilesQuery(loc.search, { pdfId: null, page: 1 }), clearOverlayState(window.history.state, "files-pdf"));
+      return;
+    }
+    if (!library || activePdf) return;
+    replaceLocation(FILES + withFilesQuery(loc.search, { pdfId: null, page: 1 }), clearOverlayState(window.history.state, "files-pdf"));
+  }, [library, activePdf, pdfId, loc.search]);
   const openPdf = (id: string) => {
-    window.history.pushState({ inkPdf: true }, "", pdfAddress(id));
-    setPdfId(id);
+    pushLocation(FILES + withFilesQuery(window.location.search, { pdfId: id, pictureId: null, page: 1 }), overlayHistoryState("files-pdf", id));
   };
   const closePdf = () => {
-    if (window.history.state?.inkPdf) window.history.back();
-    else {
-      window.history.replaceState(null, "", FILES);
-      setPdfId(null);
-    }
+    const fallback = FILES + withFilesQuery(window.location.search, { pdfId: null, page: 1 });
+    closeOverlayLocation("files-pdf", fallback, pdfId ?? undefined);
   };
+  const changePdfPage = useCallback((id: string, nextPage: number) => {
+    if (parseFilesQuery(window.location.search).pdfId !== id) return;
+    replaceUrl(FILES + withFilesQuery(window.location.search, { pdfId: id, page: nextPage }));
+  }, []);
   useEffect(() => {
-    if (!openId && new URLSearchParams(window.location.search).has("id")) window.history.replaceState(null, "", FILES);
-    if (openId && items && !items.some((p) => p.id === openId)) {
-      window.history.replaceState(null, "", FILES);
-      setOpenId(null);
+    const params = new URLSearchParams(loc.search);
+    if (!params.has("id")) return;
+    if (!openId) {
+      replaceLocation(FILES + withFilesQuery(loc.search, { pictureId: null }), clearOverlayState(window.history.state, "files-picture"));
+      return;
     }
-  }, [openId, items]);
+    if (items && !items.some((p) => p.id === openId)) {
+      replaceLocation(FILES + withFilesQuery(loc.search, { pictureId: null }), clearOverlayState(window.history.state, "files-picture"));
+    }
+  }, [openId, items, loc.search]);
 
   const openPicture = (id: string) => {
-    window.history.pushState({ inkPicture: true }, "", pictureAddress(id));
-    setOpenId(id);
+    pushLocation(FILES + withFilesQuery(window.location.search, { pictureId: id, pdfId: null, page: 1 }), overlayHistoryState("files-picture", id));
   };
   const stepPicture = (id: string) => {
-    window.history.replaceState(window.history.state, "", pictureAddress(id));
-    setOpenId(id);
+    const nextState = window.history.state && typeof window.history.state === "object" && (window.history.state as { inkOverlay?: string }).inkOverlay === "files-picture"
+      ? overlayHistoryState("files-picture", id)
+      : window.history.state;
+    replaceLocation(FILES + withFilesQuery(window.location.search, { pictureId: id, pdfId: null, page: 1 }), nextState);
   };
   const closePicture = () => {
-    if ((window.history.state as { inkPicture?: boolean } | null)?.inkPicture) window.history.back();
-    else {
-      window.history.replaceState(null, "", FILES);
-      setOpenId(null);
-    }
+    const fallback = FILES + withFilesQuery(window.location.search, { pictureId: null });
+    closeOverlayLocation("files-picture", fallback, openId ?? undefined);
   };
 
   const [viewMode, setViewMode] = useState<ViewMode>(readViewMode);
-  const [filter, setFilter] = useState<FilterMode>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
@@ -279,7 +281,7 @@ export function PicturesPage({ userId, pdfThumbnails, wide, showMenuButton, onMe
   }, [hasFiles]);
 
   const changeFilter = (next: FilterMode) => {
-    setFilter(next);
+    replaceUrl(FILES + withFilesQuery(window.location.search, { filter: next }));
     setConfirmDeleteId(null);
   };
 
@@ -519,6 +521,7 @@ export function PicturesPage({ userId, pdfThumbnails, wide, showMenuButton, onMe
       )}
 
       {activePdf && <LibraryPdfViewer key={activePdf.id} item={activePdf} userId={userId} wide={wide} added={seasonOf(activePdf.createdAt)}
+        page={pdfPage} onPage={(next) => changePdfPage(activePdf.id, next)}
         onClose={closePdf} onOpenPiece={onOpenPiece} onDelete={() => deletePdf(activePdf.id)}
         onPrepare={(file) => { closePdf(); setPrepareFile(file); }} />}
       {prepareFile && <PrepareStudyPdf file={prepareFile} writer={userId} wide={wide}
@@ -805,11 +808,13 @@ function PictureViewer({
   );
 }
 
-function LibraryPdfViewer({ item, userId, wide, added, onClose, onOpenPiece, onDelete, onPrepare }: {
+function LibraryPdfViewer({ item, userId, wide, added, page, onPage, onClose, onOpenPiece, onDelete, onPrepare }: {
   item: DocumentItem;
   userId: string;
   wide: boolean;
   added: string;
+  page: number;
+  onPage: (page: number) => void;
   onClose: () => void;
   onOpenPiece: (id: string) => void;
   onDelete: () => Promise<boolean>;
@@ -829,16 +834,22 @@ function LibraryPdfViewer({ item, userId, wide, added, onClose, onOpenPiece, onD
   const [confirm, setConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
-  const [page, setPage] = useState(1);
   const scroll = useRef<HTMLDivElement>(null);
   const pdf = usePdf(file ?? "");
+  const pageCount = pdf.status === "ready" ? pdf.document.numPages : 0;
+  const safePage = pageCount > 0 ? Math.min(Math.max(1, page), pageCount) : 1;
+  const onPageRef = useRef(onPage);
+  onPageRef.current = onPage;
+
+  useEffect(() => {
+    if (pageCount > 0 && page !== safePage) onPageRef.current(safePage);
+  }, [pageCount, page, safePage]);
 
   const changePage = (next: number) => {
-    setPage(next);
+    onPage(next);
     if (scroll.current) scroll.current.scrollTop = 0;
   };
 
-  const pageCount = pdf.status === "ready" ? pdf.document.numPages : 0;
   const remove = async () => {
     setDeleting(true);
     setDeleteFailed(false);
@@ -865,14 +876,14 @@ function LibraryPdfViewer({ item, userId, wide, added, onClose, onOpenPiece, onD
         </div>
           : pdf.status === "error" ? <p role="alert">This PDF couldn’t be displayed.</p>
           : pdf.status === "loading" ? <ScreenLoader label="Opening PDF" className="min-h-full" />
-          : <div className="mx-auto flex min-h-full max-w-[640px] flex-col justify-center"><PdfPage document={pdf.document} number={page} /></div>}
+          : <div className="mx-auto flex min-h-full max-w-[640px] flex-col justify-center"><PdfPage document={pdf.document} number={safePage} /></div>}
       </div>
       <FileViewerNavigation label="page"
-        previous={page > 1 ? () => changePage(page - 1) : undefined}
-        next={page < pageCount ? () => changePage(page + 1) : undefined}
+        previous={safePage > 1 ? () => changePage(safePage - 1) : undefined}
+        next={safePage < pageCount ? () => changePage(safePage + 1) : undefined}
       />
       {pageCount > 1 && <div role="status" className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink tabular-nums">
-        {page} of {pageCount}
+        {safePage} of {pageCount}
       </div>}
     </>}
   >

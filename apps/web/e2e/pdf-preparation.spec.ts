@@ -141,6 +141,24 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
 
   const noteUrl = page.url();
+  // In-piece Study PDF keeps ?study=<id>&page=<n> across refresh, clamps out-of-bounds pages, and closes on Back.
+  await page.getByRole("button", { name: "Open Study source.pdf", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}$/);
+  const studyReader = page.getByRole("dialog", { name: "Study source.pdf" });
+  await expect(studyReader).toBeVisible();
+  await studyReader.getByRole("button", { name: "Next page" }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}&page=2$/);
+  await page.reload();
+  await expect(studyReader).toBeVisible();
+  await expect(studyReader.getByText("2 of 2")).toBeVisible();
+  const studyId = new URL(page.url()).searchParams.get("study")!;
+  await page.goto(`${noteUrl}?study=${studyId}&page=99`);
+  await expect(studyReader).toBeVisible();
+  await expect(studyReader.getByText("2 of 2")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/[0-9a-f-]{36}\\?study=${studyId}&page=2$`));
+  await studyReader.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(studyReader).toHaveCount(0);
+  await expect(page).toHaveURL(noteUrl);
   await page.goto("/profile");
   const downloadEvent = page.waitForEvent("download");
   await page.getByRole("button", { name: /Download all my writing/ }).click();
@@ -154,10 +172,31 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   expect((await PDFDocument.load(compressed)).getPageCount()).toBe(2);
   await page.goto("/files");
   await page.getByRole("group", { name: "Filter files" }).getByRole("button", { name: /In writing/ }).click();
+  await expect(page).toHaveURL(/\/files\?filter=used$/);
+  await page.reload();
+  await expect(page).toHaveURL(/\/files\?filter=used$/);
   await expect(savedFile).toBeVisible();
   await expect(page.getByRole("button", { name: "Open Study source compressed.pdf", exact: true })).toHaveCount(0);
   await savedFile.click();
+  await expect(page).toHaveURL(/\/files\?filter=used&pdf=[0-9a-f-]{36}$/);
   const viewer = page.getByRole("dialog", { name: "Study source.pdf" });
+  await viewer.getByRole("button", { name: "Next page" }).click();
+  await expect(page).toHaveURL(/\/files\?filter=used&pdf=[0-9a-f-]{36}&page=2$/);
+  await page.reload();
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByText("2 of 2")).toBeVisible();
+
+  // Out-of-bounds page parameter on /files?pdf=<id>&page=99 clamps to the last page once loaded.
+  const pdfId = new URL(page.url()).searchParams.get("pdf")!;
+  await page.goto(`/files?filter=used&pdf=${pdfId}&page=99`);
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByText("2 of 2")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/files\\?filter=used&pdf=${pdfId}&page=2$`));
+
+  // Mutual exclusion: when both pdf and id appear on /files, PDF wins and id is dropped.
+  await page.goto(`/files?filter=used&pdf=${pdfId}&id=00000000-0000-4000-8000-000000000001&page=2`);
+  await expect(viewer).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/files\\?filter=used&pdf=${pdfId}&page=2$`));
   const usedIn = viewer.getByRole("region", { name: "Used in" });
   const notePath = new URL(noteUrl).pathname;
   const reference = usedIn.locator('a[href="' + notePath + '"]');
@@ -170,7 +209,7 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await viewer.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(viewer).toBeHidden();
   await expect(savedFile).toHaveCount(0);
-  await expect(page).toHaveURL(/\/files$/);
+  await expect(page).toHaveURL(/\/files\?filter=used$/);
   await page.goto(noteUrl);
   await expect(page.getByText("Study source.pdf. This PDF was deleted or is unavailable.")).toBeVisible();
 });

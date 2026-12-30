@@ -203,3 +203,264 @@ test("a mistyped address says the page isn't here and offers a new piece", async
     await expect(page.locator('[aria-current="page"]')).toHaveCount(0);
   }
 });
+
+test("Focus mode survives blank page save and refresh, and clears when switching pieces", async ({ page }) => {
+  await signIn(page);
+  const stamp = Date.now();
+  const secondId = await write(page, "Notes", `Second piece ${stamp}`);
+
+  // Start on a blank page, enter Focus mode, write a piece, and confirm ?focus=1 follows /p/<id>.
+  await page.goto("/");
+  await chooseStyle(page, "Notes");
+  await page.getByRole("button", { name: "Focus", exact: true }).click();
+  await expect(page).toHaveURL(/\/\?focus=1$/);
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.type(`Focused note ${stamp}`);
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?focus=1$/);
+  await expect(page.getByRole("button", { name: "Exit focus" })).toBeVisible();
+  const firstId = new URL(page.url()).pathname.split("/p/")[1]!;
+
+  // Refresh keeps Focus mode active on the saved piece.
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`/p/${firstId}\\?focus=1$`));
+  await expect(page.getByRole("button", { name: "Exit focus" })).toBeVisible();
+
+  // Exit focus drops ?focus=1 with replaceState.
+  await page.getByRole("button", { name: "Exit focus" }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${firstId}$`));
+
+  // Navigating to another piece clears piece-scoped query params.
+  await page.goto(`/p/${firstId}?focus=1`);
+  await expect(page.getByRole("button", { name: "Exit focus" })).toBeVisible();
+  await page.getByRole("button", { name: "Exit focus" }).click();
+  const menu = page.getByRole("button", { name: "Open menu" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name: /^All writing/ }).click();
+  await expect(page).toHaveURL(/\/all$/);
+  await page.getByText(`Second piece ${stamp}`).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${secondId}$`));
+
+  // Cleanup synthetic pieces.
+  for (const id of [firstId, secondId]) {
+    const res = await page.request.delete(`/api/pieces/${id}`, { headers: { Authorization: `Bearer ${await token(page)}` } });
+    expect(res.status()).toBe(204);
+  }
+});
+
+test("Files filters, invalid piece params, and History URL state restore safely", async ({ page }) => {
+  await signIn(page);
+  const stamp = Date.now();
+  const id = await write(page, "Notes", `History url test ${stamp}`);
+
+  // Invalid piece query params fall back safely without blank screens.
+  await page.goto(`/p/${id}?focus=maybe&study=not-a-uuid&page=0&history=no&view=invalid`);
+  await expect(page.locator(".ProseMirror")).toContainText(`History url test ${stamp}`);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // History URL persistence: open, switch to Clean, select an older version, refresh, and Back closes it.
+  const v1Id = "11111111-1111-4111-8111-111111111111";
+  const v2Id = "22222222-2222-4222-8222-222222222222";
+  const mockVersions = [
+    {
+      id: v2Id,
+      title: `History url test ${stamp}`,
+      text: `Second version ${stamp}`,
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `Second version ${stamp}` }] }] },
+      studyBlocks: [],
+      reason: "manual",
+      createdAt: "2026-12-20T10:00:00.000Z"
+    },
+    {
+      id: v1Id,
+      title: `History url test ${stamp}`,
+      text: `First version ${stamp}`,
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `First version ${stamp}` }] }] },
+      studyBlocks: [],
+      reason: "manual",
+      createdAt: "2026-12-19T10:00:00.000Z"
+    }
+  ];
+  await page.route(`**/api/pieces/${id}/versions`, async (route) => {
+    await route.fulfill({ json: { items: mockVersions } });
+  });
+
+  await page.goto(`/p/${id}`);
+  const historyBtn = page.getByRole("button", { name: "History", exact: true });
+  await expect(historyBtn).toBeVisible();
+  await historyBtn.click();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1$`));
+  const dialog = page.getByRole("dialog", { name: "Piece history" });
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Clean", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1&view=clean$`));
+  await dialog.getByRole("button", { name: "Earlier version", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1&version=${v1Id}&view=clean$`));
+
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Clean", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog).toContainText(`First version ${stamp}`);
+
+  // Stale version UUID falls back safely to the newest version and drops ?version=.
+  await page.goto(`/p/${id}?history=1&version=99999999-9999-4999-8999-999999999999`);
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1$`));
+  await expect(dialog).toContainText(`Second version ${stamp}`);
+
+  // Search opened over History: Escape closes Search first and keeps History underneath.
+  await page.keyboard.press("ControlOrMeta+k");
+  const searchDialog = page.getByRole("dialog", { name: "Search your writing" });
+  await expect(searchDialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1&search$`));
+  await page.keyboard.press("Escape");
+  await expect(searchDialog).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1$`));
+
+  // Mutual exclusion: when both study and history appear, History takes precedence.
+  await page.goto(`/p/${id}?focus=1&study=${v1Id}&page=4&history=1&view=clean`);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Clean", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // Back from an overlay opened via pushState closes it cleanly.
+  await page.goto(`/p/${id}`);
+  await historyBtn.click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/p/${id}$`));
+
+  await page.unroute(`**/api/pieces/${id}/versions`);
+
+  // Files filter persists across refresh and preserves search beneath it.
+  await page.goto("/files?filter=pdf");
+  await expect(page.getByText(/^\d+ files?\b/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^\d+ files?\b/)).toBeVisible();
+  await expect(page).toHaveURL(/\/files\?filter=pdf$/);
+  await page.getByRole("button", { name: "Open menu" }).focus();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page).toHaveURL(/\/files\?filter=pdf&search$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/files\?filter=pdf$/);
+
+  // Back/Forward on History restores the view in both directions.
+  await page.route(`**/api/pieces/${id}/versions`, async (route) => {
+    await route.fulfill({ json: { items: mockVersions } });
+  });
+  await page.goto(`/p/${id}`);
+  await expect(historyBtn).toBeVisible();
+  await historyBtn.click();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1$`));
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await page.goForward();
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1$`));
+
+  // History version=live persists when the live draft differs from the newest saved version.
+  await page.goto(`/p/${id}?history=1&version=live`);
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1&version=live$`));
+  await expect(dialog).toContainText(`History url test ${stamp}`);
+
+  // History version=live falls back to the newest saved version when the live draft matches it.
+  await page.route(`**/api/pieces/${id}/versions`, async (route) => {
+    await route.fulfill({
+      json: {
+        items: [
+          {
+            id: v2Id,
+            title: null,
+            text: `History url test ${stamp}`,
+            content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: `History url test ${stamp}` }] }] },
+            studyBlocks: [],
+            reason: "manual",
+            createdAt: "2026-12-20T10:00:00.000Z"
+          }
+        ]
+      }
+    });
+  });
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}\\?history=1$`));
+  await page.unroute(`**/api/pieces/${id}/versions`);
+
+  // Invalid /files viewer IDs are cleared safely while preserving ?filter=.
+  await page.goto("/files?filter=pdf&id=not-a-uuid&pdf=00000000-0000-4000-8000-000000000000&page=9");
+  await expect(page.getByText(/^\d+ files?\b/)).toBeVisible();
+  await expect(page).toHaveURL(/\/files\?filter=pdf$/);
+
+  const res = await page.request.delete(`/api/pieces/${id}`, { headers: { Authorization: `Bearer ${await token(page)}` } });
+  expect(res.status()).toBe(204);
+});
+
+test("BesidePaper restores tabs per writer and piece and removes deleted tabs", async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const stamp = Date.now();
+  const baseId = await write(page, "Notes", `Base beside piece ${stamp}`);
+  const readId = await write(page, "Notes", `Read beside piece ${stamp}`);
+  const missingId = crypto.randomUUID();
+  const userId = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("sb-") && k.endsWith("-auth-token"))!;
+    return JSON.parse(localStorage.getItem(key)!).user.id as string;
+  });
+
+  // Seed BesidePaper tabs for this writer and a separate writer.
+  await page.evaluate(({ uid, base, read, missing }) => {
+    sessionStorage.setItem(`ink:beside:${uid}:${base}`, JSON.stringify({
+      tabs: [
+        { id: read, title: "Saved tab", createdAt: "2026-12-20T10:00:00.000Z" },
+        { id: missing, title: "Gone tab", createdAt: "2026-12-19T10:00:00.000Z" }
+      ],
+      active: read
+    }));
+    sessionStorage.setItem(`ink:beside:00000000-0000-4000-8000-000000000099:${base}`, JSON.stringify({
+      tabs: [{ id: read, title: "Other writer tab", createdAt: "2026-12-20T10:00:00.000Z" }],
+      active: read
+    }));
+  }, { uid: userId, base: baseId, read: readId, missing: missingId });
+
+  await page.goto(`/p/${baseId}`);
+  const reader = page.getByRole("region", { name: "Older writing, read only" });
+  await expect(reader).toBeVisible();
+  await expect(reader).toContainText(`Read beside piece ${stamp}`);
+  await expect(reader.getByRole("button", { name: "Saved tab", exact: true })).toBeVisible();
+  await expect(reader.getByRole("button", { name: "Other writer tab", exact: true })).toHaveCount(0);
+
+  // Refresh restores the active tab.
+  await page.reload();
+  await expect(reader).toBeVisible();
+  await expect(reader).toContainText(`Read beside piece ${stamp}`);
+
+  // Selecting the missing/deleted tab prunes it safely.
+  await reader.getByRole("button", { name: "Gone tab", exact: true }).click();
+  await expect(reader.getByRole("button", { name: "Gone tab", exact: true })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "Saved tab", exact: true })).toBeVisible();
+
+  // Delete synthetic pieces before testing sign-out session cleanup.
+  const authHeader = { Authorization: `Bearer ${await token(page)}` };
+  for (const id of [baseId, readId]) {
+    const res = await page.request.delete(`/api/pieces/${id}`, { headers: authHeader });
+    expect(res.status()).toBe(204);
+  }
+
+  // Signing out clears writer-scoped BesidePaper and Study input mode session state.
+  await page.evaluate((uid) => {
+    sessionStorage.setItem(`ink:study-input-mode:${uid}`, "pen");
+  }, userId);
+  const menuBtn = page.getByRole("button", { name: "Open menu" });
+  if (await menuBtn.isVisible()) await menuBtn.click();
+  await page.getByRole("link", { name: /Profile/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveTitle(/Sign in, Ink/, { timeout: 15_000 });
+  const remaining = await page.evaluate((uid) => ({
+    beside: Object.keys(sessionStorage).filter((k) => k.startsWith(`ink:beside:${uid}:`)),
+    mode: sessionStorage.getItem(`ink:study-input-mode:${uid}`)
+  }), userId);
+  expect(remaining.beside).toEqual([]);
+  expect(remaining.mode).toBeNull();
+});

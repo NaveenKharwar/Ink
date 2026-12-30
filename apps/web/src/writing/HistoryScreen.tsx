@@ -5,6 +5,7 @@ import { countWords } from "../editor/counts";
 import { pieces } from "../lib/api";
 import { getCachedPdf } from "../lib/pdfCache";
 import { usePicture } from "../lib/pictures";
+import type { HistoryVersionParam, HistoryViewMode } from "../lib/route";
 import { useNearScreen } from "../lib/useNearScreen";
 import {
   buildFullPaperDiff,
@@ -38,6 +39,11 @@ type Props = {
   wide: boolean;
   saveTick: number;
   pieceBridge: PieceBridge | null;
+  suspended?: boolean;
+  versionParam?: HistoryVersionParam;
+  viewMode?: HistoryViewMode;
+  onVersionChange?: (version: HistoryVersionParam) => void;
+  onViewChange?: (mode: HistoryViewMode) => void;
   onExit: () => void;
   onQuietNote: (text: string) => void;
 };
@@ -307,13 +313,49 @@ function renderPlainBlock(block: { key: string; nodeType: string; level?: number
 // Full-page visual history mode inspired by WordPress revisions, tailored to Ink's calm paper
 // and flat right-hand Timeline column. Leaves Echoes untouched and lets writers scrub through
 // earlier versions, restore a whole version, or click any changed block to bring back one part.
-export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, saveTick, pieceBridge, onExit, onQuietNote }: Props) {
+export function HistoryScreen({
+  pieceId,
+  userId,
+  pdfThumbnails,
+  exists,
+  wide,
+  saveTick,
+  pieceBridge,
+  suspended = false,
+  versionParam = null,
+  viewMode = "changes",
+  onVersionChange,
+  onViewChange,
+  onExit,
+  onQuietNote
+}: Props) {
   const [rawVersions, setRawVersions] = useState<PieceVersion[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showChanges, setShowChanges] = useState(true);
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const [localShowChanges, setLocalShowChanges] = useState(true);
+  const selectedId = onVersionChange ? (versionParam === "live" ? "__live__" : versionParam) : localSelectedId;
+  const showChanges = onViewChange ? viewMode === "changes" : localShowChanges;
+  const setSelectedId = useCallback(
+    (next: string | null) => {
+      if (onVersionChange) {
+        if (next === "__live__") onVersionChange("live");
+        else if (next && next === rawVersions[0]?.id) onVersionChange(null);
+        else onVersionChange(next);
+      } else {
+        setLocalSelectedId(next);
+      }
+    },
+    [onVersionChange, rawVersions]
+  );
+  const setShowChanges = useCallback(
+    (changes: boolean) => {
+      if (onViewChange) onViewChange(changes ? "changes" : "clean");
+      else setLocalShowChanges(changes);
+    },
+    [onViewChange]
+  );
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [confirmWhole, setConfirmWhole] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -343,6 +385,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
   }, [confirmWhole]);
 
   useEffect(() => {
+    if (suspended) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
@@ -360,7 +403,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [calendarOpen, confirmWhole, pickedKey, onExit]);
+  }, [suspended, calendarOpen, confirmWhole, pickedKey, onExit]);
 
   useEffect(() => {
     if (!pieceBridge) return;
@@ -380,7 +423,9 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
       .then((res) => {
         if (controller.signal.aborted) return;
         setRawVersions(res.items);
-        setSelectedId((cur) => (cur && res.items.some((v) => v.id === cur) ? cur : (res.items[0]?.id ?? null)));
+        if (!onVersionChange) {
+          setLocalSelectedId((cur) => (cur && res.items.some((v) => v.id === cur) ? cur : (res.items[0]?.id ?? null)));
+        }
         setLoading(false);
       })
       .catch(() => {
@@ -389,7 +434,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
         setLoading(false);
       });
     return () => controller.abort();
-  }, [pieceId, exists, saveTick, reloadNonce]);
+  }, [pieceId, exists, saveTick, reloadNonce, onVersionChange]);
 
   const live = useMemo(() => {
     void liveTick;
@@ -794,6 +839,18 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
     };
   }, [live, rawVersions]);
 
+  // Drop stale or unavailable ?version= values once versions (and live bridge, for `live`) settle.
+  useEffect(() => {
+    if (!onVersionChange || loading || failed || !rawVersions.length || !versionParam) return;
+    if (versionParam === "live") {
+      if (live && !liveDraftMeta) onVersionChange(null);
+      return;
+    }
+    if (!rawVersions.some((v) => v.id === versionParam)) {
+      onVersionChange(null);
+    }
+  }, [onVersionChange, loading, failed, rawVersions, versionParam, live, liveDraftMeta]);
+
   const versionMeta = useMemo(
     () =>
       versions.map((v) => {
@@ -1175,6 +1232,7 @@ export function HistoryScreen({ pieceId, userId, pdfThumbnails, exists, wide, sa
       role="dialog"
       aria-modal="true"
       aria-label="Piece history"
+      inert={suspended}
       className="ink-history-fade fixed inset-0 z-40 flex flex-col bg-ground text-ink"
     >
       {/* Top revision bar */}

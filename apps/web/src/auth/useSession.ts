@@ -2,6 +2,9 @@ import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { tourFor } from "../onboarding/tourState";
 import { clearOnboardingDraft } from "../onboarding/onboardingState";
+import { clearWriterBesideStates } from "../lib/reading";
+import { replaceLocation } from "../lib/location";
+import { clearStudyInputMode } from "../writing/studySession";
 import { clearOAuthReturnPath, mayHaveStoredSession } from "./helpers";
 import { supabase } from "../lib/supabase";
 
@@ -20,8 +23,10 @@ export function useSession(): Session | null | undefined {
         void import("../lib/pdfCache").then(({ clearWriterPdfCache }) => clearWriterPdfCache(previousWriter));
         tourFor(previousWriter).save(null);
         clearOnboardingDraft(previousWriter);
+        clearWriterBesideStates(previousWriter);
+        clearStudyInputMode(previousWriter);
         clearOAuthReturnPath();
-        window.history.replaceState(null, "", "/");
+        replaceLocation("/", null);
       }
       received = true;
       writer = next?.user.id;

@@ -70,6 +70,13 @@ test("rough sheet gestures do not move the phone to the menu", async ({ page }) 
   for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", "rgb(28, 26, 23)");
 
   await card.getByRole("button", { name: "Open Rough sheet" }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}$/);
+  await expect(sheet.locator("[data-rough-dot-grid]")).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("button", { name: "Back to the page" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Open Rough sheet" }).click();
   await expect(sheet.locator("[data-rough-dot-grid]")).toBeVisible();
   await sheet.getByRole("button", { name: "Canvas background" }).click();
   await sheet.getByRole("button", { name: "Night background with light marks" }).click();

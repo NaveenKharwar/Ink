@@ -98,6 +98,13 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   const readerTool = reader?.tool ?? null;
   const marking = reader !== null && reader.tool !== "read";
   const count = pdf.status === "ready" ? pdf.document.numPages : 0;
+  const safePage = count > 0 ? Math.min(Math.max(1, page), count) : 1;
+  const onPageRef = useRef(onPage);
+  onPageRef.current = onPage;
+
+  useEffect(() => {
+    if (count > 0 && page !== safePage) onPageRef.current(safePage);
+  }, [count, page, safePage]);
 
   useEffect(() => {
     selectedRange.current = null;
@@ -188,7 +195,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     if (!range || range.collapsed || !layer?.contains(range.commonAncestorContainer) || !canvas) return;
     const bounds = canvas.getBoundingClientRect();
     const group = `text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const lines = selectionRectsToStrokes(selectedTextRects(range, layer), bounds, { color, group, page });
+    const lines = selectionRectsToStrokes(selectedTextRects(range, layer), bounds, { color, group, page: safePage });
     if (lines.length === 0) {
       selectedRange.current = null;
       window.getSelection()?.removeAllRanges();
@@ -225,7 +232,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     const layer = readerScroll.current?.querySelector(".pdf-text-layer");
     const canvas = readerScroll.current?.querySelector("canvas");
     if (!range || range.collapsed || !layer?.contains(range.commonAncestorContainer) || !canvas) return;
-    const lines = selectionRectsToStrokes(selectedTextRects(range, layer), canvas.getBoundingClientRect(), { color: "", group: "", page });
+    const lines = selectionRectsToStrokes(selectedTextRects(range, layer), canvas.getBoundingClientRect(), { color: "", group: "", page: safePage });
     const result = reader.onEraseSelection(lines);
     if (result === "failed") { setAnnouncement("Couldn’t remove highlight."); return; }
     selectedRange.current = null;
@@ -245,7 +252,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   const displayPage = (overlay: ReactNode, selectable = true, inline = false) => {
     if (pdf.status === "error") return <p role="alert" className="bg-ground p-4 font-sans text-sm text-ink">This PDF couldn’t be displayed.</p>;
     if (pdf.status === "loading") return <ScreenLoader label="Loading PDF" className="min-h-36 bg-ground" />;
-    const pageView = <PdfPage key={url} document={pdf.document} number={page} overlay={overlay} selectable={selectable} active={!inline || !reader} resizing={inline && resizing} />;
+    const pageView = <PdfPage key={url} document={pdf.document} number={safePage} overlay={overlay} selectable={selectable} active={!inline || !reader} resizing={inline && resizing} />;
     return inline ? pageView : <div style={{ width: `${zoom * 100}%` }}>{pageView}</div>;
   };
 
@@ -265,7 +272,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
         onResetSize={onResetSize}
         onOpen={onOpen}
         onRemove={onRemove}
-        controls={count > 1 && <Pager page={page} count={count} onPage={onPage} compact />}
+        controls={count > 1 && <Pager page={safePage} count={count} onPage={onPage} compact />}
         scrollRef={inlineScroll}
       >
         {displayPage(ink, true, true)}
@@ -342,7 +349,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
               </div>
               {count > 1 && <>
                 <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-                <Pager page={page} count={count} onPage={onPage} pill short={marking} />
+                <Pager page={safePage} count={count} onPage={onPage} pill short={marking} />
               </>}
               <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
             </>

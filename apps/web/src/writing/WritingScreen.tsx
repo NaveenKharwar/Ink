@@ -7,7 +7,9 @@ import { pieces } from "../lib/api";
 import { bufferKey } from "../lib/buffer";
 import { buffer, sync } from "../lib/localSave";
 import { onSaved } from "../lib/savedEvents";
-import { allAddress, FILES, PROFILE, parseAllQuery, parseRoute, pieceAddress, searchIsOpen, withSearch } from "../lib/route";
+import { clearOverlayState, closeOverlayLocation, currentUrl, isSearchHistoryEntry, overlayHistoryState, pushLocation, replaceLocation, replaceUrl, useLocation } from "../lib/location";
+import { clearBesideState, clearWriterBesideStates } from "../lib/reading";
+import { allAddress, FILES, PROFILE, parseAllQuery, parsePieceQuery, parseRoute, pieceAddress, searchIsOpen, withPieceQuery, withSearch, type AllQuery, type HistoryVersionParam, type HistoryViewMode, type PieceQuery } from "../lib/route";
 import { deviceTimeZone, groupBySeason, resolveSeasonSet, seasonText } from "../lib/seasons";
 import { supabase } from "../lib/supabase";
 import { NARROW_PAPER, READER_GAP, desktopLayout, sheetRoom } from "../lib/beside";
@@ -38,6 +40,7 @@ import { tourFor, type Stop } from "../onboarding/tourState";
 import { useDesktopLayout } from "./useDesktopLayout";
 import { clearLibraryCache, useLibrary } from "./useLibrary";
 import { clearNoticedCache } from "./useNoticed";
+import { clearStudyInputMode } from "./studySession";
 import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
@@ -70,17 +73,8 @@ type View =
   | { kind: "profile" }
   | { kind: "unknown" };
 
-const blank = (): View => ({ kind: "piece", target: { id: newId(), open: false } });
-function viewFromAddress(): View {
-  const route = parseRoute(window.location.pathname);
-  if (route.kind === "all") return { kind: "all", ...parseAllQuery(window.location.search) };
-  if (route.kind === "profile") return { kind: "profile" };
-  if (route.kind === "pictures") return { kind: "pictures" };
-  if (route.kind === "piece") return { kind: "piece", target: { id: route.id, open: true } };
-  if (route.kind === "missing") return { kind: "piece", target: { id: newId(), open: true } };
-  if (route.kind === "unknown") return { kind: "unknown" };
-  return blank();
-}
+const DEFAULT_ALL_QUERY: AllQuery = { season: null, filter: null, style: null };
+const DEFAULT_PIECE_QUERY: PieceQuery = { focus: false, study: null, page: 1, history: false, version: null, view: "changes" };
 
 function readRemembered(key: string): boolean | null {
   try {
@@ -123,7 +117,21 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
 }) {
   // Desktop or phone, from the app's one breakpoint (lib/layout.ts).
   const wide = useWide();
-  const [view, setView] = useState<View>(viewFromAddress);
+  const loc = useLocation();
+  const route = useMemo(() => parseRoute(loc.pathname), [loc.pathname]);
+  const [blankId, setBlankId] = useState(() => newId());
+  const [missingRouteId] = useState(() => newId());
+  const allQuery = useMemo(() => (route.kind === "all" ? parseAllQuery(loc.search) : DEFAULT_ALL_QUERY), [route.kind, loc.search]);
+  const pieceQuery = useMemo(() => (route.kind === "piece" || route.kind === "new" ? parsePieceQuery(loc.search) : DEFAULT_PIECE_QUERY), [route.kind, loc.search]);
+  const view: View = useMemo(() => {
+    if (route.kind === "all") return { kind: "all", ...allQuery };
+    if (route.kind === "profile") return { kind: "profile" };
+    if (route.kind === "pictures") return { kind: "pictures" };
+    if (route.kind === "piece") return { kind: "piece", target: { id: route.id, open: true } };
+    if (route.kind === "missing") return { kind: "piece", target: { id: missingRouteId, open: true } };
+    if (route.kind === "unknown") return { kind: "unknown" };
+    return { kind: "piece", target: { id: blankId, open: false } };
+  }, [route, allQuery, blankId, missingRouteId]);
   const pdfThumbnails = usePdfThumbnailCache(userId);
   const progress = useMemo(() => tourFor(userId), [userId]);
   const [invited, setInvited] = useState(() => invite && progress.invited());
@@ -151,20 +159,15 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   };
   // Search open is in the address (`search`, never the words): opening it adds a history step, so
   // Back, Escape or × closes it; a refresh or a link opens it again, empty.
-  const [searchOpen, setSearchOpen] = useState(() => searchIsOpen(window.location.search));
+  const searchOpen = searchIsOpen(loc.search);
   const openSearch = useCallback(() => {
     if (!searchIsOpen(window.location.search)) {
-      window.history.pushState({ inkSearch: true }, "", window.location.pathname + withSearch(window.location.search, true));
+      pushLocation(window.location.pathname + withSearch(window.location.search, true), overlayHistoryState("search"));
     }
-    setSearchOpen(true);
   }, []);
-  const closeSearch = () => {
-    if ((window.history.state as { inkSearch?: boolean } | null)?.inkSearch) window.history.back();
-    else {
-      window.history.replaceState(null, "", window.location.pathname + withSearch(window.location.search, false));
-      setSearchOpen(false);
-    }
-  };
+  const closeSearch = useCallback(() => {
+    closeOverlayLocation("search", window.location.pathname + withSearch(window.location.search, false));
+  }, []);
   const [phonePos, setPhonePos] = useState<PhonePos>("page");
   const pos = tour?.position ?? phonePos;
   const setPos = (position: PhonePos) => {
@@ -190,12 +193,14 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const [missingId, setMissingId] = useState<string | null>(null);
   const pieceMissing = openPieceId !== null && openPieceId === missingId;
   const pieceShown = view.kind === "piece" && !pieceMissing;
-  // Focus mode is temporary for the current piece; leaving or switching pieces restores the writer's layout.
-  const [focusMode, setFocusMode] = useState(false);
+  // Focus mode is stored in `?focus=1` so refreshes restore it; switching pieces clears piece params.
+  const focusMode = pieceQuery.focus;
+  const setFocusMode = useCallback((next: boolean) => {
+    replaceUrl(window.location.pathname + withPieceQuery(window.location.search, { focus: next }));
+  }, []);
   const [focusPos, setFocusPos] = useState<"page" | "panel" | "reader">("page");
   const [focusPanelOpen, setFocusPanelOpen] = useState(true);
   useEffect(() => {
-    setFocusMode(false);
     setFocusPos("page");
     setFocusPanelOpen(true);
   }, [openPieceId, view.kind]);
@@ -256,16 +261,28 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const echoesPieceId = pieceMissing || choosing ? null : openPieceId;
   const [savedPieceId, setSavedPieceId] = useState<string | null>(null);
   const [saveTick, setSaveTick] = useState(0);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [hasHistory, setHasHistory] = useState(false);
+  const [historyStatus, setHistoryStatus] = useState<{ pieceId: string; status: "loading" | "available" | "empty" | "error" } | null>(null);
+  const hasHistory = openPieceId !== null && historyStatus?.pieceId === openPieceId && historyStatus.status === "available";
+  const historyOpen = view.kind === "piece" && pieceShown && !tour && pieceQuery.history;
   const [pieceBridge, setPieceBridge] = useState<PieceBridge | null>(null);
-  useEffect(() => {
-    setHistoryOpen(false);
-    setHasHistory(false);
-  }, [openPieceId, view.kind]);
-  useEffect(() => {
-    if (tour) setHistoryOpen(false);
-  }, [tour]);
+  const openHistory = useCallback(() => {
+    const nextSearch = withPieceQuery(window.location.search, { history: true, version: null, view: "changes" });
+    pushLocation(window.location.pathname + nextSearch, overlayHistoryState("history"));
+  }, []);
+  const closeHistory = useCallback(() => {
+    const fallback = window.location.pathname + withPieceQuery(window.location.search, { history: false, version: null, view: "changes" });
+    closeOverlayLocation("history", fallback);
+    requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('button[aria-label="History"]') ?? document.querySelector<HTMLElement>('[data-tour="echoes"]');
+      target?.focus({ preventScroll: true });
+    });
+  }, []);
+  const setHistoryVersion = useCallback((version: HistoryVersionParam) => {
+    replaceUrl(window.location.pathname + withPieceQuery(window.location.search, { history: true, version }));
+  }, []);
+  const setHistoryView = useCallback((mode: HistoryViewMode) => {
+    replaceUrl(window.location.pathname + withPieceQuery(window.location.search, { history: true, view: mode }));
+  }, []);
   useEffect(() => {
     if (!openPieceId) return;
     return onSaved(openPieceId, () => {
@@ -278,7 +295,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   );
   // How the desktop screen is shared (menu, page, reading paper, panel) and which older pieces are
   // being read: all of it in one place, see useDesktopLayout.
-  const shell = useDesktopLayout({ menuPreferred: menuOpen, setMenuPreferred: setMenuOpen, panelOpen, pieceId: openPieceId });
+  const shell = useDesktopLayout({ userId, menuPreferred: menuOpen, setMenuPreferred: setMenuOpen, panelOpen, pieceId: openPieceId });
   const { tabs } = shell;
   // The older piece read last: when its words are no longer beside the page (the paper waits, or
   // reading ended) the panel shows that note chosen, so the writer sees which one it was.
@@ -318,36 +335,37 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   const pieceDates = usePieceDates(openPieceId, library.items);
   // Moving to another screen adds a step to the history; narrowing All writing again replaces the
   // step, so Back leaves the list instead of undoing each choice.
-  const go = (address: string, next: View, replace = false) => {
+  const go = (address: string, replace = false) => {
     // Leaving from the search it opened takes that step's place, so Back returns to the page searched from.
-    if ((window.history.state as { inkSearch?: boolean } | null)?.inkSearch) replace = true;
-    if (window.location.pathname + window.location.search !== address) {
-      if (replace) window.history.replaceState(null, "", address);
-      else window.history.pushState(null, "", address);
+    if (isSearchHistoryEntry()) replace = true;
+    if (currentUrl() !== address) {
+      if (replace) replaceLocation(address, null);
+      else pushLocation(address, null);
     }
-    setView(next);
-    setSearchOpen(false);
     setPos("page");
   };
-  const newPiece = () => go("/", blank());
-  const openPiece = (id: string) => go(pieceAddress(id), { kind: "piece", target: { id, open: true } });
+  const newPiece = () => {
+    setBlankId(newId());
+    go("/");
+  };
+  const openPiece = (id: string) => go(pieceAddress(id));
   // All writing, narrowed to a season or Drafts or Finished. Already on it, the chosen style stays.
   const openAll = (season: string | null = null, filter: PieceStatus | null = null) => {
     const style = view.kind === "all" && (season || filter) ? view.style : null;
     narrowAll({ season, filter, style });
   };
   const narrowAll = (next: { season: string | null; filter: PieceStatus | null; style: PieceStyle | null }) =>
-    go(allAddress(next), { kind: "all", ...next }, view.kind === "all");
-  const openPictures = () => go(FILES, { kind: "pictures" });
+    go(allAddress(next), view.kind === "all");
+  const openPictures = () => go(FILES);
   // Back to writing returns to where Profile was opened from (a blank page if opened directly).
-  const beforeProfile = useRef<{ address: string; view: View } | null>(null);
+  const beforeProfile = useRef<string | null>(null);
   const openProfile = () => {
-    if (view.kind !== "profile") beforeProfile.current = { address: window.location.pathname + window.location.search, view };
-    go(PROFILE, { kind: "profile" });
+    if (view.kind !== "profile") beforeProfile.current = currentUrl();
+    go(PROFILE);
   };
   const leaveProfile = () => {
     const back = beforeProfile.current;
-    if (back) go(back.address, back.view);
+    if (back) go(back);
     else newPiece();
   };
 
@@ -383,24 +401,14 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     return () => clearTimeout(timer);
   }, [note]);
   const deleted = () => {
+    if (openPieceId) clearBesideState(userId, openPieceId);
     library.refresh();
     newPiece();
     setNote("Piece deleted");
   };
   const readOlderPiece = (id: string) => {
-    shell.stop();
     openPiece(id);
   };
-
-  // Back and forward move between pieces and All writing.
-  useEffect(() => {
-    const onPop = () => {
-      setView(viewFromAddress());
-      setSearchOpen(searchIsOpen(window.location.search));
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
 
   // The list is fetched again whenever it is about to be seen, so a piece written a moment ago is in it.
   // The desktop menu can stay open, so moving to another piece or screen fetches it too.
@@ -425,14 +433,16 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
       const session = await supabase.auth.getSession();
       if (session.error || session.data.session) return false;
     }
-    // The next writer must not land on this one's piece or onboarding draft.
+    // The next writer must not land on this one's piece, session views, or onboarding draft.
     clearLibraryCache(userId);
     clearNoticedCache(userId);
+    clearWriterBesideStates(userId);
+    clearStudyInputMode(userId);
     clearHistoryPdfPreviews();
     clearRoughSheetThumbnails();
     clearAllOnboardingDrafts();
     clearOAuthReturnPath();
-    window.history.replaceState(null, "", "/");
+    replaceLocation("/", null);
     return true;
   };
 
@@ -534,22 +544,60 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   // Show the History button whenever the piece has at least one saved version (including Finished).
   useEffect(() => {
     if (!pieceAvailable || !openPieceId || tour) {
-      setHasHistory(false);
+      setHistoryStatus(null);
       return;
     }
     const controller = new AbortController();
+    setHistoryStatus((current) =>
+      current?.pieceId === openPieceId ? current : { pieceId: openPieceId, status: "loading" }
+    );
     pieces
       .versions(openPieceId, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
-        setHasHistory(res.items.length > 0);
+        setHistoryStatus({ pieceId: openPieceId, status: res.items.length > 0 ? "available" : "empty" });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setHasHistory(false);
+        setHistoryStatus({ pieceId: openPieceId, status: "error" });
       });
     return () => controller.abort();
   }, [pieceAvailable, openPieceId, tour, saveTick]);
+
+  // Clear invalid/empty history query params only after version availability settles.
+  useEffect(() => {
+    if (!pieceQuery.history || tour) return;
+    if (view.kind !== "piece") return;
+    if (pieceMissing) {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { focus: false, study: null, page: 1, history: false, version: null, view: "changes" }),
+        clearOverlayState(window.history.state)
+      );
+      return;
+    }
+    if (!view.target.open && pieceSaved === false) {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { history: false, version: null, view: "changes" }),
+        clearOverlayState(window.history.state, "history")
+      );
+      return;
+    }
+    if (historyStatus?.pieceId === openPieceId && historyStatus.status === "empty") {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { history: false, version: null, view: "changes" }),
+        clearOverlayState(window.history.state, "history")
+      );
+    }
+  }, [pieceQuery.history, tour, view.kind, view, pieceMissing, pieceSaved, historyStatus, openPieceId, loc.pathname, loc.search]);
+
+  // Clean up piece-scoped params on missing/unauthorized pieces (preserve pathname).
+  useEffect(() => {
+    if (!pieceMissing) return;
+    const cleaned = withPieceQuery(loc.search, { focus: false, study: null, page: 1, history: false, version: null, view: "changes" });
+    if (cleaned !== loc.search) {
+      replaceLocation(loc.pathname + cleaned, clearOverlayState(window.history.state));
+    }
+  }, [pieceMissing, loc.pathname, loc.search]);
   const menuSeason =
     view.kind === "all"
       ? view.season
@@ -568,7 +616,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
 
   const visit = (step: Stop) => {
     if (step !== "library" && step !== "search" && !pieceShown) {
-      if (view.kind === "profile" && beforeProfile.current?.view.kind === "piece") leaveProfile();
+      if (view.kind === "profile" && beforeProfile.current && parseRoute(new URL(beforeProfile.current, "https://ink.local").pathname).kind === "piece") leaveProfile();
       else newPiece();
     }
     progress.save(step);
@@ -753,7 +801,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         historyOpen={historyOpen}
         onHistoryToggle={
           pieceExists && hasHistory && !tour
-            ? () => setHistoryOpen((open) => !open)
+            ? () => (historyOpen ? closeHistory() : openHistory())
             : undefined
         }
         onBridgeChange={setPieceBridge}
@@ -889,6 +937,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
               seasonSet={seasonSet}
               onSelect={shell.select}
               onClose={closeTab}
+              onUnavailable={shell.close}
               onOpenPiece={readOlderPiece}
             />
           </div>
@@ -933,7 +982,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                   hasHistory && !tour
                     ? () => {
                         setPos("page");
-                        setHistoryOpen(true);
+                        openHistory();
                       }
                     : undefined
                 }
@@ -948,6 +997,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                   seasonSet={seasonSet}
                   onSelect={shell.select}
                   onClose={closeTab}
+                  onUnavailable={shell.close}
                   onOpenPiece={readOlderPiece}
                 />
               </div>
@@ -1075,14 +1125,13 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
           wide={wide}
           saveTick={saveTick}
           pieceBridge={pieceBridge}
+          suspended={searchOpen}
+          versionParam={pieceQuery.version}
+          viewMode={pieceQuery.view}
+          onVersionChange={setHistoryVersion}
+          onViewChange={setHistoryView}
           onQuietNote={setNote}
-          onExit={() => {
-            setHistoryOpen(false);
-            requestAnimationFrame(() => {
-              const target = document.querySelector<HTMLElement>('button[aria-label="History"]') ?? document.querySelector<HTMLElement>('[data-tour="echoes"]');
-              target?.focus({ preventScroll: true });
-            });
-          }}
+          onExit={closeHistory}
         />
       )}
 

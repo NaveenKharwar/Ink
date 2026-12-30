@@ -4,7 +4,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
 import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { countWords } from "../editor/counts";
 import { setEditorStyle, writingExtensions } from "../editor/extensions";
@@ -19,7 +19,8 @@ import { PictureView } from "./PictureView";
 import { SlashMenu } from "./SlashMenu";
 import { StyleCards } from "./StyleCards";
 import type { OpenedPiece } from "../lib/openPiece";
-import { pieceAddress } from "../lib/route";
+import { clearOverlayState, closeOverlayLocation, overlayHistoryState, pushLocation, replaceLocation, replaceUrl, useLocation } from "../lib/location";
+import { parsePieceQuery, pieceAddress, withPieceQuery } from "../lib/route";
 import { Toolbar } from "./Toolbar";
 import { TopBar } from "./TopBar";
 import { ExitFocusIcon, NoteIcon } from "./icons";
@@ -85,8 +86,30 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
     return localHost && (import.meta.env.DEV || import.meta.env.VITE_STUDY_PREVIEW === "1");
   });
+  const loc = useLocation();
+  const pieceQuery = useMemo(() => parsePieceQuery(loc.search), [loc.search]);
   const [studyResources, setStudyResources] = useState<StudyResource[]>([]);
-  const [studyActive, setStudyActive] = useState<string | null>(null);
+  const [studyHydrated, setStudyHydrated] = useState(false);
+  const studyActive = studyPreview ? pieceQuery.study : null;
+  const openStudy = useCallback((id: string, page = 1) => {
+    const nextSearch = withPieceQuery(window.location.search, { study: id, page: page > 1 ? page : 1 });
+    pushLocation(window.location.pathname + nextSearch, overlayHistoryState("study", id));
+  }, []);
+  const closeStudy = useCallback((id: string) => {
+    const fallback = window.location.pathname + withPieceQuery(window.location.search, { study: null, page: 1 });
+    closeOverlayLocation("study", fallback, id);
+  }, []);
+  const removeActiveStudy = useCallback((id: string) => {
+    const fallback = window.location.pathname + withPieceQuery(window.location.search, { study: null, page: 1 });
+    if (window.location.search !== withPieceQuery(window.location.search, { study: null, page: 1 })) {
+      replaceLocation(fallback, clearOverlayState(window.history.state, "study"));
+    }
+    void id;
+  }, []);
+  const setStudyPage = useCallback((id: string, page: number) => {
+    if (parsePieceQuery(window.location.search).study !== id) return;
+    replaceUrl(window.location.pathname + withPieceQuery(window.location.search, { study: id, page }));
+  }, []);
   // The piece is a Yjs document: it merges with what other devices write.
   // Loaded before the editor exists, so the editor starts from the piece and adds nothing on top.
   const [ydoc] = useState(() => {
@@ -96,8 +119,8 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
     else doc.getMap(META_FIELD).set("language", "en");
     return doc;
   });
-  // A new piece gets its address when it first has words; reloading then opens it.
-  const onStart = useCallback(() => window.history.replaceState(null, "", pieceAddress(pieceId)), [pieceId]);
+  // A new piece gets its address when it first has words; reloading then opens it with modes kept.
+  const onStart = useCallback(() => replaceUrl(pieceAddress(pieceId) + window.location.search), [pieceId]);
   const save = usePieceSave(pieceId, userId, ydoc, { initial: opened ?? undefined, onStart });
   const [words, setWords] = useState(0);
   const finishing = useFinishedPrompt(pieceId, ydoc, { finished: opened?.finished ?? false, words, save: save.state });
@@ -469,6 +492,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         }
         return updated;
       });
+      setStudyHydrated(true);
       previous = savedIds;
     };
     restore();
@@ -632,7 +656,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       return;
     }
     insertStudyWidgets([item]);
-    setStudyActive(id);
+    openStudy(id);
   };
 
   const unsyncedStudy = save.state === "refused" ? studyResources.flatMap((resource) => {
@@ -651,6 +675,47 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   useEffect(() => {
     onPictureFiles.current = (files) => void pictures.addFiles(files);
   }, [pictures]);
+
+  useEffect(() => {
+    if (!pieceQuery.study) return;
+    if (!studyPreview) {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { study: null, page: 1 }),
+        clearOverlayState(window.history.state, "study")
+      );
+      return;
+    }
+    if (!studyHydrated) return;
+    if (!needsStyle && style !== "notes") {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { study: null, page: 1 }),
+        clearOverlayState(window.history.state, "study")
+      );
+      return;
+    }
+    if (style !== "notes") return;
+    const id = pieceQuery.study;
+    const match = studyResources.find((resource) => resource.id === id);
+    const inDocs = studyDocuments.has(id) && !studyAttachmentDeleted(ydoc, id);
+    const inSheets = studySheets.has(id) && !studyAttachmentDeleted(ydoc, id);
+    if (!match && !inDocs && !inSheets) {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { study: null, page: 1 }),
+        clearOverlayState(window.history.state, "study")
+      );
+      return;
+    }
+    if (match?.kind === "pdf" && !match.documentId && !inDocs) {
+      replaceLocation(
+        loc.pathname + withPieceQuery(loc.search, { study: null, page: 1 }),
+        clearOverlayState(window.history.state, "study")
+      );
+      return;
+    }
+    if (match?.kind === "sheet" && new URLSearchParams(loc.search).has("page")) {
+      replaceUrl(loc.pathname + withPieceQuery(loc.search, { study: id, page: 1 }));
+    }
+  }, [pieceQuery.study, studyPreview, studyHydrated, needsStyle, style, studyResources, studyDocuments, studySheets, ydoc, loc.pathname, loc.search]);
 
   const focusOnPick = useRef(false);
   useLayoutEffect(() => {
@@ -836,7 +901,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
               {studyPreview && <StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />}
               {style && <SlashMenu editor={editor} style={style} onPickPicture={pictures.choose} studyPreview={studyPreview ? { onPDF: () => insertStudyWidgets([{ id: crypto.randomUUID(), kind: "pdf", name: "PDF", strokes: [] }]), onSheet: addStudySheet } : undefined} />}
               {studyPreview && style === "notes" && <>
-                <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} setActive={setStudyActive} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onAttachmentLayout={saveStudyPreviewLayout} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
+                <StudyPreview editor={editor} userId={userId} pieceId={pieceId} wide={wide} resources={studyResources} setResources={setStudyResources} active={studyActive} activePage={pieceQuery.page} setActive={(id) => (id ? openStudy(id) : closeStudy(studyActive ?? ""))} onOpenActive={openStudy} onCloseActive={closeStudy} onRemoveActive={removeActiveStudy} onPageChange={setStudyPage} onPdfAttach={attachStudyPdf} onPdfDetach={detachStudy} onPdfMarks={saveStudyMarks} onAttachmentLayout={saveStudyPreviewLayout} onSheetScene={saveStudySheetScene} recovery={<StudyRecovery drafts={drafts} unsynced={unsyncedStudy} message={studyMessage} />} />
               </>}
               {!inFocus && <FinishedPrompt spot={finishing.spot} onToggle={finishing.toggle} />}
             </div>

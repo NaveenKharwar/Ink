@@ -18,6 +18,7 @@ test("a touch reader chooses Finger or Stylus before marking a PDF", async ({ pa
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await (await upload).setFiles({ name: "Touch study.pdf", mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) });
   await page.getByRole("button", { name: "Open Touch study.pdf" }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}$/);
   const reader = page.getByRole("dialog", { name: "Touch study.pdf" });
   const mode = reader.getByRole("group", { name: "Mark with" });
   await expect(mode).toBeVisible();
@@ -29,7 +30,11 @@ test("a touch reader chooses Finger or Stylus before marking a PDF", async ({ pa
   await expect(reader.locator('[data-study-drawing="active"]')).toHaveClass(/touch-none/);
   await mode.getByRole("button", { name: "Stylus" }).click();
   await expect(mode.getByRole("button", { name: "Stylus" })).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(reader).toBeVisible();
+  await expect(mode.getByRole("button", { name: "Stylus" })).toHaveAttribute("aria-pressed", "true");
   await reader.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
   const echoes = page.getByRole("button", { name: "Show echoes" });
   if ((await echoes.getAttribute("aria-pressed")) !== "true") await echoes.click();
   await page.getByText("Delete this piece").click();
