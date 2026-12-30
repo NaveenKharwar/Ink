@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/NaveenKharwar/Ink/compare/v0.16.0...v0.17.0) (2026-12-30)
+
+
+### Features
+
+* **web:** persist workspace views and modes in url and session ([#176](https://github.com/NaveenKharwar/Ink/issues/176)) ([a520593](https://github.com/NaveenKharwar/Ink/commit/a520593e30916576235ff87c274d8dc1cfc067ef))
+
+
+### Bug Fixes
+
+* **web:** hide desktop toolbar scrollbar ([#174](https://github.com/NaveenKharwar/Ink/issues/174)) ([8712a70](https://github.com/NaveenKharwar/Ink/commit/8712a70d8413ee9bc01d02ecc393967ad02c163c))
+
 ## [0.16.0](https://github.com/NaveenKharwar/Ink/compare/v0.15.0...v0.16.0) (2026-12-29)
 
 
