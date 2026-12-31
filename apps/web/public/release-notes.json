@@ -1,4 +1,9 @@
 {
+  "0.18.0": [
+    "Search brings exact word matches and pieces close in meaning together into one blended list, with a calmer popup, clear recent searches, and filters by style and draft status.",
+    "Echoes and Noticed work across all languages, including Hinglish, and show connections between pieces written in different languages.",
+    "Ink indexes writing quietly in the background after a pause so it stays out of the way while you write, using a stronger open model on Ink’s own server."
+  ],
   "0.17.1": [
     "Reloading for a new version is more reliable, with clear Try again and Reload anyway options if saving takes too long.",
     "What’s new in Ink now appears after manual refreshes and when you return after missing one or more updates, showing every missed version newest first.",
