@@ -81,9 +81,7 @@ def test_assets_require_checksums_and_reject_extra_files(tmp_path):
         verify_assets(tmp_path, {"../outside": "x", **checksums})
 
 
-def test_loader_fails_before_weights_on_unsupported_runtime(tmp_path, monkeypatch):
-    for name in ("HF_HUB_OFFLINE", "HF_HUB_DISABLE_TELEMETRY", "TRANSFORMERS_OFFLINE"):
-        monkeypatch.setenv(name, "1")
+def test_loader_fails_before_weights_on_unsupported_runtime(tmp_path):
     from transformers.models.auto.configuration_auto import CONFIG_MAPPING
     if "embedding_gemma2" in CONFIG_MAPPING:
         with pytest.raises((KeyError, ValueError)):
