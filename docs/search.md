@@ -46,14 +46,14 @@ When the exact words find nothing, search looks once more and forgives a typo, s
 
 ## 2. Close in meaning
 
-Code: `apps/api/src/search/meaning.ts`, `apps/api/src/pieces/routes.ts`, `apps/api/src/embeddings/`, `apps/embedder/`.
+Code: `apps/api/src/search/blend.ts`, `apps/api/src/pieces/routes.ts`, `apps/api/src/embeddings/`, `apps/api/src/memory/`, `apps/embedder/`.
 
 ### How it works
 
 - Each piece is split into passages and turned into 768-number vectors by EmbeddingGemma 2 (text-only), an open model that runs on Ink's own private server. The writing never leaves Ink. Vectors are made in the background after a quiet 30-second pause, never while the writer types.
-- When a search runs, the typed words are turned into a vector the same way and compared with the writer's pieces using cosine similarity. A pause of 200 ms in the search box looks for the words; meaning waits for a pause of 500 ms, since every request wakes the model.
-- The model's server handles one request at a time, so a search can wait behind background work. If it does not answer within 5 seconds, or is not set up, search shows the words group only. Nothing breaks.
-- The dialog asks for the two groups as two requests (`/api/search?part=words` and `?part=close`, which the API also answers together when `part` is left out). The words come back in a fraction of a second and are shown at once; a small loader waits under them while meaning is worked out, and "Close in meaning" appears when it is ready (about 3 seconds on a busy local model). If meaning fails, the writer keeps the words.
+- When a search runs, the typed words are turned into a vector the same way and compared against each piece's strongest passage using cosine similarity. Immediate word results appear first, and meaning results blend in after a 120 ms pause.
+- If the embedder does not answer within its timeout or is not set up, search keeps the word results. Nothing breaks.
+- The dialog blends word matches and meaning matches into a single list (deduplicated, strongest first). Waitress serves up to 4 concurrent HTTP requests while `PriorityGate` serializes inference with search ahead of background indexing.
 
 ### Background capacity
 
@@ -69,17 +69,14 @@ An existing queue above 500 drains without job deletion; admission waits for cap
 
 Similarity is a number from 0 to 1: how close two texts are in meaning, as the model sees it. Higher is closer. It is **not** a percentage and not a probability.
 
-The meaning group shows up to **5** pieces (`CLOSE_LIMIT`) with similarity of at least **0.53** (`MIN_CLOSE_SIMILARITY`). It lists the closest matches first.
-
-Short queries can leave the meaning group empty when no piece meets the cutoff. Related in Echoes compares whole pieces and uses a cutoff of **0.45**. Forgotten and Loose lines use **0.53**.
+Search uses a base cutoff of **0.72** (`semanticMinimum`), with a writer-scoped spike fallback down to **0.64** (`zScore: 3.5`, `minPieces: 15`) when a piece stands out sharply inside a writer's own archive. Related in Echoes uses **0.74** (`relatedMinimum`), Forgotten and Loose lines use **0.76** (`sideMinimum`), and Noticed uses **0.78** (`noticedMinimum`).
 
 ### Which pieces are left out
 
-- Pieces written in Latin letters for a language that has its own script. The model cannot read them, so those are found by their words only.
-- Pieces under 4 words (`MIN_WORDS`). A few random letters can score closer to a short query than real writing does.
+- Pieces written in Latin letters for a language that has its own script. Those are found by their words only in Echoes.
+- Pieces under 4 words (or drafts under 24 words).
 - Pieces kept out of memory.
 - Pieces whose vector has not been made yet.
-- Pieces already shown in the words group.
 
 ## Limits on requests
 
@@ -88,7 +85,6 @@ Each writer may search 120 times a minute and ask for Echoes or Noticed 60 times
 ## Known limits
 
 - Typos are forgiven only when the exact words find nothing, and only for pieces among the 1,000 most recently edited.
-- One-word and category queries are weak ("vehicle" does not reliably find a scooter piece).
-- A translation is not found by words, and by meaning only when the model is confident.
-- Text in Latin letters for a language with its own script is found by words only.
-- Meaning is judged on a whole piece at once, so one relevant line in a long piece gets diluted.
+- Broad one-word or category queries can be weaker than descriptive phrases.
+- Cross-language recall varies by script (strongest for English, Hindi, and major scripts; lower for low-resource scripts at strict cutoffs).
+- Long pieces are split into overlapping 512-token passages (64-token overlap, up to 32 passages per piece), scored by strongest passage (`passage-max`).

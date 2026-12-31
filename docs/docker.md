@@ -82,8 +82,10 @@ docker compose up -d
 
 For your Supabase project managed by Ink's repository migrator, run `docker compose run --rm api node dist/scripts/migrate.js` before `docker compose up -d` when the release notes require migrations. Release notes state whether a migration or manual action affects rollback.
 
+For EmbeddingGemma 2 (migrations `0024`–`0026`), the API automatically queues existing eligible pieces into `piece_semantic_passages` in the background (up to 50 pieces per 15-minute sweep, after each piece has been quiet for 30 seconds) once the embedder container reports healthy. No separate backfill command is required.
+
 ## On a server
 
 Point a domain name at the server, set `SITE_ADDRESS` to that name in `.env`, and in `compose.yaml` publish ports 80 and 443 for `web` in place of 8080. Caddy then gets an HTTPS certificate on its own. Set `APP_URL` to `https://` and that name, and add `https://<that name>/set-password` to the Supabase redirect list.
 
-The embedder needs about 2 GB of memory; the API and the web app need little.
+The embedder needs about 1.5–2 GB of memory (weights are ~1.5 GB on disk); the API and the web app need little.

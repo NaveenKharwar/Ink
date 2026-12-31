@@ -74,17 +74,20 @@ class TextOnlyGemmaModel:
         return pooled.cpu()
 
 
+def runtime_identity():
+    return ";".join(
+        f"{name}/{importlib.metadata.version(name).split('+', 1)[0]}"
+        for name in ("sentence-transformers", "transformers", "torch")
+    )
+
+
 def load_text_model(directory, configuration, checksums):
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
     from transformers.models.auto.configuration_auto import CONFIG_MAPPING
     if "embedding_gemma2" not in CONFIG_MAPPING:
         raise RuntimeError("Installed runtime does not support EmbeddingGemma 2.")
     if configuration["model"] != MODEL or configuration["revision"] != REVISION:
         raise ValueError("Unapproved model identity.")
-    runtime = ";".join(f"{name}/{importlib.metadata.version(name)}" for name in ("sentence-transformers", "transformers", "torch"))
-    if configuration["runtime"] != runtime or configuration["precision"] != "float32":
+    if configuration["runtime"] != runtime_identity() or configuration["precision"] != "float32":
         raise ValueError("Runtime identity mismatch.")
     if checksums.get("model.safetensors") != configuration["artifactSha256"]:
         raise ValueError("Artifact identity mismatch.")

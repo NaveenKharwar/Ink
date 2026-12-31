@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gemma import GemmaEncoder, TextOnlyGemmaModel, configuration_id, load_text_model, verify_assets
+from gemma import GemmaEncoder, TextOnlyGemmaModel, configuration_id, load_text_model, runtime_identity, verify_assets
 
 
 class Tokenizer:
@@ -112,3 +112,21 @@ def test_text_only_gemma_model_mean_pools_and_normalizes():
     out = wrapper.encode(["fixture"], prompt="q: ", normalize_embeddings=True)[0].tolist()
     assert abs(out[0] - 0.6) < 1e-5
     assert abs(out[1] - 0.8) < 1e-5
+
+
+def test_runtime_identity_strips_local_build_suffix(monkeypatch):
+    import importlib.metadata
+
+    versions = {"sentence-transformers": "6.3.0", "transformers": "5.27.1", "torch": "2.14.0+cpu"}
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: versions[name])
+    assert runtime_identity() == "sentence-transformers/6.3.0;transformers/5.27.1;torch/2.14.0"
+
+
+def test_load_text_model_does_not_mutate_offline_env(tmp_path, monkeypatch):
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    with pytest.raises((KeyError, ValueError, RuntimeError)):
+        load_text_model(tmp_path, {}, {})
+    import os
+    assert "HF_HUB_OFFLINE" not in os.environ
+    assert "TRANSFORMERS_OFFLINE" not in os.environ
