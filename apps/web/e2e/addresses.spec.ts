@@ -128,12 +128,22 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await page.keyboard.press("ControlOrMeta+k");
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/\/all\?style=notes&search$/);
+  await expect(dialog.locator('[data-scrollbar="visible"]')).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Clear search" })).toHaveCount(0);
   await dialog.getByRole("combobox", { name: "Search" }).fill(word);
+  await expect(dialog.getByRole("button", { name: "Clear search" })).toBeVisible();
   await expect(dialog.getByRole("option").first()).toContainText(word);
   await expect(dialog.getByRole("option").first()).toContainText(line);
   await expect(dialog.getByRole("option").first().locator("mark")).toHaveText(word);
   await expect(dialog.getByText("Your words", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText("Close in meaning", { exact: true })).toHaveCount(0);
+  // Clear empties the search and returns focus to the search field.
+  await dialog.getByRole("button", { name: "Clear search" }).click();
+  await expect(dialog.getByRole("combobox", { name: "Search" })).toHaveValue("");
+  await expect(dialog.getByRole("combobox", { name: "Search" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Clear search" })).toHaveCount(0);
+  await dialog.getByRole("combobox", { name: "Search" }).fill(word);
+  await expect(dialog.getByRole("option").first()).toContainText(word);
   // Enter used to accept an input-method composition must not open the result.
   await dialog.getByRole("combobox", { name: "Search" }).evaluate((element) => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));

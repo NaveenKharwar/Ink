@@ -33,6 +33,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
   const listId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const listBox = useRef<HTMLDivElement>(null);
   const [before] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
   useEffect(() => {
@@ -62,6 +63,14 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
   const active = results.findIndex((row) => row.id === state.selectedId);
   const searching = state.wordsLoading;
   const closing = state.meaningLoading && !searching;
+
+  const clear = () => {
+    composing.current = false;
+    setQ("");
+    controller.current?.update("");
+    listBox.current?.scrollTo({ top: 0 });
+    input.current?.focus({ preventScroll: true });
+  };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     // Let the input method finish composing before handling Enter, Escape or arrows.
@@ -96,6 +105,11 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
     if (active >= 0) dialog.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
+  // Start each new search at the top of the list.
+  useEffect(() => {
+    listBox.current?.scrollTo({ top: 0 });
+  }, [state.query]);
+
   const optionId = (i: number) => `${listId}-${i}`;
 
   const row = (r: Result, i: number) => (
@@ -107,7 +121,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
       aria-selected={i === active}
       onClick={() => onOpen(r.id)}
       onMouseMove={() => active !== i && controller.current?.select(r.id)}
-      className={`-mx-2 cursor-pointer rounded-md px-2 py-3 text-ink transition-colors duration-150 motion-reduce:transition-none ${i === active ? "bg-row-hover" : "hover:bg-row-hover"}`}
+      className={`-mx-2 scroll-my-2 cursor-pointer rounded-md px-2 py-3 text-ink transition-colors duration-150 motion-reduce:transition-none ${i === active ? "bg-row-hover" : "hover:bg-row-hover"}`}
     >
       {r.titleMatch && <Marked line={r.titleMatch} className="line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]" />}
       <Marked line={r.first} className={r.titleMatch ? "mt-1 line-clamp-2 font-serif text-[0.9375rem] leading-[1.45] text-ink-muted" : "line-clamp-2 font-serif text-[1.0625rem] leading-[1.45]"} />
@@ -127,7 +141,7 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
         onKeyDown={onKeyDown}
         className={`z-50 box-border flex flex-col overflow-hidden bg-surface ${
           wide
-            ? "fixed top-[88px] left-1/2 max-h-[560px] w-[640px] max-w-[calc(100vw-48px)] -translate-x-1/2 rounded-panel border border-line-strong shadow-[var(--shadow-dialog)]"
+            ? "fixed top-[88px] left-1/2 max-h-[min(560px,calc(100dvh-112px))] w-[640px] max-w-[calc(100vw-48px)] -translate-x-1/2 rounded-panel border border-line-strong shadow-[var(--shadow-dialog)]"
             : "fixed inset-0"
         }`}
       >
@@ -150,22 +164,35 @@ export function SearchDialog({ wide, recent, seasonSet, onOpen, onClose }: Props
             spellCheck={false}
             className="min-w-0 grow border-0 bg-transparent font-serif text-[1.0625rem] text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           />
+          {q.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={clear}
+                aria-label="Clear search"
+                className="touch-44 flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-2.5 text-[13px] font-medium text-ink-muted transition-colors duration-150 hover:bg-row-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+              >
+                Clear
+              </button>
+              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-line" />
+            </>
+          )}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="touch-44 flex h-9 w-9 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+            className="touch-44 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-ink transition-colors duration-150 hover:bg-row-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             <CloseIcon />
           </button>
         </div>
-        <FadeScroll className="min-h-0 grow px-[18px] pt-1.5 pb-3">
+        <FadeScroll ref={listBox} scrollbar="visible" fade className="min-h-0 grow overscroll-contain px-[18px] pt-1.5 pb-3">
           <ul id={listId} role="listbox" aria-label="Results" className="m-0 list-none p-0">
             {results.map((r, i) => row(r, i))}
           </ul>
           {searching && <ScreenLoader label="Searching" className="py-10" />}
           {closing && <Loader size={16} label="Looking for close writing" delayMs={300} className="my-4" />}
-          <p role="status" aria-live="polite" className="sr-only">{composing.current ? "" : searching || closing ? "Searching" : state.query ? `${results.length} results` : ""}</p>
+          <p role="status" aria-live="polite" className="sr-only">{composing.current ? "" : searching || closing ? "Searching" : state.query ? (results.length === 1 ? "1 result" : `${results.length} results`) : ""}</p>
           {!composing.current && state.query && !searching && !closing && !results.length && !state.failed && <p className="m-0 pt-2 text-ink-muted">Nothing with those words yet.</p>}
           {state.failed && !closing && <p role="alert" className="m-0 pt-2 text-ink-muted">Search is unavailable. Try again.</p>}
         </FadeScroll>
