@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.18.0](https://github.com/NaveenKharwar/Ink/compare/v0.17.1...v0.18.0) (2026-12-31)
+
+
+### Features
+
+* **memory:** add quiet versioned indexing and blended search ([#179](https://github.com/NaveenKharwar/Ink/issues/179)) ([67d2f56](https://github.com/NaveenKharwar/Ink/commit/67d2f561bd9fc52cb503c3757bc2fb8fa6f13066))
+* **memory:** default to embeddinggemma 2 and remove bge-m3 ([#181](https://github.com/NaveenKharwar/Ink/issues/181)) ([57021ad](https://github.com/NaveenKharwar/Ink/commit/57021ad1b60f61f6d3ddf6de8380684b85672dc6))
+* **memory:** include hinglish in echoes and noticed ([#182](https://github.com/NaveenKharwar/Ink/issues/182)) ([fcab62e](https://github.com/NaveenKharwar/Ink/commit/fcab62eb9e1ad9bda68f065e60e4d3011fbb1201))
+
 ## [0.17.1](https://github.com/NaveenKharwar/Ink/compare/v0.17.0...v0.17.1) (2026-12-30)
 
 
