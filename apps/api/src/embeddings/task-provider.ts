@@ -14,9 +14,11 @@ export function taskEmbeddingProvider(baseUrl: string, configuration: EmbeddingC
   configuration = Object.freeze({ ...configuration });
   if (secret.length < 16 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("Invalid inference connection.");
   const destination = new URL(baseUrl);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(destination.hostname);
+  const host = destination.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const loopback = ["localhost", "127.0.0.1", "::1"].includes(host);
+  const trustedHost = trustedSameHostNames.some((entry) => entry.includes(".") && (host === entry || host.endsWith(`.${entry}`)));
   if (destination.username || destination.password || !isPrivateEmbedder(baseUrl, trustedSameHostNames)
-    || (destination.protocol !== "https:" && !loopback && !trustedSameHostNames.includes(destination.hostname))) throw new Error("Unapproved inference destination.");
+    || (destination.protocol !== "https:" && !loopback && !trustedHost)) throw new Error("Unapproved inference destination.");
   const id = configurationId(configuration);
   const vector = z.custom<number[]>(unitVector);
   const span = z.object({ task: z.enum(["document", "memory"]), start: z.number().int().nonnegative(), end: z.number().int().positive(), vector });

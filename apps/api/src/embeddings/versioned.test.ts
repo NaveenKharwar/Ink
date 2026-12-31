@@ -89,4 +89,5 @@ test("task inference rejects public destinations and unencrypted cross-host tran
     assert.throws(() => taskEmbeddingProvider(url, testConfiguration, "synthetic-secret-123", 5000));
   }
   assert.doesNotThrow(() => taskEmbeddingProvider("http://embedder.ink.internal:8001", testConfiguration, "synthetic-secret-123", 5000, ["embedder.ink.internal"]));
+  assert.doesNotThrow(() => taskEmbeddingProvider("http://embedder.ink.internal:8001", testConfiguration, "synthetic-secret-123", 5000, ["ink.internal"]));
 });
