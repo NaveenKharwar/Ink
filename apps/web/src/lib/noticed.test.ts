@@ -33,4 +33,9 @@ test("the same idea in two languages says which came first", () => {
     noticedSentence({ kind: "crosses", note: hindi, other: { language: "en", createdAt: "2024-03-10T00:00:00Z" } }, "south-asia", "Asia/Kolkata"),
     "You wrote this in English in Spring 2024, and in Hindi in Monsoon 2025."
   );
+  const hinglish = { ...noticed(["Raat bhar tin ki chhat par baarish"]).note, language: "hi-Latn" as const };
+  assert.equal(
+    noticedSentence({ kind: "crosses", note: hinglish, other: { language: "en", createdAt: "2026-03-10T00:00:00Z" } }, "south-asia", "Asia/Kolkata"),
+    "You wrote this in Hinglish in Monsoon 2025, and in English in Spring 2026."
+  );
 });
