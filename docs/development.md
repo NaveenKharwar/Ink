@@ -64,10 +64,10 @@ The embedder turns each piece into a meaning vector, so Echoes and search find w
 cd apps/embedder
 python3.11 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.txt
-.venv/bin/python server.py
+.venv/bin/python gemma_service.py
 ```
 
-The first start downloads the model, about 2 GB. Then set `EMBEDDER_URL=http://127.0.0.1:8001` in `.env`. More in the [embedder README](../apps/embedder/README.md).
+The first start downloads the model, about 1.5 GB. Then set `EMBEDDER_URL=http://127.0.0.1:8001` and `EMBEDDER_SECRET` (16+ characters) in `.env`. More in the [embedder README](../apps/embedder/README.md).
 
 ## 7. Start Ink
 

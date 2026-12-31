@@ -70,6 +70,10 @@ def test_assets_require_checksums_and_reject_extra_files(tmp_path):
     weights.write_bytes(b"synthetic model bytes")
     checksums = {"model.safetensors": hashlib.sha256(weights.read_bytes()).hexdigest()}
     verify_assets(tmp_path, checksums)
+    hf_cache = tmp_path / ".cache" / "huggingface" / "download"
+    hf_cache.mkdir(parents=True)
+    (hf_cache / "model.safetensors.lock").write_text("")
+    verify_assets(tmp_path, checksums)
     (tmp_path / "unverified.py").write_text("pass")
     with pytest.raises(ValueError, match="Unverified"):
         verify_assets(tmp_path, checksums)

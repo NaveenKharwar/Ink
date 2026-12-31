@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "model": "google/embeddinggemma-2",
+  "revision": "f9972ac22e696a105c482202646979e33e4b5a1e",
+  "artifactSha256": "197a32965d4b1105faf060417baa899e193fb73cd401f42ec9295234d5553d79",
+  "runtime": "sentence-transformers/6.3.0;transformers/5.27.1;torch/2.14.0",
+  "dimensions": 768,
+  "pooling": "mean-projection",
+  "normalization": "l2",
+  "precision": "float32",
+  "queryPrompt": "task: search result | query: ",
+  "documentPrompt": "title: {title} | text: ",
+  "memoryPrompt": "task: search result | query: ",
+  "tokenBudget": 512,
+  "overlapTokens": 64,
+  "maxPassages": 32,
+  "maxCharacters": 100000,
+  "includeTitle": true,
+  "aggregation": "passage-max",
+  "eligibilityVersion": 1
+}

@@ -30,6 +30,7 @@ COPY packages/schemas/package.json packages/schemas/
 COPY --from=build /app/packages/schemas/dist packages/schemas/dist
 COPY apps/api/package.json apps/api/
 COPY --from=build /app/apps/api/dist apps/api/dist
+COPY apps/api/config apps/api/config
 COPY apps/api/db/migrations apps/api/db/migrations
 WORKDIR /app/apps/api
 USER node

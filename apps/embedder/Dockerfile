@@ -16,8 +16,8 @@ RUN python -m pip install --no-cache-dir --require-hashes --no-deps -r requireme
  && if [ "$TARGETARCH" = "arm64" ]; then lock=requirements-arm64.txt; else lock=requirements-ci.txt; fi \
  && pip install --no-cache-dir --require-hashes --no-deps -r "$lock" \
  && pip check
-COPY apps/embedder/*.py ./
-# The model (about 2 GB) downloads into /models on the first start; keep it on a volume.
+COPY apps/embedder/*.py apps/embedder/gemma-*.json ./
+# The model (about 1.5 GB) downloads into /models on the first start; keep it on a volume.
 RUN useradd --create-home --uid 10001 embedder && mkdir -p /models && chown embedder /models
 
 # Test stage used by CI (keeps pytest out of the production image).
@@ -34,4 +34,4 @@ USER embedder
 EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=600s \
   CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['EMBEDDER_PORT']+'/health', timeout=4)"
-CMD ["python", "server.py"]
+CMD ["python", "gemma_service.py"]

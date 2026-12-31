@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { canEnableDevAuth, isLoopbackUrl, supabaseDevAuthProvider } from "./account/dev-auth.js";
 import { mailpitMailer, resendMailer, noMailer, terminalMailer } from "./account/mail.js";
 import { pgAccountRepo, supabaseAccountAuth } from "./account/repo.js";
@@ -9,7 +10,7 @@ import { pgDocumentsRepo } from "./documents/repo.js";
 import { supabaseDocumentStore } from "./documents/store.js";
 import { createPool } from "./db.js";
 import { createDiagnostics } from "./diagnostics.js";
-import { fetchEmbedderMetrics, httpEmbeddingProvider } from "./embeddings/http.js";
+import { fetchEmbedderMetrics } from "./embeddings/http.js";
 import { httpErrorReporter, noErrorReporter } from "./error-sink.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
@@ -19,7 +20,6 @@ import { pgPiecesRepo } from "./pieces/repo.js";
 import { pgPicturesRepo } from "./pictures/repo.js";
 import { pgRateLimits } from "./rate-limit.js";
 import { pgRelatedRepo } from "./related/repo.js";
-import { pgMeaningRepo } from "./search/meaning.js";
 import { supabasePictureStore } from "./pictures/store.js";
 import { backlogAlert, pictureBacklog } from "./pictures/backlog.js";
 import { memoryVisitorLimits } from "./visitor-limit.js";
@@ -35,7 +35,8 @@ const onboardingRolloutAt = resolveOnboardingRolloutAt(env);
 const logFile = env.LOG_FILE ?? (env.NODE_ENV === "development" ? "logs/api.log" : undefined);
 const warnings: string[] = [];
 const pool = createPool(env, (message) => warnings.push(message));
-const memorySettings = env.MEMORY_MODE === "gemma" ? await readMemorySettings(env.GEMMA_SETTINGS_FILE!) : null;
+const defaultGemmaSettings = fileURLToPath(new URL("../config/gemma-settings.json", import.meta.url));
+const memorySettings = env.EMBEDDER_URL && env.MEMORY_MODE === "gemma" ? await readMemorySettings(env.GEMMA_SETTINGS_FILE ?? defaultGemmaSettings) : null;
 const targetIndex = memorySettings ? pgVersionedEmbeddings(pool, memorySettings.configuration) : null;
 if (targetIndex) await targetIndex.register();
 const memory = memorySettings && targetIndex ? createMemoryEngine(
@@ -45,12 +46,12 @@ const memory = memorySettings && targetIndex ? createMemoryEngine(
 ) : undefined;
 
 // Meaning vectors are made in the background. Without an embedder nothing is queued and Related uses shared words.
-const embeddings = env.EMBEDDER_URL && env.MEMORY_MODE !== "words"
-  ? await startEmbeddingQueue(pool, pgEmbeddingsRepo(pool), memory ?? httpEmbeddingProvider(env.EMBEDDER_URL, undefined, undefined, env.EMBEDDER_SECRET), { warn: (m) => warnings.push(m) }, env.EMBED_QUIET_SECONDS)
+const embeddings = memory
+  ? await startEmbeddingQueue(pool, pgEmbeddingsRepo(pool), memory, { warn: (m) => warnings.push(m) }, env.EMBED_QUIET_SECONDS)
   : noEmbeddingQueue;
 
-// Search by meaning embeds the typed words as the writer waits, so it runs ahead of the background queue and gives up quickly.
-const meaning = env.EMBEDDER_URL && env.MEMORY_MODE === "bge" ? { repo: pgMeaningRepo(pool), embedder: httpEmbeddingProvider(env.EMBEDDER_URL, undefined, 5_000, env.EMBEDDER_SECRET, "high") } : undefined;
+// Legacy single-vector BGE search is removed; Gemma search runs through `memory`.
+const meaning = undefined;
 
 const development = env.NODE_ENV === "development";
 const appUrl = env.APP_URL ?? (development ? "http://localhost:5173" : null);
@@ -96,7 +97,7 @@ const app = await buildApp({
   palmExperiment,
   documents,
   repo: pgPiecesRepo(pool),
-  related: pgRelatedRepo(pool, env.MEMORY_MODE === "bge"),
+  related: pgRelatedRepo(pool, false),
   pictures: { store: pictureStore, repo: pictureRepo },
   limits: pgRateLimits(pool),
   deletionProtection: env.DELETION_PROXY_IP && env.DELETION_IP_MAX_CLIENTS

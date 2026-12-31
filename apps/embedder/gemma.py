@@ -37,7 +37,12 @@ def verify_assets(directory, checksums):
         if digest.hexdigest() != expected:
             raise ValueError("Model asset checksum mismatch.")
     for path in root.rglob("*"):
-        if path.is_file() and path.relative_to(root).as_posix() not in checksums:
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root)
+        if rel.parts[0] == ".cache" and len(rel.parts) >= 2 and rel.parts[1] == "huggingface":
+            continue
+        if rel.as_posix() not in checksums:
             raise ValueError("Unverified model asset.")
 
 

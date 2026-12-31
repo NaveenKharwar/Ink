@@ -286,11 +286,12 @@ jobs:  # Fast deterministic checks and Git change classification.
       - name: Start the stand-in embedder and the API
         if: steps.gate.outputs.run_full == 'true'
         run: |
-          nohup pnpm --filter @ink/api exec tsx ci/fake-embedder.ts > fake-embedder.log 2>&1 &
+          export EMBEDDER_SECRET="ci-fake-embedder-secret-0123456789"
+          nohup env EMBEDDER_SECRET="$EMBEDDER_SECRET" pnpm --filter @ink/api exec tsx ci/fake-embedder.ts > fake-embedder.log 2>&1 &
           mkdir -p apps/api/logs
           docker run -d --name api --network host --user "$(id -u):$(id -g)" \
             -v "$PWD/apps/api/logs:/app/apps/api/logs" \
-            -e NODE_ENV=development -e EMBEDDER_URL=http://127.0.0.1:8001 -e EMBED_QUIET_SECONDS=1 \
+            -e NODE_ENV=development -e EMBEDDER_URL=http://127.0.0.1:8001 -e EMBEDDER_SECRET="$EMBEDDER_SECRET" -e EMBED_QUIET_SECONDS=1 \
             -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY -e DATABASE_URL \
             ink-api:ci
           for _ in $(seq 1 60); do
@@ -397,11 +398,11 @@ jobs:  # Fast deterministic checks and Git change classification.
         if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.supabase.outcome == 'success' && steps.prepare.outcome == 'success' && steps.bruno.outcome == 'success'
         run: |
           eval "$(supabase status -o env | sed 's/^/export /')"
-          count=$(psql "$DB_URL" -tA -c "select count(*) from public.piece_embeddings")
+          count=$(psql "$DB_URL" -tA -c "select count(distinct piece_id) from public.piece_semantic_passages")
           echo "embeddings: $count"
-          echo "Meaning vectors made during the run: $count. The privacy checks only mean something if there were some." > embeddings.md
+          echo "Pieces with meaning vectors made during the run: $count. The privacy checks only mean something if there were some." > embeddings.md
           if [ "$count" -lt 4 ]; then
-            echo "::error::Embedding regression: expected at least 4 rows in public.piece_embeddings, found $count."
+            echo "::error::Embedding regression: expected at least 4 pieces in public.piece_semantic_passages, found $count."
             exit 1
           fi
 

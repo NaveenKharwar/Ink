@@ -52,7 +52,7 @@ Follow [auth-setup.md](./auth-setup.md), with `http://localhost:8080/set-passwor
 docker compose up -d
 ```
 
-Open `http://localhost:8080` and sign in with your email. On the first start the embedder downloads its model (about 2 GB) into the `models` volume; until it is ready, Ink matches by shared words.
+Open `http://localhost:8080` and sign in with your email. On the first start the embedder downloads its model (about 1.5 GB) into the `models` volume; until it is ready, Ink matches by shared words.
 
 ```bash
 docker compose logs -f
@@ -65,7 +65,7 @@ docker compose down
 | --- | --- | --- |
 | `web` | Caddy serves the built web app and passes `/api` to the API, so both share one address | Port 8080 (`INK_PORT`) |
 | `api` | The API and its background queue | No |
-| `embedder` | Turns each piece into a meaning vector (BGE-M3, on the CPU) | No |
+| `embedder` | Turns each piece into meaning vectors (EmbeddingGemma 2, on the CPU) | No |
 
 Each container has a health check (`docker compose ps` shows it): the API answers `/health`, the embedder answers `/health` once its model is loaded (up to 10 minutes on the first start), and Caddy answers on its admin port.
 

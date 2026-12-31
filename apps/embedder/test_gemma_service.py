@@ -33,7 +33,7 @@ def call(app, payload=None, path="/embed-v2", secret=SECRET, method="POST", leng
 def test_authentication_and_identity():
     app = create_app(Encoder(), SECRET)
     assert call(app, {"task": "query", "texts": ["fixture"]}, secret="wrong")[0] == 401
-    assert call(app, path="/health", method="GET")[1]["configurationId"] == Encoder.configuration_id
+    assert call(app, path="/health", method="GET", secret="")[1]["configurationId"] == Encoder.configuration_id
     assert call(app, {"task": "query", "texts": ["fixture"]})[0] == 200
     assert call(app, path="/embed")[0] == 404
 
