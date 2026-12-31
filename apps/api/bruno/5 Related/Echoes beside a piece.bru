@@ -15,13 +15,20 @@ auth:bearer {
 }
 
 script:pre-request {
-  // Meaning vectors are made in the background a moment after a save. Wait until both pieces have theirs
-  // (asked of the database directly), so the lists below are ranked by meaning and not by the shared-words
-  // fallback, and an empty list cannot pass for the wrong reason.
+  // Short drafts under 24 words are excluded from memory until finished. Mark the second short test piece
+  // finished so both pieces are eligible, then wait until both have their background meaning vectors.
+  const baseUrl = bru.interpolate("{{baseUrl}}");
+  const token = bru.interpolate("{{token}}");
   const ids = [bru.interpolate("{{pieceId}}"), bru.interpolate("{{otherPieceId}}")];
+  await bru.sendRequest({
+    method: "PATCH",
+    url: baseUrl + "/api/pieces/" + ids[1],
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    data: { status: "finished" }
+  });
   const key = bru.getProcessEnv("SUPABASE_SERVICE_ROLE_KEY");
   let ready = false;
-  const deadline = Date.now() + 40000;
+  const deadline = Date.now() + 60000;
   while (!ready && Date.now() < deadline) {
     try {
       const found = await bru.sendRequest({
