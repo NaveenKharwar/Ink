@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/NaveenKharwar/Ink/compare/v0.18.0...v0.18.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **api:** allow trusted private suffix hosts for embedder ([#183](https://github.com/NaveenKharwar/Ink/issues/183)) ([99cc595](https://github.com/NaveenKharwar/Ink/commit/99cc5959bb5d3dd432040189cbc819000a3b93b2))
+
 ## [0.18.0](https://github.com/NaveenKharwar/Ink/compare/v0.17.1...v0.18.0) (2026-12-31)
 
 
