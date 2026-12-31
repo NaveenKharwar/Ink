@@ -25,6 +25,24 @@ tests {
     const words = JSON.stringify(res.body.items.map((item) => item.id));
     expect(res.body.close.some((item) => words.includes(item.id))).to.equal(false);
   });
+  test("search responses cannot be cached", () => {
+    expect(res.getHeader("cache-control")).to.equal("no-store");
+  });
+  test("a blended response contains each piece once and carries valid source offsets", () => {
+    if (res.body.blended === undefined) return;
+    expect(res.body.blended).to.be.an("array");
+    const ids = res.body.blended.map((item) => item.id);
+    expect(new Set(ids).size).to.equal(ids.length);
+    res.body.blended.forEach((item) => {
+      if (item.evidence === undefined) return;
+      expect(Number.isInteger(item.evidence.start)).to.equal(true);
+      expect(item.evidence.start).to.be.at.least(0);
+      expect(Number.isInteger(item.evidence.end)).to.equal(true);
+      expect(item.evidence.end).to.be.greaterThan(item.evidence.start);
+      expect(item.evidence.end - item.evidence.start).to.equal(item.firstLine.text.length);
+      expect(item.evidence.revision).to.match(/^[0-9]+$/);
+    });
+  });
 }
 
 docs {

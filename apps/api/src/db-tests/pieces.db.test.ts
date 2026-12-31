@@ -43,6 +43,21 @@ test("two devices' syncs merge, and a repeated sync changes nothing", async () =
   assert.ok(once?.includes("first line") && once.includes("second device line"));
 });
 
+test("a finished piece keeps its eligibility on a retry but actual writing reopens it", async () => {
+  const user = await writer();
+  const id = randomUUID();
+  const update = pieceUpdate([["Synthetic short text"]]);
+  await repo.sync(user, id, { update, stateVector: new Uint8Array([0]) });
+  await repo.update(user, id, { status: "finished" });
+  const before = (await db.query("select memory_revision, memory_changed_at::text from pieces where id = $1", [id])).rows[0];
+  await repo.sync(user, id, { update, stateVector: new Uint8Array([0]) });
+  assert.equal((await repo.get(user, id))?.status, "finished");
+  assert.deepEqual((await db.query("select memory_revision, memory_changed_at::text from pieces where id = $1", [id])).rows[0], before);
+  await repo.sync(user, id, { update: pieceUpdate([["Synthetic further writing"]]), stateVector: new Uint8Array([0]) });
+  assert.equal((await repo.get(user, id))?.status, "draft");
+  assert.notEqual((await db.query("select memory_revision from pieces where id = $1", [id])).rows[0].memory_revision, before.memory_revision);
+});
+
 test("search finds the writer's own words, never another writer's", async () => {
   const [asha, ravi] = [await writer(), await writer()];
   const mine = await piece(asha, [["A heron waits by the canal"]]);

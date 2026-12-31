@@ -51,7 +51,7 @@ const toCandidate = (row: Row): Candidate => ({
   shownFor: row.shown_for ?? null
 });
 
-export function pgRelatedRepo(db: pg.Pool): RelatedRepo {
+export function pgRelatedRepo(db: pg.Pool, useVectors = true): RelatedRepo {
   const bothAreTheirs = async (userId: string, a: string, b: string) => {
     if (a === b) return false;
     const { rows } = await db.query<{ n: string }>("select count(*) as n from pieces where user_id = $1 and id = any($2::uuid[])", [
@@ -88,8 +88,8 @@ export function pgRelatedRepo(db: pg.Pool): RelatedRepo {
                   f.shown_at, f.shown_for
            from pieces p
            left join forgotten_shown f on f.piece_id = p.id and f.user_id = $1
-           left join piece_embeddings e on e.piece_id = p.id and e.user_id = $1
-           left join piece_embeddings c on c.piece_id = $2 and c.user_id = $1
+            left join piece_embeddings e on $4::boolean and e.piece_id = p.id and e.user_id = $1
+            left join piece_embeddings c on $4::boolean and c.piece_id = $2 and c.user_id = $1
            where p.user_id = $1 and p.id <> $2 and p.include_in_memory and p.language is distinct from 'hi-Latn' and btrim(p.text) <> ''
              and not exists (
                select 1 from related_dismissals d where d.user_id = $1 and d.piece_id = $2 and d.other_id = p.id
@@ -101,7 +101,7 @@ export function pgRelatedRepo(db: pg.Pool): RelatedRepo {
          union
          select * from closest
          order by updated_at desc, id desc`,
-        [userId, pieceId, CANDIDATE_LIMIT]
+        [userId, pieceId, CANDIDATE_LIMIT, useVectors]
       );
       return { current, others: rows.map(toCandidate), keptOut: false };
     },

@@ -21,6 +21,10 @@ import type { EmbeddingQueue } from "../embeddings/queue.js";
 import { MIN_CLOSE_SIMILARITY, type Meaning } from "../search/meaning.js";
 import type { PiecesRepo } from "./repo.js";
 import { tooMany, type RateLimits } from "../rate-limit.js";
+import type { MemoryEngine } from "../memory/runtime.js";
+import { blendSearch } from "../search/blend.js";
+import { exactPassage } from "../embeddings/passages.js";
+import { memoryEligible } from "../embeddings/eligibility.js";
 
 const idParams = z.object({ id: z.string().uuid() });
 const versionParams = z.object({ id: z.string().uuid(), versionId: z.string().uuid() });
@@ -57,7 +61,7 @@ const CLOSE_LIMIT = 5;
 
 const notFound = (reply: FastifyReply) => reply.code(404).send({ error: "not_found", message: "This piece doesn't exist." });
 
-export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embeddings: EmbeddingQueue, limits: RateLimits, meaning?: Meaning) {
+export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embeddings: EmbeddingQueue, limits: RateLimits, meaning?: Meaning, memory?: MemoryEngine) {
 
   // Writing goes through here: the piece is created by its first sync, and two devices'
   // edits merge (Yjs), so neither overwrites the other.
@@ -138,13 +142,51 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     // Nothing holds the words as typed: look again allowing a typo ("moonlihgt" finds "moonlight").
     const typed = rows.length === 0 && words.even.length > 0;
     if (typed) rows = await nearest(await repo.nearPool(request.userId, NEAR_POOL), words, SEARCH_LIMIT);
+    const wordResults: SearchResponse["items"] = rows.map(({ id, title, text, language, style, isFragment, createdAt, updatedAt }) => {
+      const markedTitle = title ? (typed ? markNearLine(title, words) : markLine(title, words, isLoose(language))) : null;
+      return {
+        id, language, style, isFragment, createdAt, updatedAt,
+        titleMatch: markedTitle?.marks.length ? excerpt(markedTitle) : null,
+        ...(typed ? describeNear(text, words) : describeMatch(text, query.data.q, isLoose(language)))
+      };
+    });
 
     // Without an embedder, or when it can't be reached, the writer just gets the words. The words
     // are quick and meaning is not (it waits for the embedder), so the dialog can ask for each alone:
     // `part=words` skips meaning, `part=close` leaves the words out of the answer (they are still
     // looked up, to keep them out of the close pieces).
     let close: SearchResponse["close"] = [];
-    if (meaning && words.even.length && query.data.part !== "words") {
+    let blended: SearchResponse["blended"];
+    if (memory && query.data.part !== "words") {
+      const gone = new AbortController();
+      reply.raw.once("close", () => { if (!reply.raw.writableEnded) gone.abort(); });
+      try {
+        const matches = await memory.search(request.userId, query.data.q, gone.signal);
+        const semantic = new Map<string, SearchResponse["items"][number]>();
+        const evidence = [];
+        for (const match of matches) {
+          const own = await repo.get(request.userId, match.piece.id);
+          if (!own || !memoryEligible(own) || own.updatedAt !== match.piece.updatedAt || exactPassage(own.text, match.evidence) !== match.evidence.text) continue;
+          const { id, language, style, isFragment, createdAt, updatedAt } = own;
+          evidence.push(match.evidence);
+          semantic.set(id, {
+            id, language, style, isFragment, createdAt, updatedAt, firstLine: { text: match.evidence.text, marks: [] }, match: null,
+            titleMatch: wordResults.find((row) => row.id === id)?.titleMatch ?? null,
+            evidence: { start: match.evidence.start, end: match.evidence.end, revision: match.evidence.revision }
+          });
+        }
+        const lexical = new Map(wordResults.map((row) => [row.id, row]));
+        const ranking = blendSearch(wordResults.map((row) => row.id), evidence, memory.fusion);
+        blended = ranking.flatMap((hit) => {
+          const row = semantic.get(hit.id) ?? lexical.get(hit.id);
+          return row ? [row] : [];
+        });
+        close = blended.filter((row) => !lexical.has(row.id));
+      } catch {
+        request.log.warn("Search by meaning is unavailable; answering with words only.");
+        blended = wordResults;
+      }
+    } else if (meaning && words.even.length && query.data.part !== "words") {
       try {
         // A search the writer has moved on from (the dialog drops it) stops waiting for the embedder.
         const gone = new AbortController();
@@ -160,20 +202,11 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     }
 
     const response: SearchResponse = {
-      items:
-        query.data.part === "close"
-          ? []
-          : rows.map(({ id, title, text, language, style, isFragment, createdAt, updatedAt }) => {
-              const markedTitle = title ? (typed ? markNearLine(title, words) : markLine(title, words, isLoose(language))) : null;
-              return {
-                id, language, style, isFragment, createdAt, updatedAt,
-                titleMatch: markedTitle?.marks.length ? excerpt(markedTitle) : null,
-                ...(typed ? describeNear(text, words) : describeMatch(text, query.data.q, isLoose(language)))
-              };
-            }),
-      close
+      items: query.data.part === "close" ? [] : wordResults,
+      close,
+      ...(blended ? { blended } : {})
     };
-    return response;
+    return reply.header("Cache-Control", "no-store").send(response);
   });
 
   app.get("/api/pieces/:id", async (request, reply) => {

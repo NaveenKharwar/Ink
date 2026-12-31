@@ -16,6 +16,33 @@ const metricsSchema = z.object({
 
 export type EmbedPriority = "high" | "normal";
 
+export async function embeddingJson(response: Response): Promise<unknown> {
+  const maximum = 8_000_000;
+  if (Number(response.headers.get("content-length")) > maximum) {
+    await response.body?.cancel();
+    throw new Error("Invalid inference response size.");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Empty inference response.");
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > maximum) {
+        await reader.cancel();
+        throw new Error("Invalid inference response size.");
+      }
+      chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /** Calls the embedder service (apps/embedder). */
 export function httpEmbeddingProvider(
   baseUrl: string,
@@ -32,15 +59,33 @@ export function httpEmbeddingProvider(
       if (secret) headers["X-Embedder-Secret"] = secret;
       if (priority === "high") headers["X-Embedder-Priority"] = "high";
       if (requestId) headers["X-Request-Id"] = requestId;
-      const res = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ texts }),
-        signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs)
-      });
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          redirect: "error",
+          headers,
+          body: JSON.stringify({ texts }),
+          signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs)
+        });
+      } catch {
+        throw new Error("Embedder request failed.");
+      }
       if (!res.ok) throw new Error(`Embedder answered ${res.status}.`);
-      const { vectors } = responseSchema.parse(await res.json());
+      let payload: unknown;
+      try {
+        payload = await embeddingJson(res);
+      } catch {
+        throw new Error("Embedder returned an invalid response.");
+      }
+      const parsed = responseSchema.safeParse(payload);
+      if (!parsed.success) throw new Error("Embedder returned an invalid response.");
+      const { vectors, model: returnedModel } = parsed.data;
+      if (returnedModel !== model) throw new Error("Embedder configuration mismatch.");
       if (vectors.length !== texts.length) throw new Error("Embedder returned the wrong number of vectors.");
+      if (vectors.some((vector) => vector.some((value) => !Number.isFinite(value)) || Math.abs(Math.hypot(...vector) - 1) > 0.01)) {
+        throw new Error("Embedder returned an invalid unit vector.");
+      }
       return vectors;
     }
   };
@@ -56,7 +101,7 @@ export async function fetchEmbedderMetrics(
   const headers: Record<string, string> = {};
   if (secret) headers["X-Embedder-Secret"] = secret;
   try {
-    const res = await fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { method: "GET", redirect: "error", headers, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
     const parsed = metricsSchema.safeParse(await res.json());
     if (!parsed.success) return null;

@@ -21,6 +21,7 @@ import { applyRestoredVersion, mergeYdoc } from "./merge.js";
 import { hasVersionableContent, versionContentHash } from "./versions.js";
 import type { PiecesRepo } from "./repo.js";
 import { decodeCursor, encodeCursor } from "./routes.js";
+import type { MemoryEngine, SemanticMatch } from "../memory/runtime.js";
 
 const ASHA = "11111111-1111-4111-8111-111111111111";
 const RAVI = "22222222-2222-4222-8222-222222222222";
@@ -210,6 +211,67 @@ function device() {
   };
 }
 type Device = ReturnType<typeof device>;
+
+test("target search blends once, validates source excerpts and keeps private word fallback", async () => {
+  const repo = memoryRepo();
+  const add = async (userId: string, text: string) => {
+    const client = device(), id = randomUUID();
+    client.write([text]);
+    await repo.sync(userId, id, { update: Y.encodeStateAsUpdate(client.ydoc), stateVector: new Uint8Array([0]) });
+    await repo.update(userId, id, { status: "finished" });
+    return (await repo.get(userId, id))!;
+  };
+  const lexical = await add(ASHA, "remembered words beside a river");
+  const meaning = await add(ASHA, "Synthetic source\nदूर बहती नदी");
+  const foreign = await add(RAVI, "Synthetic foreign private passage");
+  const match = (piece: Piece): SemanticMatch => ({
+    piece, evidence: { pieceId: piece.id, revision: "1", start: 0, end: piece.text.length, text: piece.text, similarity: 0.99 }
+  });
+  let results = [match(meaning), match(lexical), match(foreign)], calls = 0, broken = false;
+  const memory: MemoryEngine = {
+    fusion: { lexicalWeight: 1, semanticWeight: 2, rankOffset: 10, semanticMinimum: 0.9 },
+    search: async (userId) => {
+      assert.equal(userId, ASHA);
+      calls++;
+      if (broken) throw new Error("private payload");
+      return results;
+    },
+    related: async () => null, noticed: async () => null,
+    processPiece: async () => { throw new Error("reads must not index"); },
+    findStale: async () => []
+  };
+  const app = await buildApp({
+    repo, related: memoryRelatedRepo(repo), pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() }, verify, memory
+  });
+  try {
+    const url = "/api/search?q=remembered";
+    const headers = { authorization: `Bearer token-${ASHA}` };
+    assert.equal((await app.inject({ method: "GET", url })).statusCode, 401);
+    assert.equal(calls, 0);
+    const words = await app.inject({ method: "GET", url: `${url}&part=words`, headers });
+    assert.deepEqual(words.json().items.map((row: { id: string }) => row.id), [lexical.id]);
+    assert.equal(calls, 0);
+    const response = await app.inject({ method: "GET", url, headers });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    const blended = response.json().blended;
+    assert.equal(blended.length, 2);
+    assert.equal(new Set(blended.map((row: { id: string }) => row.id)).size, 2);
+    assert.ok(!response.body.includes(foreign.text));
+    assert.equal(blended.find((row: { id: string }) => row.id === meaning.id).firstLine.text, meaning.text);
+    results = [{ ...match(meaning), evidence: { ...match(meaning).evidence, text: "not the source" } }];
+    assert.deepEqual((await app.inject({ method: "GET", url, headers })).json().blended.map((row: { id: string }) => row.id), [lexical.id]);
+    await repo.update(ASHA, meaning.id, { includeInMemory: false });
+    results = [match(meaning)];
+    assert.deepEqual((await app.inject({ method: "GET", url, headers })).json().close, []);
+    broken = true;
+    const fallback = await app.inject({ method: "GET", url, headers });
+    assert.deepEqual(fallback.json().blended.map((row: { id: string }) => row.id), [lexical.id]);
+    assert.ok(!fallback.body.includes("private payload"));
+  } finally {
+    await app.close();
+  }
+});
 
 async function setup(repo: PiecesRepo = memoryRepo(), embedder: EmbeddingProvider = fakeEmbeddingProvider(), queue?: EmbeddingQueue) {
   const queued: string[] = [];

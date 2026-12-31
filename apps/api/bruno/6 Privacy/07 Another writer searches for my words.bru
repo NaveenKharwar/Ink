@@ -27,6 +27,11 @@ tests {
     [expect(bru.interpolate("{{pieceId}}")).to.have.length(36), expect(body).to.not.include(bru.interpolate("{{pieceId}}"))];
     [expect(bru.interpolate("{{otherPieceId}}")).to.have.length(36), expect(body).to.not.include(bru.interpolate("{{otherPieceId}}"))];
   });
+  test("blended results preserve the second writer's positive control and cannot be cached", () => {
+    expect(res.getHeader("cache-control")).to.equal("no-store");
+    if (res.body.blended === undefined) return;
+    expect(res.body.blended.map((item) => item.id)).to.include(bru.interpolate("{{secondPieceId}}"));
+  });
 }
 
 docs {

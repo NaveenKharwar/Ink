@@ -20,7 +20,7 @@ createServer(async (req, res) => {
   try {
     const { texts } = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { texts: string[] };
     const vectors = await provider.embed(texts);
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ model: provider.model, vectors }));
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ model: "BAAI/bge-m3", vectors }));
   } catch {
     res.writeHead(400).end();
   }

@@ -132,6 +132,8 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await expect(dialog.getByRole("option").first()).toContainText(word);
   await expect(dialog.getByRole("option").first()).toContainText(line);
   await expect(dialog.getByRole("option").first().locator("mark")).toHaveText(word);
+  await expect(dialog.getByText("Your words", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("Close in meaning", { exact: true })).toHaveCount(0);
   // Enter used to accept an input-method composition must not open the result.
   await dialog.getByRole("combobox", { name: "Search" }).evaluate((element) => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
