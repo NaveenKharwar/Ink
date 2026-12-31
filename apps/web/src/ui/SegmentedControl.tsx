@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => {
               if (!active) onChange(option.value);
             }}
-            className={`ink-segmented-option relative z-10 min-h-7 cursor-pointer rounded-full border-0 bg-transparent px-3 py-0.5 text-center text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none ${
+            className={`ink-segmented-option touch-44 relative z-10 min-h-7 cursor-pointer rounded-full border-0 bg-transparent px-3 py-0.5 text-center text-[12.5px] font-medium whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none ${
               active ? "text-ink" : "text-ink-muted hover:text-ink"
             } ${focus}`}
           >

@@ -1440,11 +1440,36 @@ body::before {
   }
 }
 
+@keyframes ink-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ink-search-bar-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ink-search-panel-in {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.ink-scrim-enter {
+  animation: ink-scrim-in 180ms var(--motion-ease) both;
+}
+.ink-search-bar-enter {
+  animation: ink-search-bar-in var(--motion-layout) var(--motion-ease) both;
+}
+.ink-search-panel-enter {
+  animation: ink-search-panel-in 240ms var(--motion-ease) 25ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ink-step-enter,
   .ink-stage-enter,
   .ink-otp-digit,
-  .ink-otp-caret {
+  .ink-otp-caret,
+  .ink-scrim-enter,
+  .ink-search-bar-enter,
+  .ink-search-panel-enter {
     animation: none;
   }
   .ink-door-google,

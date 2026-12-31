@@ -15,6 +15,7 @@ export function createSearchController<Row extends { id: string }>(
   timers = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) },
   recent: Row[] = []
 ) {
+  let recentRows = [...recent];
   let state: SearchState<Row> = { query: "", rows: [], selectedId: null, wordsLoading: false, meaningLoading: false, failed: false };
   let generation = 0, disposed = false, firstResults = true;
   let abort: AbortController | null = null;
@@ -43,7 +44,7 @@ export function createSearchController<Row extends { id: string }>(
       abort = controller;
       const current = () => !disposed && generation === own && !controller.signal.aborted;
       const typed = query.trim();
-      state = { query: typed, rows: typed ? [] : [...recent], selectedId: typed ? null : recent[0]?.id ?? null, wordsLoading: !!typed && !composing, meaningLoading: !!typed && !composing, failed: false };
+      state = { query: typed, rows: typed ? [] : [...recentRows], selectedId: typed ? null : recentRows[0]?.id ?? null, wordsLoading: !!typed && !composing, meaningLoading: !!typed && !composing, failed: false };
       emit();
       if (!typed || composing) return;
       let combined = false;
@@ -87,6 +88,16 @@ export function createSearchController<Row extends { id: string }>(
       firstResults = false;
       const index = state.rows.findIndex((row) => row.id === state.selectedId);
       state.selectedId = state.rows[index < 0 ? (direction === 1 ? 0 : state.rows.length - 1) : (index + direction + state.rows.length) % state.rows.length]!.id;
+      emit();
+    },
+    setRecent(next: Row[]) {
+      if (disposed) return;
+      recentRows = [...next];
+      if (state.query) return;
+      state.rows = [...recentRows];
+      if (!state.rows.some((row) => row.id === state.selectedId)) {
+        state.selectedId = state.rows[0]?.id ?? null;
+      }
       emit();
     },
     dispose() { disposed = true; cancel(); }

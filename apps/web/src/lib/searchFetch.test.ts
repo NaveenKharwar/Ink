@@ -119,3 +119,20 @@ test("recent pieces and legacy responses retain navigation and deduplicate", asy
   assert.deepEqual(f.state().rows.map((row) => row.id), ["word", "meaning"]);
   f.controller.dispose();
 });
+
+test("setRecent populates an empty search opened before the library loads without interrupting typed queries", async () => {
+  const f = fixture([]);
+  f.controller.update("");
+  assert.deepEqual(f.state().rows, []);
+  f.controller.setRecent([{ id: "r1" }, { id: "r2" }]);
+  assert.deepEqual(f.state().rows.map((row) => row.id), ["r1", "r2"]);
+  assert.equal(f.state().selectedId, "r1");
+  f.controller.update("rain");
+  f.calls[0]!.answer.resolve({ items: [{ id: "hit" }], close: [] });
+  await flush();
+  f.controller.setRecent([{ id: "r3" }]);
+  assert.deepEqual(f.state().rows.map((row) => row.id), ["hit"]);
+  f.controller.update("");
+  assert.deepEqual(f.state().rows.map((row) => row.id), ["r3"]);
+  f.controller.dispose();
+});

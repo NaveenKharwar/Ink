@@ -149,6 +149,7 @@ export type SearchQuery = z.infer<typeof searchQuery>;
 /** A line of the writer's own words, with the found words marked as [start, end) offsets. */
 export type MarkedLine = { text: string; marks: [number, number][] };
 export type SearchResult = Pick<Piece, "id" | "language" | "style" | "isFragment" | "createdAt" | "updatedAt"> & {
+  status?: PieceStatus;
   evidence?: { start: number; end: number; revision: string };
   firstLine: MarkedLine;
   /** Title when it contains a searched word. */

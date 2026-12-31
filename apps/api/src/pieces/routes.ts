@@ -142,10 +142,10 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
     // Nothing holds the words as typed: look again allowing a typo ("moonlihgt" finds "moonlight").
     const typed = rows.length === 0 && words.even.length > 0;
     if (typed) rows = await nearest(await repo.nearPool(request.userId, NEAR_POOL), words, SEARCH_LIMIT);
-    const wordResults: SearchResponse["items"] = rows.map(({ id, title, text, language, style, isFragment, createdAt, updatedAt }) => {
+    const wordResults: SearchResponse["items"] = rows.map(({ id, title, text, language, style, status, isFragment, createdAt, updatedAt }) => {
       const markedTitle = title ? (typed ? markNearLine(title, words) : markLine(title, words, isLoose(language))) : null;
       return {
-        id, language, style, isFragment, createdAt, updatedAt,
+        id, language, style, status, isFragment, createdAt, updatedAt,
         titleMatch: markedTitle?.marks.length ? excerpt(markedTitle) : null,
         ...(typed ? describeNear(text, words) : describeMatch(text, query.data.q, isLoose(language)))
       };
@@ -167,10 +167,10 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
         for (const match of matches) {
           const own = await repo.get(request.userId, match.piece.id);
           if (!own || !memoryEligible(own) || own.updatedAt !== match.piece.updatedAt || exactPassage(own.text, match.evidence) !== match.evidence.text) continue;
-          const { id, language, style, isFragment, createdAt, updatedAt } = own;
+          const { id, language, style, status, isFragment, createdAt, updatedAt } = own;
           evidence.push(match.evidence);
           semantic.set(id, {
-            id, language, style, isFragment, createdAt, updatedAt, firstLine: { text: match.evidence.text, marks: [] }, match: null,
+            id, language, style, status, isFragment, createdAt, updatedAt, firstLine: { text: match.evidence.text, marks: [] }, match: null,
             titleMatch: wordResults.find((row) => row.id === id)?.titleMatch ?? null,
             evidence: { start: match.evidence.start, end: match.evidence.end, revision: match.evidence.revision }
           });
