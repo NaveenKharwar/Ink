@@ -181,8 +181,13 @@ test("a writer signs in, saves and reopens writing by keyboard at 320 CSS pixels
     const query = search.getByRole("combobox", { name: "Search" });
     const close = search.getByRole("button", { name: "Close search" });
     await expect(query).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(query).toBeFocused();
+    // Shift+Tab from the first control wraps to the last focusable control inside the dialog.
+    await page.keyboard.press("Shift+Tab");
+    await expect(search.locator("input, button").last()).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(query).toBeFocused();
     await page.keyboard.insertText(word);
