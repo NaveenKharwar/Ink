@@ -4,12 +4,7 @@ The limits below describe the current search settings.
 
 Search (Cmd+K) looks through the signed-in writer's own pieces and nothing else. Every query is scoped to the writer in the database, and pieces the writer keeps out of memory are never searched by meaning.
 
-Results come in two groups, in this order, each under its own bar ("Your words", "Close in meaning"):
-
-1. **Words**: pieces that contain what was typed.
-2. **Close in meaning**: pieces that do not contain those words but are about the same thing.
-
-A piece is never in both groups. Ink never explains why a piece is close, so there are no reason lines, scores or percentages in the interface.
+Results appear in one blended list, strongest match first, with duplicates removed. Ink never explains why a piece is close, so there are no reason lines, scores or percentages in the interface.
 
 ## 1. Words
 
@@ -18,7 +13,7 @@ Code: `apps/api/src/pieces/fold.ts`, `apps/api/src/pieces/repo.ts`, `apps/api/sr
 - Every piece has a search copy (its title and text) that is rewritten on every save, so search never reads the editor document.
 - A piece matches when it contains **every** typed word. Part of a word counts, so "new" matches "renew" and "knew". At most 12 words and 200 characters are read from the query.
 - Matching runs in PostgreSQL with PGroonga. Typed text is escaped, so nothing the writer types is read as query syntax.
-- At most 20 results (`SEARCH_LIMIT`), best match first. The dialog shows the first 4 (`WORDS_SHOWN`) and a "Show N more" link for the rest, so the meaning group below always stays on screen. Each result's meta line gives its season, and its style only when it is not a Poem, for example "Winter 2025" for a poem and "Winter 2025 · Story" for a story (a piece without a style is a Poem). The result shows the piece's first line and, when the words are on a later line, that line too, with the found words marked.
+- At most 20 word results (`SEARCH_LIMIT`), best match first. Each result's meta line gives its season, and its style only when it is not a Poem, for example "Winter 2025" for a poem and "Winter 2025 · Story" for a story (a piece without a style is a Poem). The result shows the piece's first line and, when the words are on a later line, that line too, with the found words marked.
 
 ### Spelling: exact or loose
 
@@ -42,9 +37,9 @@ When the exact words find nothing, search looks once more and forgives a typo, s
 - It goes through the writer's own pieces in memory (the 1,000 most recently edited, `NEAR_POOL`), so it needs no index or database change.
 - Every typed word must still be there. A word of 4 to 7 letters may be one mistake away from a word in the piece, a word of 8 or more may be two. A mistake is a wrong, missing or extra letter, or two neighbouring letters swapped. Words under 4 letters are never guessed at.
 - Fewest mistakes first, then the most recently edited. At most 20 results, shown and marked like any other words result.
-- The meaning group excludes pieces that appear in the words group.
+- Results from typos blend into the same list without duplicates.
 
-## 2. Close in meaning
+## 2. Semantic matches
 
 Code: `apps/api/src/search/blend.ts`, `apps/api/src/pieces/routes.ts`, `apps/api/src/embeddings/`, `apps/api/src/memory/`, `apps/embedder/`.
 

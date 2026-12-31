@@ -82,7 +82,7 @@ docker compose up -d
 
 For your Supabase project managed by Ink's repository migrator, run `docker compose run --rm api node dist/scripts/migrate.js` before `docker compose up -d` when the release notes require migrations. Release notes state whether a migration or manual action affects rollback.
 
-For EmbeddingGemma 2 (migrations `0024`–`0026`), the API automatically queues existing eligible pieces into `piece_semantic_passages` in the background (up to 50 pieces per 15-minute sweep, after each piece has been quiet for 30 seconds) once the embedder container reports healthy. No separate backfill command is required.
+Once the embedder container reports healthy, the API queues unindexed eligible pieces into `piece_semantic_passages` in the background (up to 50 pieces per 15-minute sweep, after each piece stays quiet for 30 seconds).
 
 ## On a server
 
