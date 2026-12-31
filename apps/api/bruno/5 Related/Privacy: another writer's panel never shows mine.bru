@@ -35,10 +35,10 @@ script:pre-request {
     try {
       const found = await bru.sendRequest({
         method: "GET",
-        url: bru.getProcessEnv("SUPABASE_URL") + "/rest/v1/piece_embeddings?select=piece_id&piece_id=in.(" + ids.join(",") + ")",
+        url: bru.getProcessEnv("SUPABASE_URL") + "/rest/v1/piece_semantic_passages?select=piece_id&piece_id=in.(" + ids.join(",") + ")",
         headers: { apikey: key, Authorization: "Bearer " + key }
       });
-      ready = Array.isArray(found.data) && found.data.length === ids.length;
+      ready = Array.isArray(found.data) && new Set(found.data.map((row) => row.piece_id)).size === ids.length;
     } catch (error) {
       // not reachable yet: look again
     }

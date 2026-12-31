@@ -64,10 +64,10 @@ The embedder turns each piece into a meaning vector, so Echoes and search find w
 cd apps/embedder
 python3.11 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.txt
-.venv/bin/python server.py
+.venv/bin/python gemma_service.py
 ```
 
-The first start downloads the model, about 2 GB. Then set `EMBEDDER_URL=http://127.0.0.1:8001` in `.env`. More in the [embedder README](../apps/embedder/README.md).
+The first start downloads the model, about 1.5 GB. Then set `EMBEDDER_URL=http://127.0.0.1:8001` and `EMBEDDER_SECRET` (16+ characters) in `.env`. More in the [embedder README](../apps/embedder/README.md).
 
 ## 7. Start Ink
 
@@ -138,6 +138,6 @@ Every API response includes an opaque `X-Request-Id` header, which the web clien
 
 Setting `LOG_FILE` writes structured JSON logs with size-based rotation (`LOG_MAX_BYTES` defaults to 10 MiB; `LOG_MAX_FILES` defaults to 5). The logger strips authorization headers, cookies, request bodies, emails, tokens, and UUIDs before writing.
 
-Setting `METRICS_SECRET` (16 or more characters) mounts `GET /api/internal/metrics`. Callers must send the matching `X-Metrics-Secret` header, and responses carry `Cache-Control: no-store`. The JSON snapshot includes process uptime and memory, request and status totals, per-route-pattern p50/p95/max latencies, 5xx error codes, pg-boss embedding queue depth, and embedder `GET /metrics` counts (`rss_mb`, `in_flight`, `waiting_high`, `waiting_normal`, gated by `X-Embedder-Secret` when `EMBEDDER_SECRET` is set). Setting `LOG_METRICS_INTERVAL_SECONDS` writes periodic numeric summaries to the API log.
+Setting `METRICS_SECRET` (16 or more characters) mounts `GET /api/internal/metrics`. Callers must send the matching `X-Metrics-Secret` header, and responses carry `Cache-Control: no-store`. The JSON snapshot includes process uptime and memory, request and status totals, per-route-pattern p50/p95/max latencies, 5xx error codes, and pg-boss embedding queue depth. Setting `LOG_METRICS_INTERVAL_SECONDS` writes periodic numeric summaries to the API log.
 
 Setting `ERROR_REPORT_DSN` to a Sentry-compatible or GlitchTip DSN sends scrubbed 5xx envelopes with the route pattern, HTTP status, error code, scrubbed message, request ID, and file/line stack frames. Reporting uses plain HTTP with no external SDK and ignores delivery failures so requests keep working.

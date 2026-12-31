@@ -52,7 +52,7 @@ Follow [auth-setup.md](./auth-setup.md), with `http://localhost:8080/set-passwor
 docker compose up -d
 ```
 
-Open `http://localhost:8080` and sign in with your email. On the first start the embedder downloads its model (about 2 GB) into the `models` volume; until it is ready, Ink matches by shared words.
+Open `http://localhost:8080` and sign in with your email. On the first start the embedder downloads its model (about 1.5 GB) into the `models` volume; until it is ready, Ink matches by shared words.
 
 ```bash
 docker compose logs -f
@@ -65,7 +65,7 @@ docker compose down
 | --- | --- | --- |
 | `web` | Caddy serves the built web app and passes `/api` to the API, so both share one address | Port 8080 (`INK_PORT`) |
 | `api` | The API and its background queue | No |
-| `embedder` | Turns each piece into a meaning vector (BGE-M3, on the CPU) | No |
+| `embedder` | Turns each piece into meaning vectors (EmbeddingGemma 2, on the CPU) | No |
 
 Each container has a health check (`docker compose ps` shows it): the API answers `/health`, the embedder answers `/health` once its model is loaded (up to 10 minutes on the first start), and Caddy answers on its admin port.
 
@@ -82,8 +82,10 @@ docker compose up -d
 
 For your Supabase project managed by Ink's repository migrator, run `docker compose run --rm api node dist/scripts/migrate.js` before `docker compose up -d` when the release notes require migrations. Release notes state whether a migration or manual action affects rollback.
 
+Once the embedder container reports healthy, the API queues unindexed eligible pieces into `piece_semantic_passages` in the background (up to 50 pieces per 15-minute sweep, after each piece stays quiet for 30 seconds).
+
 ## On a server
 
 Point a domain name at the server, set `SITE_ADDRESS` to that name in `.env`, and in `compose.yaml` publish ports 80 and 443 for `web` in place of 8080. Caddy then gets an HTTPS certificate on its own. Set `APP_URL` to `https://` and that name, and add `https://<that name>/set-password` to the Supabase redirect list.
 
-The embedder needs about 2 GB of memory; the API and the web app need little.
+The embedder needs about 1.5–2 GB of memory (weights are ~1.5 GB on disk); the API and the web app need little.

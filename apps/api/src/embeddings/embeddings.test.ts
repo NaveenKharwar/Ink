@@ -37,7 +37,7 @@ test("private network names count only when listed in EMBEDDER_PRIVATE_HOSTS", a
   for (const ok of ["http://embedder.railway.internal:8001", "http://embedder.flycast:8001"]) assert.equal(isPrivateEmbedder(ok, listed), true, ok);
   for (const bad of ["http://railway.internal.evil.com", "http://evil.com/.railway.internal", "http://embedderrailway.internal", "http://x.flycast"]) assert.equal(isPrivateEmbedder(bad, listed), false, bad);
   assert.equal(isPrivateEmbedder("http://embedder.railway.internal:8001"), false);
-  const base = { DATABASE_URL: "postgres://x", SUPABASE_URL: "http://x.test", SUPABASE_SERVICE_ROLE_KEY: "k" };
+  const base = { DATABASE_URL: "postgres://x", SUPABASE_URL: "http://x.test", SUPABASE_SERVICE_ROLE_KEY: "k", EMBEDDER_SECRET: "test-secret-01234567" };
   assert.throws(() => loadEnv({ ...base, EMBEDDER_URL: "http://embedder.railway.internal:8001" }), /EMBEDDER_URL/);
   assert.equal(loadEnv({ ...base, EMBEDDER_URL: "http://embedder.railway.internal:8001", EMBEDDER_PRIVATE_HOSTS: ".railway.internal" }).EMBEDDER_URL, "http://embedder.railway.internal:8001");
   assert.throws(() => loadEnv({ ...base, EMBEDDER_PRIVATE_HOSTS: "com" }), /two or more parts/);

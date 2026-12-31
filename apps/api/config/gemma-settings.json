@@ -1,0 +1,44 @@
+{
+  "configuration": {
+    "version": 1,
+    "model": "google/embeddinggemma-2",
+    "revision": "f9972ac22e696a105c482202646979e33e4b5a1e",
+    "artifactSha256": "197a32965d4b1105faf060417baa899e193fb73cd401f42ec9295234d5553d79",
+    "runtime": "sentence-transformers/6.3.0;transformers/5.27.1;torch/2.14.0",
+    "dimensions": 768,
+    "pooling": "mean-projection",
+    "normalization": "l2",
+    "precision": "float32",
+    "queryPrompt": "task: search result | query: ",
+    "documentPrompt": "title: {title} | text: ",
+    "memoryPrompt": "task: search result | query: ",
+    "tokenBudget": 512,
+    "overlapTokens": 64,
+    "maxPassages": 32,
+    "maxCharacters": 100000,
+    "includeTitle": true,
+    "aggregation": "passage-max",
+    "eligibilityVersion": 1
+  },
+  "ranking": {
+    "semanticMinimum": 0.72,
+    "relatedMinimum": 0.74,
+    "sideMinimum": 0.76,
+    "noticedMinimum": 0.78,
+    "copyJaccard": 0.8,
+    "lexicalWeight": 1.0,
+    "semanticWeight": 1.2,
+    "rankOffset": 60,
+    "spike": {
+      "minimum": 0.64,
+      "zScore": 3.5,
+      "minPieces": 15
+    }
+  },
+  "requestTimeoutMs": 30000,
+  "approval": {
+    "reviewedAt": "2026-12-31T19:52:00+05:30",
+    "runtimeReportSha256": "1276b332248fbe4cdeec6dd6d096c5e64e22b0177899c9f95df5fa54230ea003",
+    "relevanceReportSha256": "9c462b038a0f451bb8c49a859a7f0cde1ed9f52ae68e3acceb7d71932539e838"
+  }
+}

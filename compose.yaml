@@ -61,7 +61,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      # The first start downloads the model (about 2 GB).
+      # The first start downloads the model (about 1.5 GB).
       start_period: 600s
     networks:
       default:

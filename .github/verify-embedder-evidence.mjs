@@ -36,9 +36,13 @@ export const EMBEDDER_WORKFLOW_TRIGGERS = [
 
 export const REQUIRED_EMBEDDER_FILES = [
   "apps/embedder/Dockerfile",
-  "apps/embedder/server.py",
-  "apps/embedder/test_model.py",
-  "apps/embedder/test_parts.py",
+  "apps/embedder/gemma.py",
+  "apps/embedder/gemma_service.py",
+  "apps/embedder/gemma-configuration.json",
+  "apps/embedder/gemma-checksums.json",
+  "apps/embedder/test_gemma.py",
+  "apps/embedder/test_gemma_service.py",
+  "apps/embedder/test_gemma_model.py",
   "apps/embedder/requirements-pip.txt",
   "apps/embedder/requirements-ci.txt",
   "apps/embedder/requirements-arm64.txt",

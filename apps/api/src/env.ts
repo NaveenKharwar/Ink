@@ -20,7 +20,7 @@ const envSchema = z.object({
   EMBEDDER_PRIVATE_HOSTS: z.string().optional(),
   // Shared with the embedder (sent as X-Embedder-Secret). Required by the embedder when it is not on localhost.
   EMBEDDER_SECRET: z.string().min(16).optional(),
-  MEMORY_MODE: z.enum(["bge", "gemma", "words"]).default("bge"),
+  MEMORY_MODE: z.enum(["gemma", "words"]).default("gemma"),
   GEMMA_SETTINGS_FILE: z.string().min(1).optional(),
   // Seconds a piece must be quiet before it is embedded (default 30). Only the CI checks shorten it.
   EMBED_QUIET_SECONDS: z.coerce.number().int().positive().optional(),
@@ -89,10 +89,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment. ${problems.join("; ")}`);
   }
   const { EMBEDDER_URL, EMBEDDER_PRIVATE_HOSTS } = result.data;
-  if (result.data.MEMORY_MODE === "gemma" && (!result.data.GEMMA_SETTINGS_FILE || !EMBEDDER_URL || !result.data.EMBEDDER_SECRET
-    || (result.data.EMBED_QUIET_SECONDS !== undefined && result.data.EMBED_QUIET_SECONDS !== 30))) {
-    throw new Error("Gemma requires reviewed settings, private inference authentication and a 30-second quiet window.");
-  }
   if (Boolean(result.data.DELETION_PROXY_IP) !== Boolean(result.data.DELETION_IP_MAX_CLIENTS)) {
     throw new Error("Invalid environment. DELETION_PROXY_IP and DELETION_IP_MAX_CLIENTS must be set together");
   }
@@ -101,6 +97,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (tooBroad.length > 0) throw new Error(`Invalid environment. EMBEDDER_PRIVATE_HOSTS: ${tooBroad.join(", ")} needs two or more parts (like .railway.internal)`);
   if (EMBEDDER_URL && !isPrivateEmbedder(EMBEDDER_URL, privateHosts)) {
     throw new Error("Invalid environment. EMBEDDER_URL: must be localhost, a Tailscale (100.64.0.0/10) address or a name under EMBEDDER_PRIVATE_HOSTS");
+  }
+  if (result.data.MEMORY_MODE === "gemma" && EMBEDDER_URL && (!result.data.EMBEDDER_SECRET
+    || (result.data.NODE_ENV === "production" && result.data.EMBED_QUIET_SECONDS !== undefined && result.data.EMBED_QUIET_SECONDS !== 30))) {
+    throw new Error("Gemma requires private inference authentication and a 30-second quiet window in production.");
   }
   if (result.data.ERROR_REPORT_DSN) {
     try {

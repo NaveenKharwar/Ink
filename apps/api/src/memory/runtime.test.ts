@@ -221,3 +221,18 @@ test("hybrid spike settings forward to index search and lower fusion floor only 
   assert.equal(found.length, 1);
   assert.equal(found[0]?.evidence.similarity, 0.68);
 });
+
+test("loadEnv defaults MEMORY_MODE to gemma and enforces secret and production quiet window", async () => {
+  const { loadEnv } = await import("../env.js");
+  const base = { DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5432/ink", SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_SERVICE_ROLE_KEY: "local-key" };
+  assert.equal(loadEnv(base).MEMORY_MODE, "gemma");
+  assert.throws(() => loadEnv({ ...base, EMBEDDER_URL: "http://127.0.0.1:8001" }), /Gemma requires private inference authentication/);
+  assert.equal(
+    loadEnv({ ...base, NODE_ENV: "development", EMBEDDER_URL: "http://127.0.0.1:8001", EMBEDDER_SECRET: "test-secret-01234567", EMBED_QUIET_SECONDS: "1" }).EMBED_QUIET_SECONDS,
+    1
+  );
+  assert.throws(
+    () => loadEnv({ ...base, NODE_ENV: "production", EMBEDDER_URL: "http://127.0.0.1:8001", EMBEDDER_SECRET: "test-secret-01234567", EMBED_QUIET_SECONDS: "1" }),
+    /30-second quiet window/
+  );
+});

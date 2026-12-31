@@ -54,12 +54,12 @@ jobs:
           cache-from: type=gha,scope=embedder-${{ matrix.arch }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=embedder-{0},mode=min,ignore-error=true', matrix.arch) || '' }}
 
-      # The model (about 2 GB) at its pinned revision, kept between runs.
+      # The model (about 1.5 GB) at its pinned revision, kept between runs.
       - name: Keep the model between runs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .hf
-          key: bge-m3-9a0624b896d81da7492a910ffa53731274b6cf3d
+          key: embeddinggemma-2-f9972ac22e696a105c482202646979e33e4b5a1e
 
       - name: Run the tests in the image
         env:
@@ -92,14 +92,12 @@ jobs:
               raise SystemExit("Pytest produced zero test cases.")
 
           required_suites = {
-              "test_model.Embedder",
-              "test_model.LongPieces",
-              "test_parts.SplitParts",
+              "test_gemma_model.GemmaRealModel",
           }
           required_cases = {
-              ("test_model.Embedder", "test_one_normalised_vector_of_1024_per_text_in_order"),
-              ("test_model.Embedder", "test_close_meanings_are_closer_than_far_ones"),
-              ("test_model.LongPieces", "test_the_end_of_a_long_piece_counts"),
+              ("test_gemma_model.GemmaRealModel", "test_one_normalised_vector_of_768_per_text_in_order"),
+              ("test_gemma_model.GemmaRealModel", "test_close_meanings_are_closer_than_far_ones"),
+              ("test_gemma_model.GemmaRealModel", "test_long_piece_produces_multiple_passages_covering_the_end"),
           }
           seen_suites = set()
           seen_cases = set()

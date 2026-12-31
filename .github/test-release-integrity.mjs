@@ -39,8 +39,8 @@ const CI_WORKFLOW_PATH = resolve(REPO_ROOT, ".github/workflows/ci.yml");
 const EMBEDDER_WORKFLOW_FILE_PATH = resolve(REPO_ROOT, ".github/workflows/embedder.yml");
 const RELEASE_WORKFLOW_PATH = resolve(REPO_ROOT, ".github/workflows/release.yml");
 const EMBEDDER_DOCKERFILE_PATH = resolve(REPO_ROOT, "apps/embedder/Dockerfile");
-const EMBEDDER_SERVER_PATH = resolve(REPO_ROOT, "apps/embedder/server.py");
-const EMBEDDER_TEST_PARTS_PATH = resolve(REPO_ROOT, "apps/embedder/test_parts.py");
+const EMBEDDER_GEMMA_PATH = resolve(REPO_ROOT, "apps/embedder/gemma.py");
+const EMBEDDER_CONFIG_PATH = resolve(REPO_ROOT, "apps/embedder/gemma-configuration.json");
 
 const tempDirs = [];
 
@@ -772,9 +772,13 @@ describe("verify-release-ci.mjs", () => {
     writeFile(".dockerignore", ".git\n");
     writeFile(".github/workflows/embedder.yml", "name: Embedder\n");
     writeFile("apps/embedder/Dockerfile", `FROM python:3.11-slim@sha256:${"a".repeat(64)} AS base\n`);
-    writeFile("apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n');
-    writeFile("apps/embedder/test_model.py", "def test_model(): pass\n");
-    writeFile("apps/embedder/test_parts.py", "def test_parts(): pass\n");
+    writeFile("apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n');
+    writeFile("apps/embedder/gemma_service.py", "def main(): pass\n");
+    writeFile("apps/embedder/gemma-configuration.json", "{}\n");
+    writeFile("apps/embedder/gemma-checksums.json", "{}\n");
+    writeFile("apps/embedder/test_gemma.py", "def test_gemma(): pass\n");
+    writeFile("apps/embedder/test_gemma_service.py", "def test_service(): pass\n");
+    writeFile("apps/embedder/test_gemma_model.py", "def test_model(): pass\n");
     writeFile("apps/embedder/requirements-pip.txt", "pip==26.0.1\n");
     writeFile("apps/embedder/requirements-ci.txt", "torch==2.14.0+cpu\n");
     writeFile("apps/embedder/requirements-arm64.txt", "torch==2.14.0+cpu\n");
@@ -1719,9 +1723,13 @@ describe("verify-embedder-evidence.mjs", () => {
     writeRepoFile(dir, ".dockerignore", ".git\n.venv\n");
     writeRepoFile(dir, ".github/workflows/embedder.yml", "name: Embedder\n");
     writeRepoFile(dir, "apps/embedder/Dockerfile", "FROM python:3.11-slim@sha256:" + "a".repeat(64) + " AS base\n");
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n');
-    writeRepoFile(dir, "apps/embedder/test_model.py", "def test_model(): pass\n");
-    writeRepoFile(dir, "apps/embedder/test_parts.py", "def test_parts(): pass\n");
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n');
+    writeRepoFile(dir, "apps/embedder/gemma_service.py", "def main(): pass\n");
+    writeRepoFile(dir, "apps/embedder/gemma-configuration.json", "{}\n");
+    writeRepoFile(dir, "apps/embedder/gemma-checksums.json", "{}\n");
+    writeRepoFile(dir, "apps/embedder/test_gemma.py", "def test_gemma(): pass\n");
+    writeRepoFile(dir, "apps/embedder/test_gemma_service.py", "def test_service(): pass\n");
+    writeRepoFile(dir, "apps/embedder/test_gemma_model.py", "def test_model(): pass\n");
     writeRepoFile(dir, "apps/embedder/requirements-pip.txt", "pip==26.0.1\n");
     writeRepoFile(dir, "apps/embedder/requirements-ci.txt", "torch==2.14.0+cpu\n");
     writeRepoFile(dir, "apps/embedder/requirements-arm64.txt", "torch==2.14.0+cpu\n");
@@ -1828,8 +1836,8 @@ describe("verify-embedder-evidence.mjs", () => {
     // Every tracked input path alters the fingerprint.
     const mutations = [
       ["apps/embedder/Dockerfile", "FROM python:3.11-slim@sha256:" + "b".repeat(64) + " AS base\n"],
-      ["apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n# tweak\n'],
-      ["apps/embedder/test_model.py", "def test_model(): assert True\n"],
+      ["apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n# tweak\n'],
+      ["apps/embedder/test_gemma_model.py", "def test_model(): assert True\n"],
       ["apps/embedder/requirements-pip.txt", "pip==26.0.2\n"],
       ["apps/embedder/requirements-arm64.txt", "torch==2.14.1+cpu\n"],
       ["apps/embedder/Dockerfile.dockerignore", "*.tmp\n"],
@@ -1861,14 +1869,14 @@ describe("verify-embedder-evidence.mjs", () => {
     const cSubmod = git(dir, "rev-parse", "HEAD");
     assert.throws(() => computeEmbedderInputFingerprint(cSubmod, { cwd: dir }), /Unsupported Git object.*160000/);
 
-    // Reset and test missing required test_model.py rejection.
+    // Reset and test missing required test_gemma_model.py rejection.
     git(dir, "reset", "--hard", "-q", "HEAD~1");
-    git(dir, "rm", "-q", "apps/embedder/test_model.py");
-    git(dir, "commit", "-q", "-m", "chore: remove test_model");
+    git(dir, "rm", "-q", "apps/embedder/test_gemma_model.py");
+    git(dir, "commit", "-q", "-m", "chore: remove test_gemma_model");
     const cMissing = git(dir, "rev-parse", "HEAD");
     assert.throws(
       () => computeEmbedderInputFingerprint(cMissing, { cwd: dir }),
-      /Missing required embedder input 'apps\/embedder\/test_model\.py'/
+      /Missing required embedder input 'apps\/embedder\/test_gemma_model\.py'/
     );
   });
 
@@ -1885,14 +1893,14 @@ describe("verify-embedder-evidence.mjs", () => {
 
     // Merge commit changing embedder starts a new window.
     git(dir, "checkout", "-q", "-b", "feature/embedder-change");
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n# v2\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n# v2\n');
     git(dir, "commit", "-q", "-am", "fix(embedder): update server");
     git(dir, "checkout", "-q", "main");
     git(dir, "merge", "-q", "--no-ff", "feature/embedder-change", "-m", "Merge embedder change");
     const cEmbedMerge = git(dir, "rev-parse", "HEAD");
 
     // Revert back to original embedder inputs creates a NEW contiguous window excluding c0 and cMergeWeb.
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n');
     git(dir, "commit", "-q", "-am", "revert: restore original embedder");
     const cRevert = git(dir, "rev-parse", "HEAD");
 
@@ -1907,7 +1915,7 @@ describe("verify-embedder-evidence.mjs", () => {
     const cForwardSame = git(dir, "rev-parse", "HEAD");
 
     // Later embedder-changing commit after release MUST NOT enter cRelease's window.
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n# v3\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n# v3\n');
     git(dir, "commit", "-q", "-am", "fix(embedder): v3");
     const cForwardChanged = updateOriginMain(dir);
 
@@ -2075,9 +2083,9 @@ describe("verify-embedder-evidence.mjs", () => {
 
   test("blocks promotion when embedder inputs changed or reverted without passing evidence inside the new window", async () => {
     const { dir, c0 } = initEmbedderRepo();
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n# changed\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n# changed\n');
     git(dir, "commit", "-q", "-am", "fix(embedder): change");
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n');
     git(dir, "commit", "-q", "-am", "revert: back to initial");
     writeRepoFile(dir, "version.txt", "0.16.0\n");
     git(dir, "commit", "-q", "-am", "chore(main): release 0.16.0");
@@ -2456,7 +2464,7 @@ describe("verify-embedder-evidence.mjs", () => {
   test("supports multi-commit push reuse and bounded forward recovery while rejecting forward recovery after an embedder change", async () => {
     const { dir } = initEmbedderRepo();
     // C1 changes embedder, C2 is pushed head (embedder.yml runs on C2), C3 is release commit.
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n# multi-commit\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n# multi-commit\n');
     git(dir, "commit", "-q", "-am", "fix(embedder): update model helper");
     writeRepoFile(dir, "apps/web/index.html", "<html>c2</html>\n");
     git(dir, "commit", "-q", "-am", "feat(web): pair with embedder");
@@ -2467,7 +2475,7 @@ describe("verify-embedder-evidence.mjs", () => {
     writeRepoFile(dir, "apps/web/index.html", "<html>c4-same</html>\n");
     git(dir, "commit", "-q", "-am", "docs: forward unchanged");
     const c4ForwardSame = git(dir, "rev-parse", "HEAD");
-    writeRepoFile(dir, "apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n# changed-later\n');
+    writeRepoFile(dir, "apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n# changed-later\n');
     git(dir, "commit", "-q", "-am", "fix(embedder): later change");
     const c5ForwardChanged = updateOriginMain(dir);
 
@@ -3329,12 +3337,11 @@ describe("embedder.yml JUnit real-model and architecture verification script", (
   }
 
   const PASSING_JUNIT = `<?xml version="1.0" encoding="utf-8"?>
-<testsuites><testsuite name="pytest" tests="5" failures="0" errors="0" skipped="0">
+<testsuites><testsuite name="pytest" tests="4" failures="0" errors="0" skipped="0">
   <testcase classname="test_gate.PriorityGateTests" name="test_only_one_caller_runs_at_a_time" />
-  <testcase classname="test_model.Embedder" name="test_one_normalised_vector_of_1024_per_text_in_order" />
-  <testcase classname="test_model.Embedder" name="test_close_meanings_are_closer_than_far_ones" />
-  <testcase classname="test_model.LongPieces" name="test_the_end_of_a_long_piece_counts" />
-  <testcase classname="test_parts.SplitParts" name="test_a_long_text_is_cut_into_parts_that_fit_and_keep_every_word" />
+  <testcase classname="test_gemma_model.GemmaRealModel" name="test_one_normalised_vector_of_768_per_text_in_order" />
+  <testcase classname="test_gemma_model.GemmaRealModel" name="test_close_meanings_are_closer_than_far_ones" />
+  <testcase classname="test_gemma_model.GemmaRealModel" name="test_long_piece_produces_multiple_passages_covering_the_end" />
 </testsuite></testsuites>`;
 
   test("passes when architecture matches and required real-model suites succeed, including extra discovered modules", () => {
@@ -3358,8 +3365,8 @@ describe("embedder.yml JUnit real-model and architecture verification script", (
     assert.match(badArch.stderr, /Architecture mismatch/);
 
     const skippedModelXml = PASSING_JUNIT.replace(
-      '<testcase classname="test_model.Embedder" name="test_close_meanings_are_closer_than_far_ones" />',
-      '<testcase classname="test_model.Embedder" name="test_close_meanings_are_closer_than_far_ones"><skipped message="skipped" /></testcase>'
+      '<testcase classname="test_gemma_model.GemmaRealModel" name="test_close_meanings_are_closer_than_far_ones" />',
+      '<testcase classname="test_gemma_model.GemmaRealModel" name="test_close_meanings_are_closer_than_far_ones"><skipped message="skipped" /></testcase>'
     );
     const skippedModel = runVerifier({ actualUname: "x86_64", expectedUname: "x86_64", junitXml: skippedModelXml });
     assert.notEqual(skippedModel.status, 0);
@@ -3388,8 +3395,8 @@ describe("static workflow alignment for ci.yml, embedder.yml, Dockerfile, and re
   const embedderYaml = readFileSync(EMBEDDER_WORKFLOW_FILE_PATH, "utf8");
   const releaseYaml = readFileSync(RELEASE_WORKFLOW_PATH, "utf8");
   const embedderDockerfile = readFileSync(EMBEDDER_DOCKERFILE_PATH, "utf8");
-  const embedderServer = readFileSync(EMBEDDER_SERVER_PATH, "utf8");
-  const embedderTestParts = readFileSync(EMBEDDER_TEST_PARTS_PATH, "utf8");
+  const embedderGemma = readFileSync(EMBEDDER_GEMMA_PATH, "utf8");
+  const embedderConfig = JSON.parse(readFileSync(EMBEDDER_CONFIG_PATH, "utf8"));
 
   test("every mandatory api-checks step verified by verify-release-ci.mjs exists verbatim in ci.yml", () => {
     for (const stepName of REQUIRED_API_CHECKS_STEPS) {
@@ -3432,11 +3439,11 @@ describe("static workflow alignment for ci.yml, embedder.yml, Dockerfile, and re
     assert.match(embedderDockerfile, /^FROM base AS runtime$/m);
   });
 
-  test("model revision stays synchronized across server.py, test_parts.py, and embedder.yml cache key", () => {
-    const revMatch = embedderServer.match(/^REVISION = "([0-9a-f]{40})"$/m);
-    assert.ok(revMatch, "Expected 40-char REVISION constant in apps/embedder/server.py");
-    assert.ok(embedderYaml.includes(`key: bge-m3-${revMatch[1]}`), "embedder.yml cache key does not match server.py REVISION");
-    assert.match(embedderTestParts, /from server import MODEL, REVISION/);
+  test("model revision stays synchronized across gemma.py, gemma-configuration.json, and embedder.yml cache key", () => {
+    const revMatch = embedderGemma.match(/^REVISION = "([0-9a-f]{40})"$/m);
+    assert.ok(revMatch, "Expected 40-char REVISION constant in apps/embedder/gemma.py");
+    assert.equal(embedderConfig.revision, revMatch[1], "gemma-configuration.json revision does not match gemma.py REVISION");
+    assert.ok(embedderYaml.includes(`key: embeddinggemma-2-${revMatch[1]}`), "embedder.yml cache key does not match gemma.py REVISION");
   });
 
   test("release.yml configures queue: max with cancel-in-progress: false", () => {
@@ -3495,9 +3502,13 @@ describe("verify-release-ci.mjs real CLI subprocess", () => {
     putFile(".dockerignore", ".git\n.venv\n");
     putFile(".github/workflows/embedder.yml", "name: Embedder\n");
     putFile("apps/embedder/Dockerfile", "FROM python:3.11-slim@sha256:" + "a".repeat(64) + " AS base\n");
-    putFile("apps/embedder/server.py", 'MODEL = "BAAI/bge-m3"\n');
-    putFile("apps/embedder/test_model.py", "def test_model(): pass\n");
-    putFile("apps/embedder/test_parts.py", "def test_parts(): pass\n");
+    putFile("apps/embedder/gemma.py", 'MODEL = "google/embeddinggemma-2"\n');
+    putFile("apps/embedder/gemma_service.py", "def main(): pass\n");
+    putFile("apps/embedder/gemma-configuration.json", "{}\n");
+    putFile("apps/embedder/gemma-checksums.json", "{}\n");
+    putFile("apps/embedder/test_gemma.py", "def test_gemma(): pass\n");
+    putFile("apps/embedder/test_gemma_service.py", "def test_service(): pass\n");
+    putFile("apps/embedder/test_gemma_model.py", "def test_model(): pass\n");
     putFile("apps/embedder/requirements-pip.txt", "pip==26.0.1\n");
     putFile("apps/embedder/requirements-ci.txt", "torch==2.14.0+cpu\n");
     putFile("apps/embedder/requirements-arm64.txt", "torch==2.14.0+cpu\n");
