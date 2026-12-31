@@ -1,4 +1,7 @@
 {
+  "0.18.1": [
+    "Fixed an issue where the API could refuse connections to the private search service on internal subdomains."
+  ],
   "0.18.0": [
     "Search brings exact word matches and pieces close in meaning together into one blended list, with a calmer popup, clear recent searches, and filters by style and draft status.",
     "Echoes and Noticed work across all languages, including Hinglish, and show connections between pieces written in different languages.",
