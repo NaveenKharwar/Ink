@@ -150,9 +150,8 @@ export function createMemoryEngine(
         const close = matches.slice(0, 2).sort((a, b) => a.piece.createdAt.localeCompare(b.piece.createdAt));
         return { kind: "repeats", note: toNote(close[0]!), dates: [current.createdAt, ...close.map((match) => match.piece.createdAt)].sort() };
       }
-      if (current.language === "hi" || current.language === "en") {
-        const otherLanguage = current.language === "hi" ? "en" : "hi";
-        const cross = matches.find((item) => item.piece.language === otherLanguage);
+      if (current.language && current.language !== "mixed") {
+        const cross = matches.find((item) => item.piece.language !== null && item.piece.language !== "mixed" && item.piece.language !== current.language);
         if (cross) return { kind: "crosses", note: toNote(cross), other: { language: current.language, createdAt: current.createdAt } };
       }
       const old = new Set((await pairs(userId, latest, ranking.noticedMinimum, true, 100)).map((pair) => pair.other.pieceId));

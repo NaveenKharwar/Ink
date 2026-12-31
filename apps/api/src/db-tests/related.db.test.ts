@@ -91,7 +91,7 @@ test("a vector can only be saved under the piece's own writer", async () => {
   ), (error: unknown) => (error as { code?: string }).code === "23503");
 });
 
-test("Echoes excludes Hinglish (hi-Latn) symmetrically while keeping en, hi, mixed, and NULL-language pieces eligible", async () => {
+test("Echoes includes Hinglish (hi-Latn) symmetrically alongside en, hi, mixed, and NULL-language pieces", async () => {
   const asha = await writer();
   const currentEn = await piece(asha, [["Rain on the tin roof at dusk"]], { language: "en" });
   const currentNull = await piece(asha, [["Evening rain over the yard"]], { language: null });
@@ -107,25 +107,28 @@ test("Echoes excludes Hinglish (hi-Latn) symmetrically while keeping en, hi, mix
   await save(mixedCand, asha, vector(9));
   await save(hiLatnEmbedded, asha, vector(9));
 
-  // Hinglish current piece gets no candidates (and keptOut stays false).
+  // Hinglish current piece receives all other eligible candidates.
   const forHiLatn = await related.candidates(asha, hiLatnEmbedded);
   assert.ok(forHiLatn);
   assert.equal(forHiLatn.keptOut, false);
-  assert.deepEqual(forHiLatn.others, []);
+  assert.deepEqual(
+    forHiLatn.others.map((o) => o.id).sort(),
+    [currentEn, currentNull, hiCand, mixedCand, hiLatnUnembedded, enUnembedded].sort()
+  );
 
-  // English current piece sees NULL, Hindi, mixed, and unembedded English candidates, never hi-Latn.
+  // English current piece sees NULL, Hindi, mixed, Hinglish, and unembedded English candidates.
   const forEn = await related.candidates(asha, currentEn);
   assert.ok(forEn);
   assert.deepEqual(
     forEn.others.map((o) => o.id).sort(),
-    [currentNull, hiCand, mixedCand, enUnembedded].sort()
+    [currentNull, hiCand, mixedCand, hiLatnEmbedded, hiLatnUnembedded, enUnembedded].sort()
   );
 
-  // NULL-language current piece remains eligible and still excludes hi-Latn candidates.
+  // NULL-language current piece sees all eligible candidates including Hinglish.
   const forNull = await related.candidates(asha, currentNull);
   assert.ok(forNull);
   assert.deepEqual(
     forNull.others.map((o) => o.id).sort(),
-    [currentEn, hiCand, mixedCand, enUnembedded].sort()
+    [currentEn, hiCand, mixedCand, hiLatnEmbedded, hiLatnUnembedded, enUnembedded].sort()
   );
 });

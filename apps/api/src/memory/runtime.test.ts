@@ -187,6 +187,8 @@ test("target surfaces preserve strong short finished evidence, unseen Forgotten 
   candidates = [shown];
   f.piece.language = "en";
   assert.equal((await engine.noticed("writer"))?.kind, "crosses");
+  f.piece.language = "hi-Latn";
+  assert.equal((await engine.noticed("writer"))?.kind, "crosses");
   f.piece.language = "mixed";
   assert.equal((await engine.noticed("writer"))?.kind, "returns");
   shown.evidence.similarity = 0.91;

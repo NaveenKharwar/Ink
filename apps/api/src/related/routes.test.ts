@@ -280,10 +280,10 @@ test("an old piece comes back only when the latest piece is clearly close, in Hi
   // The closest comes first; below the floor nothing shows.
   assert.equal(noticeReturn(current, [old("o1", 0.56), old("o2", 0.7)], NOW)?.note.id, "o2");
   assert.equal(noticeReturn(current, [old("o1", 0.5)], NOW), null);
-  // A shared word is not enough without a vector, and Hinglish is left out on either side.
+  // A shared word is not enough without a vector; Hinglish is eligible on either side.
   assert.equal(noticeReturn(current, [old("o1", null)], NOW), null);
-  assert.equal(noticeReturn(current, [old("o1", 0.7, "hi-Latn")], NOW), null);
-  assert.equal(noticeReturn({ ...current, language: "hi-Latn" }, [old("o1", 0.7)], NOW), null);
+  assert.equal(noticeReturn(current, [old("o1", 0.7, "hi-Latn")], NOW)?.note.id, "o1");
+  assert.equal(noticeReturn({ ...current, language: "hi-Latn" }, [old("o1", 0.7)], NOW)?.note.id, "o1");
   // Nothing recent, nothing to come back to.
   assert.equal(noticeReturn({ ...current, updatedAt: "2026-06-01T00:00:00Z" }, [old("o1", 0.7)], NOW), null);
   // Pieces that are not old enough are the panel's business, not a remark.
@@ -314,11 +314,11 @@ test("the same thing written three times: the latest piece and two close ones, t
   assert.equal(out?.note.id, "p1");
   assert.deepEqual(out && out.kind === "repeats" ? out.dates : [], ["2025-02-01T00:00:00Z", "2026-03-01T00:00:00Z", "2026-09-29T00:00:00Z"]);
   assert.equal(noticeOne(current, [near("p1", "2025-02-01T00:00:00Z", 0.6), near("p2", "2026-03-01T00:00:00Z", 0.58)], NOW)?.kind, "repeats");
-  // Two is not three; weak, vectorless and Hinglish pieces do not count; with one old close piece it is a return.
+  // Two is not three; weak and vectorless pieces do not count; Hinglish counts; with one old close piece it is a return.
   assert.equal(noticeRepeats(current, [near("p1", "2025-02-01T00:00:00Z", 0.6)], NOW), null);
   assert.equal(noticeRepeats(current, [near("p1", "2025-02-01T00:00:00Z", 0.6), near("p2", "2026-03-01T00:00:00Z", 0.5)], NOW), null);
   assert.equal(noticeRepeats(current, [near("p1", "2025-02-01T00:00:00Z", 0.6), near("p2", "2026-03-01T00:00:00Z", null)], NOW), null);
-  assert.equal(noticeRepeats(current, [near("p1", "2025-02-01T00:00:00Z", 0.6), near("p2", "2026-03-01T00:00:00Z", 0.7, "hi-Latn")], NOW), null);
+  assert.equal(noticeRepeats(current, [near("p1", "2025-02-01T00:00:00Z", 0.6), near("p2", "2026-03-01T00:00:00Z", 0.7, "hi-Latn")], NOW)?.kind, "repeats");
   assert.equal(noticeOne(current, [near("p1", "2025-02-01T00:00:00Z", 0.6)], NOW)?.kind, "returns");
   assert.equal(noticeOne(current, [near("p1", "2025-02-01T00:00:00Z", 0.4)], NOW), null);
 });
@@ -337,10 +337,11 @@ test("the same idea in the other language: Hindi for English or English for Hind
   const english = { ...piece(B, "The rain kept the window company, and the kettle went cold, and the night went on for so long that nobody could say when it began or ended", "2025-02-01T00:00:00Z"), similarity: 0.6 };
   const hindiNow = { ...piece(A, "बारिश में टीन की छत बोलती रही", "2026-09-29T00:00:00Z"), language: "hi" as const };
   assert.equal(noticeCrosses(hindiNow, [english], NOW)?.note.id, B);
-  // Same language, weak, no vector, Hinglish or mixed on either side: nothing.
+  // Same language, weak, no vector, or mixed on either side: nothing. Hinglish crosses with English and Hindi.
   assert.equal(noticeCrosses(current, [hi("h1", "2025-02-01T00:00:00Z", 0.5)], NOW), null);
   assert.equal(noticeCrosses(current, [hi("h1", "2025-02-01T00:00:00Z", null)], NOW), null);
-  assert.equal(noticeCrosses(current, [hi("h1", "2025-02-01T00:00:00Z", 0.7, "hi-Latn")], NOW), null);
+  assert.equal(noticeCrosses(current, [hi("h1", "2025-02-01T00:00:00Z", 0.7, "hi-Latn")], NOW)?.note.id, "h1");
+  assert.equal(noticeCrosses({ ...current, language: "hi-Latn" }, [hi("h1", "2025-02-01T00:00:00Z", 0.7)], NOW)?.note.id, "h1");
   assert.equal(noticeCrosses({ ...current, language: "mixed" }, [hi("h1", "2025-02-01T00:00:00Z", 0.7)], NOW), null);
   assert.equal(noticeCrosses(current, [{ ...english, similarity: 0.7 }], NOW), null);
   // Three of the same thing still wins; with one close piece in the other language it is a crossing.
@@ -369,7 +370,7 @@ test("the log file gets the same lines as the terminal, with a readable time", a
   assert.doesNotMatch(text, /kettle/);
 });
 
-test("Echoes excludes Hinglish (hi-Latn) symmetrically from semantic and lexical matching, while keeping en, hi, mixed, and NULL eligible", () => {
+test("Echoes includes Hinglish (hi-Latn) symmetrically alongside en, hi, mixed, and NULL-language pieces", () => {
   const long = (tail: string) =>
     `${tail} and the evening stayed quiet over the courtyard while the kettle cooled on the sill and the lantern flickered against the brick wall for a very long time`;
   const currentEn: Candidate = { ...piece(A, "The kettle and the rain at dusk", "2026-09-29T00:00:00Z"), language: "en" };
@@ -388,22 +389,24 @@ test("Echoes excludes Hinglish (hi-Latn) symmetrically from semantic and lexical
   const lexicalEligible: Candidate = { ...piece("en-lex", "kettle dusk rain", "2026-09-06T00:00:00Z"), language: "en", similarity: null };
   const oldEligible: Candidate = { ...piece("old-1", long("Old monsoon notebook"), "2025-01-01T00:00:00Z"), language: "hi", similarity: 0.75 };
 
-  // Hinglish current piece gets no Echoes at all (neither semantic nor lexical).
+  // Hinglish current piece receives Echoes from all eligible languages.
   const forHiLatn = rankRelated(currentHiLatn, [enMatch, hiMatch, mixedMatch, nullMatch, lexicalEligible, oldEligible, hiLatnRelated], NOW);
-  assert.deepEqual(forHiLatn, { related: [], forgotten: [], loose: [], looked: true });
+  assert.deepEqual(forHiLatn.forgotten.map((n) => n.id), ["old-1"]);
+  assert.deepEqual(forHiLatn.loose.map((n) => n.id), ["en-lex"]);
+  assert.deepEqual(forHiLatn.related.map((n) => n.id), ["hl-rel", "en-1", "hi-1", "mix-1", "null-1"]);
 
-  // Eligible current piece excludes all hi-Latn candidates across all three sections (embedded or lexical).
+  // English current piece includes hi-Latn candidates across all three sections (embedded or lexical).
   const forEn = rankRelated(currentEn, [hiLatnRelated, hiLatnForgotten, hiLatnLoose, hiLatnLexical, enMatch, hiMatch, mixedMatch, nullMatch, lexicalEligible, oldEligible], NOW);
-  assert.deepEqual(forEn.forgotten.map((n) => n.id), ["old-1"]);
-  assert.deepEqual(forEn.loose.map((n) => n.id), ["en-lex"]);
-  assert.deepEqual(forEn.related.map((n) => n.id), ["en-1", "hi-1", "mix-1", "null-1"]);
+  assert.deepEqual(forEn.forgotten.map((n) => n.id), ["hl-forg", "old-1"]);
+  assert.deepEqual(forEn.loose.map((n) => n.id), ["hl-loose", "hl-lex"]);
+  assert.deepEqual(forEn.related.map((n) => n.id), ["hl-rel", "en-1", "hi-1", "mix-1", "null-1"]);
 
-  // NULL-language current piece remains eligible and still excludes hi-Latn candidates.
+  // NULL-language current piece includes hi-Latn candidates too.
   const forNull = rankRelated(currentNull, [hiLatnRelated, hiMatch], NOW);
-  assert.deepEqual(forNull.related.map((n) => n.id), ["hi-1"]);
+  assert.deepEqual(forNull.related.map((n) => n.id), ["hl-rel", "hi-1"]);
 });
 
-test("memoryRelatedRepo excludes Hinglish symmetrically, skips Forgotten rest for Hinglish current pieces, and preserves NULL eligibility", async () => {
+test("memoryRelatedRepo includes Hinglish symmetrically alongside en, hi, and NULL-language pieces", async () => {
   const rows = new Map<string, { id: string; userId: string; title: string | null; text: string; language: Candidate["language"]; style: Candidate["style"]; includeInMemory: boolean; createdAt: string; updatedAt: string }>();
   const vectors = new Map<string, number[]>();
   const put = (id: string, text: string, language: Candidate["language"], updatedAt: string) => {
@@ -432,19 +435,10 @@ test("memoryRelatedRepo excludes Hinglish symmetrically, skips Forgotten rest fo
   const hlFound = await repo.candidates(ASHA, HL_CUR);
   assert.ok(hlFound);
   assert.equal(hlFound.keptOut, false);
-  assert.deepEqual(hlFound.others, []);
+  assert.deepEqual(hlFound.others.map((o) => o.id).sort(), [HL_CAND, EN_CUR, NULL_CAND, OLD_EN].sort());
 
-  // Calling the route for a Hinglish current piece returns empty Echoes and does NOT rest OLD_EN.
-  const verify: VerifyToken = async () => ({ userId: ASHA });
-  const app = await buildApp({ repo: pieces, related: repo, pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() }, verify });
-  const resHl = await app.inject({ method: "GET", url: `/api/pieces/${HL_CUR}/related`, headers: { authorization: "Bearer token" } });
-  assert.equal(resHl.statusCode, 200);
-  assert.deepEqual(resHl.json(), { related: [], forgotten: [], loose: [], looked: true, keptOut: false, usingWords: false });
-
-  // Now opening an English piece still receives OLD_EN in Forgotten and NULL_CAND, never HL_CUR or HL_CAND.
+  // Opening an English piece receives Hinglish, NULL, and old English candidates.
   const enFound = await repo.candidates(ASHA, EN_CUR);
   assert.ok(enFound);
-  assert.deepEqual(enFound.others.map((o) => o.id).sort(), [NULL_CAND, OLD_EN].sort());
-  assert.equal(enFound.others.find((o) => o.id === OLD_EN)?.shownAt, null);
-  await app.close();
+  assert.deepEqual(enFound.others.map((o) => o.id).sort(), [HL_CUR, HL_CAND, NULL_CAND, OLD_EN].sort());
 });

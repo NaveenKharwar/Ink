@@ -68,7 +68,6 @@ Search uses a base cutoff of **0.72** (`semanticMinimum`), with a writer-scoped 
 
 ### Which pieces are left out
 
-- Pieces written in Latin letters for a language that has its own script. Those are found by their words only in Echoes.
 - Pieces under 4 words (or drafts under 24 words).
 - Pieces kept out of memory.
 - Pieces whose vector has not been made yet.
