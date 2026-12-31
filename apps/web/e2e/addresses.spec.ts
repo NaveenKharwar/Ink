@@ -128,10 +128,27 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await page.keyboard.press("ControlOrMeta+k");
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/\/all\?style=notes&search$/);
+  await expect(dialog.locator('[data-scrollbar="visible"]')).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Clear search" })).toHaveCount(0);
   await dialog.getByRole("combobox", { name: "Search" }).fill(word);
+  await expect(dialog.getByRole("button", { name: "Clear search" })).toBeVisible();
   await expect(dialog.getByRole("option").first()).toContainText(word);
   await expect(dialog.getByRole("option").first()).toContainText(line);
   await expect(dialog.getByRole("option").first().locator("mark")).toHaveText(word);
+  await expect(dialog.getByText("Your words", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("Close in meaning", { exact: true })).toHaveCount(0);
+  // Clear empties the search and returns focus to the search field.
+  await dialog.getByRole("button", { name: "Clear search" }).click();
+  await expect(dialog.getByRole("combobox", { name: "Search" })).toHaveValue("");
+  await expect(dialog.getByRole("combobox", { name: "Search" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Clear search" })).toHaveCount(0);
+  await dialog.getByRole("combobox", { name: "Search" }).fill(word);
+  await expect(dialog.getByRole("option").first()).toContainText(word);
+  // Segmented content style narrows results and All restores them.
+  await dialog.getByRole("group", { name: "Content style" }).getByRole("button", { name: /^Stories/ }).click();
+  await expect(dialog.getByRole("option")).toHaveCount(0);
+  await dialog.getByRole("group", { name: "Content style" }).getByRole("button", { name: /^All/ }).click();
+  await expect(dialog.getByRole("option").first()).toContainText(word);
   // Enter used to accept an input-method composition must not open the result.
   await dialog.getByRole("combobox", { name: "Search" }).evaluate((element) => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
@@ -165,10 +182,28 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await expect(page).toHaveURL(/\/all\?style=notes$/);
   await expect(dialog).toBeHidden();
 
-  // A refresh with ?search opens an empty search; closing it takes ?search out of the address.
+  // Desktop footer "All writing" replaces the search step with /all instead of bouncing back.
+  await page.keyboard.press("ControlOrMeta+k");
+  const allWritingBtn = dialog.getByRole("button", { name: "All writing", exact: true });
+  if (await allWritingBtn.isVisible()) {
+    await allWritingBtn.click();
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/all$/);
+    await page.goto(`/all?style=notes`);
+  } else {
+    await page.goBack();
+  }
+
+  // A refresh with ?search opens an empty search; Clear recent hides recent items; closing takes ?search out.
   await page.goto("/all?style=notes&search");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("combobox", { name: "Search" })).toHaveValue("");
+  const clearRecentBtn = dialog.getByRole("button", { name: "Clear recent" });
+  if (await clearRecentBtn.isVisible()) {
+    await clearRecentBtn.click();
+    await expect(dialog.getByRole("option")).toHaveCount(0);
+    await expect(dialog.getByRole("combobox", { name: "Search" })).toBeFocused();
+  }
   await dialog.getByRole("button", { name: "Close search" }).click();
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/\/all\?style=notes$/);

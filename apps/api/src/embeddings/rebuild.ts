@@ -13,9 +13,9 @@ export async function rebuildEmbeddings(repo: EmbeddingsRepo, provider: Embeddin
   for (const id of ids) {
     try {
       if ((await embedPiece(repo, provider, id, { force: true })) === "embedded") done += 1;
-    } catch (err) {
+    } catch {
       failed += 1;
-      log(`Piece ${id} could not be embedded: ${(err as Error).message}`);
+      log(`Piece ${id} could not be embedded.`);
     }
   }
   return { pieces: ids.length, done, failed };

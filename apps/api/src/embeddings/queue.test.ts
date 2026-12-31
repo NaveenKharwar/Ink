@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { singleSweep, sweepStale } from "./queue.js";
+import { isStillBeingEdited, singleSweep, sweepStale } from "./queue.js";
 import type { EmbeddingsRepo } from "./repo.js";
 import { boundedAdmissions, MAX_EMBEDDING_JOBS } from "./admission.js";
+
+test("the quiet window follows the most recent saved revision", () => {
+  const now = Date.parse("2026-01-01T00:01:00Z");
+  assert.equal(isStillBeingEdited("2026-01-01T00:00:31Z", 30, now), true);
+  assert.equal(isStillBeingEdited("2026-01-01T00:00:30Z", 30, now), false);
+  assert.equal(isStillBeingEdited("2026-01-01T00:01:01Z", 30, now), true);
+  assert.equal(isStillBeingEdited(undefined, 30, now), true);
+  assert.equal(isStillBeingEdited("invalid-private-timestamp", 30, now), true);
+});
 
 test("a sweep requests a bounded set and queues each returned piece", async () => {
   let requested = 0;

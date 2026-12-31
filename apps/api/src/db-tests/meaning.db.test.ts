@@ -8,7 +8,19 @@ import { db, piece, vector, writer } from "./setup.js";
 const meaning = pgMeaningRepo(db);
 const embeddings = pgEmbeddingsRepo(db);
 const pieces = pgPiecesRepo(db);
-const save = (id: string, userId: string, v: number[]) => embeddings.save(id, userId, "test", v, "hash");
+const save = async (id: string, userId: string, v: number[]) => {
+  const source = await embeddings.load(id);
+  return embeddings.save(id, userId, "test", v, "hash", source?.sourceUpdatedAt, source?.sourceRevision);
+};
+
+test("an edit invalidates a semantic vector before its replacement exists", async () => {
+  const user = await writer();
+  const id = await piece(user, [["Synthetic meaning fixture with enough words"]]);
+  assert.equal(await save(id, user, vector(0)), true);
+  assert.ok((await meaning.closeTo(user, vector(0), [], 0.5, 20)).some((row) => row.id === id));
+  await db.query("update pieces set text = 'Synthetic changed unrelated content' where id = $1", [id]);
+  assert.ok(!(await meaning.closeTo(user, vector(0), [], 0.5, 20)).some((row) => row.id === id));
+});
 
 /** Unit vector in the (axis, orth) plane with exact cosine similarity `sim` to `unit(axis)`. */
 function vectorWithCosine(axis: number, orth: number, sim: number): number[] {

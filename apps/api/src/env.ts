@@ -20,6 +20,8 @@ const envSchema = z.object({
   EMBEDDER_PRIVATE_HOSTS: z.string().optional(),
   // Shared with the embedder (sent as X-Embedder-Secret). Required by the embedder when it is not on localhost.
   EMBEDDER_SECRET: z.string().min(16).optional(),
+  MEMORY_MODE: z.enum(["bge", "gemma", "words"]).default("bge"),
+  GEMMA_SETTINGS_FILE: z.string().min(1).optional(),
   // Seconds a piece must be quiet before it is embedded (default 30). Only the CI checks shorten it.
   EMBED_QUIET_SECONDS: z.coerce.number().int().positive().optional(),
   // A file the API appends its log lines to (ids, scores and errors, never writing). Development defaults to logs/api.log; elsewhere unset means terminal only.
@@ -87,6 +89,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment. ${problems.join("; ")}`);
   }
   const { EMBEDDER_URL, EMBEDDER_PRIVATE_HOSTS } = result.data;
+  if (result.data.MEMORY_MODE === "gemma" && (!result.data.GEMMA_SETTINGS_FILE || !EMBEDDER_URL || !result.data.EMBEDDER_SECRET
+    || (result.data.EMBED_QUIET_SECONDS !== undefined && result.data.EMBED_QUIET_SECONDS !== 30))) {
+    throw new Error("Gemma requires reviewed settings, private inference authentication and a 30-second quiet window.");
+  }
   if (Boolean(result.data.DELETION_PROXY_IP) !== Boolean(result.data.DELETION_IP_MAX_CLIENTS)) {
     throw new Error("Invalid environment. DELETION_PROXY_IP and DELETION_IP_MAX_CLIENTS must be set together");
   }

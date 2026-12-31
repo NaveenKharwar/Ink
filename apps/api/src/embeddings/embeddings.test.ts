@@ -51,7 +51,7 @@ test("httpEmbeddingProvider sends secret and high-priority headers when configur
       priority: req.headers["x-embedder-priority"] as string | undefined
     });
     res.writeHead(200, { "Content-Type": "application/json" }).end(
-      JSON.stringify({ model: "BAAI/bge-m3", vectors: [Array(EMBEDDING_DIMENSIONS).fill(0)] })
+      JSON.stringify({ model: "BAAI/bge-m3", vectors: [[1, ...Array(EMBEDDING_DIMENSIONS - 1).fill(0)]] })
     );
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -64,6 +64,68 @@ test("httpEmbeddingProvider sends secret and high-priority headers when configur
       { secret: "top-secret-value-1234", priority: "high" },
       { secret: "top-secret-value-1234", priority: undefined }
     ]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("http provider rejects model drift and malformed vectors without echoing private payloads", async () => {
+  const marker = "SYNTHETIC_PRIVATE_MARKER_793";
+  const unit = [1, ...Array(EMBEDDING_DIMENSIONS - 1).fill(0)];
+  let body: unknown;
+  const server = createServer((_req, res) => res.writeHead(200).end(JSON.stringify(body)));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const provider = httpEmbeddingProvider(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  try {
+    for (const invalid of [
+      { model: marker, vectors: [unit] },
+      { model: "BAAI/bge-m3", vectors: [Array(EMBEDDING_DIMENSIONS).fill(0)] },
+      { model: "BAAI/bge-m3", vectors: [[marker]] },
+      { model: "BAAI/bge-m3", vectors: [[null, ...unit.slice(1)]] },
+      { model: "BAAI/bge-m3", vectors: [unit, unit] }
+    ]) {
+      body = invalid;
+      await assert.rejects(provider.embed([marker]), (error: unknown) => error instanceof Error && !error.message.includes(marker));
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("inference redirects cannot forward private text or credentials", async () => {
+  let forwarded = 0;
+  const destination = createServer((_req, res) => { forwarded++; res.end("{}"); });
+  await new Promise<void>((resolve) => destination.listen(0, "127.0.0.1", resolve));
+  const redirect = createServer((_req, res) => res.writeHead(307, {
+    Location: `http://127.0.0.1:${(destination.address() as AddressInfo).port}`
+  }).end());
+  await new Promise<void>((resolve) => redirect.listen(0, "127.0.0.1", resolve));
+  try {
+    const provider = httpEmbeddingProvider(`http://127.0.0.1:${(redirect.address() as AddressInfo).port}`, undefined, 5000, "synthetic-secret");
+    await assert.rejects(provider.embed(["synthetic private prose"]));
+    assert.equal(forwarded, 0);
+  } finally {
+    await Promise.all([destination, redirect].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
+  }
+});
+
+test("invalid JSON from inference never enters a diagnostic error", async () => {
+  const marker = "SYNTHETIC_PRIVATE_NON_JSON_839";
+  const server = createServer((_req, res) => res.writeHead(200).end(marker));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await assert.rejects(httpEmbeddingProvider(`http://127.0.0.1:${(server.address() as AddressInfo).port}`).embed([marker]),
+      (error: unknown) => error instanceof Error && !error.message.includes(marker));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("an oversized inference response fails before buffering its advertised body", async () => {
+  const server = createServer((_req, res) => res.writeHead(200, { "Content-Length": "8000001" }).end("{}"));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await assert.rejects(httpEmbeddingProvider(`http://127.0.0.1:${(server.address() as AddressInfo).port}`).embed(["fixture"]), /invalid response/);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

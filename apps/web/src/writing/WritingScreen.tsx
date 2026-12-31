@@ -33,6 +33,7 @@ import { NotHere } from "./NotHere";
 import { PieceView } from "./PieceView";
 import { Profile } from "./Profile";
 import { SearchDialog } from "./SearchDialog";
+import { clearSearchRecentState, readSearchRecentOpened } from "../lib/searchRecent";
 import { UpdateNotice } from "./UpdateNotice";
 import { Sidebar } from "./Sidebar";
 import { ProductTour } from "../onboarding/ProductTour";
@@ -438,6 +439,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     clearNoticedCache(userId);
     clearWriterBesideStates(userId);
     clearStudyInputMode(userId);
+    clearSearchRecentState(userId);
     clearHistoryPdfPreviews();
     clearRoughSheetThumbnails();
     clearAllOnboardingDrafts();
@@ -495,6 +497,33 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
         .sort((a, b) => (a.updatedAt === b.updatedAt ? b.id.localeCompare(a.id) : b.updatedAt.localeCompare(a.updatedAt))),
     [library.items]
   );
+  const searchRecent = useMemo(() => {
+    const items = (library.items ?? []).filter(
+      (item) => Boolean(item.title?.trim()) || item.lines.some((line) => line.trim().length > 0)
+    );
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const opened = searchOpen ? readSearchRecentOpened(userId) : [];
+    const seen = new Set<string>();
+    const list: typeof items = [];
+    for (const entry of opened) {
+      const item = byId.get(entry.id);
+      if (item && !seen.has(item.id)) {
+        seen.add(item.id);
+        list.push(item);
+      }
+    }
+    const byUpdated = [...items].sort((a, b) =>
+      a.updatedAt === b.updatedAt ? b.id.localeCompare(a.id) : b.updatedAt.localeCompare(a.updatedAt)
+    );
+    for (const item of byUpdated) {
+      if (list.length >= 5) break;
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        list.push(item);
+      }
+    }
+    return list.slice(0, 5);
+  }, [library.items, searchOpen, userId]);
   const recentLoading = wide && choosing && !inFocus && library.items === null && !library.failed;
   const recentByStyle = wide && choosing && !inFocus
     ? STYLE_ORDER.map((style) => ({
@@ -818,7 +847,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     })();
 
   const search = searchOpen && (
-    <SearchDialog wide={wide} recent={recent.slice(0, 5)} seasonSet={seasonSet} onOpen={openPiece} onClose={closeSearch} />
+    <SearchDialog wide={wide} recent={searchRecent} seasonSet={seasonSet} userId={userId} onOpen={openPiece} onClose={closeSearch} onAllWriting={() => openAll()} />
   );
 
   // Phone: the part of the screen actually showing (the keyboard can cover the rest).

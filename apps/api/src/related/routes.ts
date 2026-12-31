@@ -5,19 +5,26 @@ import type { RelatedRepo } from "./repo.js";
 import { noticeOne } from "./noticed.js";
 import { rankWithPicks } from "./rank.js";
 import { tooMany, type RateLimits } from "../rate-limit.js";
+import type { MemoryEngine } from "../memory/runtime.js";
 
 const pairParams = z.object({ id: z.string().uuid(), otherId: z.string().uuid() });
 const idParams = z.object({ id: z.string().uuid() });
 
 const notFound = (reply: FastifyReply) => reply.code(404).send({ error: "not_found", message: "This piece doesn't exist." });
 
-export function registerRelatedRoutes(app: FastifyInstance, repo: RelatedRepo, limits: RateLimits) {
+export function registerRelatedRoutes(app: FastifyInstance, repo: RelatedRepo, limits: RateLimits, memory?: MemoryEngine) {
 
   // What Echoes shows beside a piece. Only the writer's own pieces, ever.
   app.get("/api/pieces/:id/related", async (request, reply) => {
     const params = idParams.safeParse(request.params);
     if (!params.success) return notFound(reply);
     if (!(await limits.allow(request.userId, "looks"))) return tooMany(reply);
+    if (memory) {
+      const response = await memory.related(request.userId, params.data.id);
+      if (!response) return notFound(reply);
+      await repo.markShown(request.userId, params.data.id, response.forgotten.map((note) => note.id));
+      return reply.header("Cache-Control", "no-store").send(response);
+    }
     const found = await repo.candidates(request.userId, params.data.id);
     if (!found) return notFound(reply);
     const { ranked, trace } = rankWithPicks(found.current, found.others, new Date());
@@ -32,6 +39,7 @@ export function registerRelatedRoutes(app: FastifyInstance, repo: RelatedRepo, l
   // the writer's own pieces; nothing close is `null`, which shows nothing.
   app.get("/api/noticed", async (request, reply) => {
     if (!(await limits.allow(request.userId, "looks"))) return tooMany(reply);
+    if (memory) return reply.header("Cache-Control", "no-store").send({ noticed: await memory.noticed(request.userId) } satisfies NoticedResponse);
     const latest = await repo.latest(request.userId);
     const found = latest ? await repo.candidates(request.userId, latest) : null;
     const response: NoticedResponse = { noticed: found ? noticeOne(found.current, found.others, new Date()) : null };

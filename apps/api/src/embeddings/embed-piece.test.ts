@@ -5,16 +5,18 @@ import { rebuildEmbeddings } from "./rebuild.js";
 import { sweepStale } from "./queue.js";
 import { fakeEmbeddingProvider } from "./fake.js";
 import type { EmbeddableRow, EmbeddingsRepo } from "./repo.js";
+import { memoryEligible } from "./eligibility.js";
 
 function memoryRepo(pieces: Record<string, Omit<EmbeddableRow, "storedHash">>) {
   const stored = new Map<string, { userId: string; model: string; hash: string }>();
   const repo: EmbeddingsRepo = {
     async load(id) {
       const p = pieces[id];
-      return p ? { ...p, storedHash: stored.get(id)?.hash ?? null } : null;
+      return p ? { ...p, storedHash: stored.get(id)?.hash ?? null, storedModel: stored.get(id)?.model ?? null } : null;
     },
     async save(id, userId, model, _vector, hash) {
       stored.set(id, { userId, model, hash });
+      return true;
     },
     async remove(id) {
       stored.delete(id);
@@ -30,7 +32,7 @@ function memoryRepo(pieces: Record<string, Omit<EmbeddableRow, "storedHash">>) {
   return { repo, stored, pieces };
 }
 
-const piece = { userId: "u1", title: "River", text: "quiet morning by the river", includeInMemory: true };
+const piece = { userId: "u1", title: "River", text: "quiet morning by the river", status: "finished", includeInMemory: true };
 
 test("embeds a piece and stores it under its own writer", async () => {
   const { repo, stored } = memoryRepo({ a: piece });
@@ -85,6 +87,54 @@ test("a provider failure is thrown so the queue retries", async () => {
   assert.equal(stored.has("a"), false);
 });
 
+test("a rejected stale publication is not counted as embedded", async () => {
+  const { repo } = memoryRepo({ a: piece });
+  repo.save = async () => false;
+  assert.equal(await embedPiece(repo, fakeEmbeddingProvider(), "a"), "stale");
+});
+
+test("draft admission rejects short text and noise without requiring blank lines", () => {
+  const draft = (text: string) => memoryEligible({ text, status: "draft", includeInMemory: true });
+  assert.equal(draft("one two three four five six seven eight nine ten"), false);
+  assert.equal(draft("repeat ".repeat(100)), false);
+  assert.equal(draft("123 ".repeat(100)), false);
+  assert.equal(draft("These synthetic fixture words describe a saved paragraph with several different details so that the scheduling test exercises admission rather than measuring literary relevance or quality."), true);
+  assert.equal(draft("这是一段用于检查后台索引资格的测试文字，不依赖英文空格数量。这里包含不同的汉字和完整的句子，以便验证较长的中文段落能够通过基本的内容长度检查。"), true);
+  assert.equal(draft("क ".repeat(100)), false);
+});
+
+test("finished short text bypasses paragraph size but not privacy or nonempty content", () => {
+  assert.equal(memoryEligible({ text: "एक पंक्ति", status: "finished", includeInMemory: true }), true);
+  assert.equal(memoryEligible({ text: "एक पंक्ति", status: "draft", includeInMemory: true }), false);
+  assert.equal(memoryEligible({ text: "एक पंक्ति", status: "finished", includeInMemory: false }), false);
+  assert.equal(memoryEligible({ text: "… \n 👩🏽‍💻", status: "finished", includeInMemory: true }), false);
+});
+
+test("quiet admission uses the exact snapshot passed to inference", async () => {
+  const now = Date.parse("2026-01-01T00:01:00Z");
+  const { repo, pieces } = memoryRepo({ a: { ...piece, sourceUpdatedAt: "2026-01-01T00:00:31Z" } });
+  const provider = fakeEmbeddingProvider();
+  assert.equal(await embedPiece(repo, provider, "a", { quietSeconds: 30, now }), "deferred");
+  pieces.a!.sourceUpdatedAt = "2026-01-01T00:00:30Z";
+  assert.equal(await embedPiece(repo, provider, "a", { quietSeconds: 30, now }), "embedded");
+  assert.equal(provider.calls.length, 1);
+});
+
+test("unknown deadlines defer eligible work and short drafts never call inference", async () => {
+  const { repo } = memoryRepo({ a: piece, b: { ...piece, status: "draft" } });
+  const provider = fakeEmbeddingProvider();
+  assert.equal(await embedPiece(repo, provider, "a", { quietSeconds: 30 }), "deferred");
+  assert.equal(await embedPiece(repo, provider, "b"), "removed");
+  assert.equal(provider.calls.length, 0);
+});
+
+test("a model change requires reembedding unchanged text", async () => {
+  const { repo } = memoryRepo({ a: piece });
+  await embedPiece(repo, fakeEmbeddingProvider(), "a");
+  const provider = { ...fakeEmbeddingProvider(), model: "different-configuration" };
+  assert.equal(await embedPiece(repo, provider, "a"), "embedded");
+});
+
 test("the sweep queues pieces that have no vector, and nothing once they do", async () => {
   const { repo } = memoryRepo({ a: piece, b: piece });
   const queued: string[] = [];
@@ -114,5 +164,5 @@ test("a piece that fails while rebuilding is counted and the rest go on", async 
   const result = await rebuildEmbeddings(repo, flaky, (line) => lines.push(line));
   assert.deepEqual(result, { pieces: 2, done: 1, failed: 1 });
   assert.ok(stored.has("a"));
-  assert.match(lines[0]!, /^Piece b could not be embedded: Embedder answered 503\.$/);
+  assert.match(lines[0]!, /^Piece b could not be embedded\.$/);
 });

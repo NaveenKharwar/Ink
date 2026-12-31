@@ -23,20 +23,34 @@ import { pgMeaningRepo } from "./search/meaning.js";
 import { supabasePictureStore } from "./pictures/store.js";
 import { backlogAlert, pictureBacklog } from "./pictures/backlog.js";
 import { memoryVisitorLimits } from "./visitor-limit.js";
+import { readMemorySettings } from "./memory/settings.js";
+import { createMemoryEngine } from "./memory/runtime.js";
+import { pgVersionedEmbeddings } from "./embeddings/versioned.js";
+import { preparedMemory } from "./embeddings/versioned-memory.js";
+import { taskEmbeddingProvider } from "./embeddings/task-provider.js";
+import { privateHostEntries } from "./env.js";
 
 const env = loadEnv();
 const onboardingRolloutAt = resolveOnboardingRolloutAt(env);
 const logFile = env.LOG_FILE ?? (env.NODE_ENV === "development" ? "logs/api.log" : undefined);
 const warnings: string[] = [];
 const pool = createPool(env, (message) => warnings.push(message));
+const memorySettings = env.MEMORY_MODE === "gemma" ? await readMemorySettings(env.GEMMA_SETTINGS_FILE!) : null;
+const targetIndex = memorySettings ? pgVersionedEmbeddings(pool, memorySettings.configuration) : null;
+if (targetIndex) await targetIndex.register();
+const memory = memorySettings && targetIndex ? createMemoryEngine(
+  memorySettings,
+  taskEmbeddingProvider(env.EMBEDDER_URL!, memorySettings.configuration, env.EMBEDDER_SECRET!, memorySettings.requestTimeoutMs, privateHostEntries(env.EMBEDDER_PRIVATE_HOSTS)),
+  targetIndex, preparedMemory(pool, memorySettings.configuration), pgPiecesRepo(pool), pgRelatedRepo(pool)
+) : undefined;
 
 // Meaning vectors are made in the background. Without an embedder nothing is queued and Related uses shared words.
-const embeddings = env.EMBEDDER_URL
-  ? await startEmbeddingQueue(pool, pgEmbeddingsRepo(pool), httpEmbeddingProvider(env.EMBEDDER_URL, undefined, undefined, env.EMBEDDER_SECRET), { warn: (m) => warnings.push(m) }, env.EMBED_QUIET_SECONDS)
+const embeddings = env.EMBEDDER_URL && env.MEMORY_MODE !== "words"
+  ? await startEmbeddingQueue(pool, pgEmbeddingsRepo(pool), memory ?? httpEmbeddingProvider(env.EMBEDDER_URL, undefined, undefined, env.EMBEDDER_SECRET), { warn: (m) => warnings.push(m) }, env.EMBED_QUIET_SECONDS)
   : noEmbeddingQueue;
 
 // Search by meaning embeds the typed words as the writer waits, so it runs ahead of the background queue and gives up quickly.
-const meaning = env.EMBEDDER_URL ? { repo: pgMeaningRepo(pool), embedder: httpEmbeddingProvider(env.EMBEDDER_URL, undefined, 5_000, env.EMBEDDER_SECRET, "high") } : undefined;
+const meaning = env.EMBEDDER_URL && env.MEMORY_MODE === "bge" ? { repo: pgMeaningRepo(pool), embedder: httpEmbeddingProvider(env.EMBEDDER_URL, undefined, 5_000, env.EMBEDDER_SECRET, "high") } : undefined;
 
 const development = env.NODE_ENV === "development";
 const appUrl = env.APP_URL ?? (development ? "http://localhost:5173" : null);
@@ -82,7 +96,7 @@ const app = await buildApp({
   palmExperiment,
   documents,
   repo: pgPiecesRepo(pool),
-  related: pgRelatedRepo(pool),
+  related: pgRelatedRepo(pool, env.MEMORY_MODE === "bge"),
   pictures: { store: pictureStore, repo: pictureRepo },
   limits: pgRateLimits(pool),
   deletionProtection: env.DELETION_PROXY_IP && env.DELETION_IP_MAX_CLIENTS
@@ -91,6 +105,7 @@ const app = await buildApp({
   verify: withLiveSession(supabaseTokenVerifier(env.SUPABASE_URL), pgSessionCheck(pool)),
   embeddings,
   meaning,
+  memory,
   logger: logStream ?? true,
   diagnostics,
   metricsSecret: env.METRICS_SECRET,

@@ -8,7 +8,10 @@ import { db, piece, vector, writer } from "./setup.js";
 
 const related = pgRelatedRepo(db);
 const embeddings = pgEmbeddingsRepo(db);
-const save = (id: string, userId: string, v: number[]) => embeddings.save(id, userId, "test", v, "hash");
+const save = async (id: string, userId: string, v: number[]) => {
+  const source = await embeddings.load(id);
+  return embeddings.save(id, userId, "test", v, "hash", source?.sourceUpdatedAt, source?.sourceRevision);
+};
 
 test("Echoes look only at the writer's own pieces, with similarity worked out per writer", async () => {
   const [asha, ravi] = [await writer(), await writer()];
@@ -80,7 +83,12 @@ test("search by meaning returns only the writer's own close pieces", async () =>
 test("a vector can only be saved under the piece's own writer", async () => {
   const [asha, ravi] = [await writer(), await writer()];
   const id = await piece(asha, [["Mine"]]);
-  await assert.rejects(save(id, ravi, vector(3)));
+  assert.equal(await save(id, ravi, vector(3)), false);
+  assert.equal((await db.query("select 1 from piece_embeddings where piece_id = $1", [id])).rowCount, 0);
+  await assert.rejects(db.query(
+    "insert into piece_embeddings (piece_id, user_id, model, embedding, text_hash) values ($1, $2, 'test', $3::extensions.vector, 'hash')",
+    [id, ravi, JSON.stringify(vector(3))]
+  ), (error: unknown) => (error as { code?: string }).code === "23503");
 });
 
 test("Echoes excludes Hinglish (hi-Latn) symmetrically while keeping en, hi, mixed, and NULL-language pieces eligible", async () => {

@@ -292,7 +292,7 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
           set("picture_ids", merged.pictureIds, "::uuid[]");
           set("document_ids", merged.documentIds, "::uuid[]");
           // Writing in a finished piece reopens it: the writer has no control for that.
-          sets.push("status = 'draft'");
+          if (previous.text !== merged.text || previous.title !== merged.meta.title) sets.push("status = 'draft'");
         }
         if (sets.length) sets.push("updated_at = now()");
 

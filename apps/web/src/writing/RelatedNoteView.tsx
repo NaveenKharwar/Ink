@@ -63,7 +63,7 @@ export function RelatedNoteView({ note, label, color, selected, dimmed, reading 
       >
         <span
           id={bodyId}
-          className={`line-clamp-4 block font-serif text-[16px] leading-[25px] whitespace-pre-line transition-colors duration-[250ms] motion-reduce:transition-none ${
+          className={`line-clamp-4 break-words font-serif text-[16px] leading-[25px] whitespace-pre-wrap transition-colors duration-[250ms] motion-reduce:transition-none ${
             dimmed ? "text-ink-muted group-hover:text-ink" : "text-ink"
           }`}
         >

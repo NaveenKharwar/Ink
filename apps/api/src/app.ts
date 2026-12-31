@@ -26,6 +26,7 @@ import { registerRelatedRoutes } from "./related/routes.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import type { Meaning } from "./search/meaning.js";
 import type { DeletionProtection } from "./visitor-limit.js";
+import type { MemoryEngine } from "./memory/runtime.js";
 
 export type AppDeps = {
   repo: PiecesRepo;
@@ -37,6 +38,7 @@ export type AppDeps = {
   embeddings?: EmbeddingQueue;
   /** Search by meaning. Without it, search answers with words only. */
   meaning?: Meaning;
+  memory?: MemoryEngine;
   /** True logs to standard output; a stream collects the lines instead (for tests). */
   logger?: boolean | LogStream;
   docs?: boolean;
@@ -62,7 +64,7 @@ export type AppDeps = {
   onRoute?: (method: string | string[], url: string) => void;
 };
 
-export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, documents, palmExperiment, diagnostics, metricsSecret, errorReporter, onRoute }: AppDeps) {
+export async function buildApp({ repo, related, pictures, verify, limits = memoryRateLimits(), embeddings = noEmbeddingQueue, meaning, memory, logger = false, docs = false, account, deletionProtection, exports, feedback, devAuth, documents, palmExperiment, diagnostics, metricsSecret, errorReporter, onRoute }: AppDeps) {
   // Every request carries a safe trace ID (propagated or generated) across API and embedder logs.
   const app = Fastify({ logger: loggerOptions(logger), genReqId: (req) => resolveRequestId(req.headers["x-request-id"]) });
   if (onRoute) app.addHook("onRoute", (route) => onRoute(route.method, route.url));
@@ -92,8 +94,8 @@ export async function buildApp({ repo, related, pictures, verify, limits = memor
     // Asks nothing and answers nothing: it is the app's way to learn, before it shows the writer's
     // pages, that the sign-in is still accepted. No writer's data is read.
     api.get("/api/session", async (_request, reply) => reply.code(204).send());
-    registerPieceRoutes(api, repo, embeddings, limits, meaning);
-    registerRelatedRoutes(api, related, limits);
+    registerPieceRoutes(api, repo, embeddings, limits, meaning, memory);
+    registerRelatedRoutes(api, related, limits, memory);
     registerPictureRoutes(api, pictures.store, pictures.repo, limits);
     if (account) registerAccountRoutes(api, account, limits);
     if (exports) registerExportRoutes(api, exports, limits);

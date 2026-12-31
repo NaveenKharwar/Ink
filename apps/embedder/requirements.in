@@ -1,8 +1,9 @@
 # The packages the embedder needs directly, at exact versions. requirements.txt is made from this with hashes.
-sentence-transformers==6.1.0
+sentence-transformers==6.3.0
 torch==2.14.0
-transformers==5.17.0
-tokenizers==0.23.2
-huggingface-hub==1.33.0
+transformers==5.27.1
+tokenizers==0.23.3
+huggingface-hub==2.9.0
 safetensors==0.8.0
 waitress==3.0.2
+regex==2026.12.32
