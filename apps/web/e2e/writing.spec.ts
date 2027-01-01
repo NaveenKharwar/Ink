@@ -179,9 +179,9 @@ test.describe("touch writing", () => {
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await expect(heading).toBeInViewport();
     const title = await page.getByRole("button", { name: /^Rename:/ }).boundingBox();
-    const style = await page.getByRole("button", { name: /^Writing style:/ }).boundingBox();
+    const focus = await page.getByRole("button", { name: "Focus", exact: true }).boundingBox();
     expect(title!.width).toBeGreaterThanOrEqual(24);
-    expect(title!.x + title!.width).toBeLessThanOrEqual(style!.x);
+    expect(title!.x + title!.width).toBeLessThanOrEqual(focus!.x);
     expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth && document.body.scrollWidth <= innerWidth)).toBe(true);
     const notes = group.getByRole("button", { name: /^Notes/ });
     await notes.focus();
