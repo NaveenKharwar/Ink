@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/NaveenKharwar/Ink/compare/v0.18.1...v0.19.0) (2027-01-01)
+
+
+### Features
+
+* remove language switcher for language-agnostic writing ([#185](https://github.com/NaveenKharwar/Ink/issues/185)) ([0f2a31d](https://github.com/NaveenKharwar/Ink/commit/0f2a31d648b70d420ac92a7353c5561fefd71b6c))
+
 ## [0.18.1](https://github.com/NaveenKharwar/Ink/compare/v0.18.0...v0.18.1) (2026-12-31)
 
 
