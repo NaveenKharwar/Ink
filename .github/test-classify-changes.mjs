@@ -765,7 +765,6 @@ describe("ci.yml preflight gate behavior and workflow invariants", () => {
       assert.match(res.summary, /Skipped checks:/);
       assert.match(res.summary, /Bruno/);
       assert.match(res.summary, /Schemathesis/);
-      assert.match(res.summary, /trusted tunnel ingress/);
     }
   });
 

@@ -178,14 +178,14 @@ jobs:  # Fast deterministic checks and Git change classification.
                 if [ -n "$CHANGED_FILES" ] && [ -n "$REASON" ]; then
                   echo "run_full=false" >> "$GITHUB_OUTPUT"
                   echo "Fast path active ($CLASSIFICATION): $REASON"
-                  echo "Skipped integration checks: local Supabase startup and migrations, Postgres repository tests, API Docker image build, Bruno privacy and token collection, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
+                  echo "Skipped integration checks: local Supabase startup and migrations, Postgres repository tests, API Docker image build, Bruno privacy and token collection, embedding verification, and Schemathesis API contract checks."
                   {
                     echo "### API checks fast path"
                     echo
                     echo "- **Classification:** \`$CLASSIFICATION\`"
                     echo "- **Reason:** $REASON"
                     echo "- **Changed files:** $CHANGED_FILES"
-                    echo "- **Skipped checks:** local Supabase startup and migrations, Postgres repository tests, API Docker image build, Bruno privacy and token collection, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
+                    echo "- **Skipped checks:** local Supabase startup and migrations, Postgres repository tests, API Docker image build, Bruno privacy and token collection, embedding verification, and Schemathesis API contract checks."
                     echo "- **Checks still enforced:** \`preflight\` (writer-facing release notes, release-note extraction, release ordering, label handoff, private Compose, change classifier tests), \`build\` (\`pnpm typecheck\`, \`pnpm test\`, \`pnpm build\`), and \`browser-checks\` when \`e2e-only\`."
                   } >> "$GITHUB_STEP_SUMMARY"
                   exit 0
@@ -369,10 +369,6 @@ jobs:  # Fast deterministic checks and Git change classification.
             --report json --report-json-path contract-results.json
           node apps/api/ci/check-contract-report.mjs contract-results.json
 
-      - name: Check trusted tunnel ingress against the real API
-        if: steps.gate.outputs.run_full == 'true'
-        run: bash apps/api/ci/trusted-ingress.sh
-
       - name: Write the summary
         if: always() && steps.gate.outputs.run_full == 'true'
         env:
@@ -446,14 +442,14 @@ jobs:  # Fast deterministic checks and Git change classification.
                 if [ -n "$CHANGED_FILES" ] && [ -n "$REASON" ]; then
                   echo "run_full=false" >> "$GITHUB_OUTPUT"
                   echo "Fast path active ($CLASSIFICATION): $REASON"
-                  echo "Skipped browser checks: local Supabase startup, API and web Docker image builds, Playwright Chromium E2E, targeted WebKit regressions, accessibility report, and Lighthouse."
+                  echo "Skipped browser checks: local Supabase startup, API and web Docker image builds, trusted tunnel ingress checks, Playwright Chromium E2E, targeted WebKit regressions, accessibility report, and Lighthouse."
                   {
                     echo "### Browser checks fast path"
                     echo
                     echo "- **Classification:** \`$CLASSIFICATION\`"
                     echo "- **Reason:** $REASON"
                     echo "- **Changed files:** $CHANGED_FILES"
-                    echo "- **Skipped checks:** Playwright Chromium E2E, targeted WebKit regressions, accessibility report, and Lighthouse."
+                    echo "- **Skipped checks:** trusted tunnel ingress checks, Playwright Chromium E2E, targeted WebKit regressions, accessibility report, and Lighthouse."
                   } >> "$GITHUB_STEP_SUMMARY"
                   exit 0
                 fi
@@ -521,7 +517,6 @@ jobs:  # Fast deterministic checks and Git change classification.
           tags: ink-api:ci
           load: true
           cache-from: type=gha,scope=api
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=api,mode=max,ignore-error=true' || '' }}
 
       - name: Build the web image
         if: steps.gate.outputs.run_full == 'true'
@@ -577,6 +572,10 @@ jobs:  # Fast deterministic checks and Git change classification.
             sleep 1
           done
           echo "The web app did not start"; docker logs web; exit 1
+
+      - name: Check trusted tunnel ingress against the real API
+        if: steps.gate.outputs.run_full == 'true'
+        run: bash apps/api/ci/trusted-ingress.sh
 
       - name: Install Chromium
         if: steps.gate.outputs.run_full == 'true'

@@ -33,7 +33,6 @@ export const REQUIRED_API_CHECKS_STEPS = [
   "Run the Bruno collection",
   "The embeddings were really made",
   "Check the API contract",
-  "Check trusted tunnel ingress against the real API",
 ];
 
 export const REQUIRED_BROWSER_CHECKS_STEPS = [
@@ -44,6 +43,7 @@ export const REQUIRED_BROWSER_CHECKS_STEPS = [
   "Build the web image",
   "Start the stand-in embedder and the API",
   "Serve the web app",
+  "Check trusted tunnel ingress against the real API",
   "Browser tests",
   "Targeted WebKit block-control regression tests",
   "Generate accessibility evaluation evidence",
