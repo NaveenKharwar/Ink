@@ -7,7 +7,6 @@ import { chooseStyle, expect, signIn, test } from "./watch";
 
 test("a writer inspects split and compressed copies before saving", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   const editor = page.locator(".ProseMirror");
   const pdf = await PDFDocument.create();

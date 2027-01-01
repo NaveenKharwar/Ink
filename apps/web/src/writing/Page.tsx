@@ -79,13 +79,7 @@ const studyMarksMeta = "study-marks";
 const studyPreviewLayoutMeta = "study-preview-layout";
 
 export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season, dates, showMenuButton, panelOpen, onPanelToggle, historyOpen = false, onHistoryToggle, onBridgeChange, onWritingChange, onMenu, note, inFocus = false, touring = false, previewStyles = false, onFocusChange }: Props) {
-  const [studyPreview] = useState(() => {
-    const preference = sessionStorage.getItem("ink-study-preview");
-    if (preference !== null) return preference === "1";
-    if (window.__INK_CONFIG__?.studySpaceEnabled === true) return true;
-    const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
-    return localHost && (import.meta.env.DEV || import.meta.env.VITE_STUDY_PREVIEW === "1");
-  });
+  const studyPreview = true;
   const loc = useLocation();
   const pieceQuery = useMemo(() => parsePieceQuery(loc.search), [loc.search]);
   const [studyResources, setStudyResources] = useState<StudyResource[]>([]);

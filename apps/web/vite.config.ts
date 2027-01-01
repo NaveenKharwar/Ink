@@ -30,22 +30,8 @@ function excalidrawLicense(): Plugin {
 export default defineConfig(({ mode }) => {
   // The shared .env also holds server secrets; expose public values one by one.
   const env = loadEnv(mode, rootDir, "");
-  let localSupabase = false;
-  try { localSupabase = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(env.SUPABASE_URL).hostname); } catch {}
-  const palmCountsEnabled = env.PALM_EXPERIMENT_COUNTS_ENABLED === "true" || (env.PALM_EXPERIMENT_COUNTS_ENABLED !== "false" && mode === "development" && localSupabase);
-  const devStudySpace: Plugin = {
-    name: "ink-dev-study-space",
-    apply: "serve",
-    configureServer(server) {
-      server.middlewares.use("/config.js", (_req, res) => {
-        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-        res.end('window.__INK_CONFIG__ = { version: "development", studySpaceEnabled: true };\n');
-      });
-    }
-  };
-  const studySpaceEnabled = mode === "development" && env.STUDY_SPACE_ENABLED === "true";
   return {
-    plugins: [react(), tailwindcss(), excalidrawLicense(), ...(studySpaceEnabled ? [devStudySpace] : [])],
+    plugins: [react(), tailwindcss(), excalidrawLicense()],
     // Lists every bundled library with its license, served as /licenses.md.
     build: {
       sourcemap: true,
@@ -64,8 +50,7 @@ export default defineConfig(({ mode }) => {
     },
     define: {
       __SUPABASE_URL__: JSON.stringify(env.SUPABASE_URL ?? ""),
-      __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? ""),
-      __PALM_COUNTS_ENABLED__: JSON.stringify(palmCountsEnabled)
+      __SUPABASE_ANON_KEY__: JSON.stringify(env.SUPABASE_ANON_KEY ?? "")
     },
     server: {
       proxy: { "/api": `http://localhost:${env.PORT || 3001}` }

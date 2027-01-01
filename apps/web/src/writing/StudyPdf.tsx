@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { ScreenLoader } from "../ui/Loader";
-import { ChevronSideIcon, DocumentIcon, DownloadIcon, FingerIcon, PenNibIcon } from "./icons";
+import { ChevronSideIcon, DocumentIcon, DownloadIcon } from "./icons";
 import { SelectionHighlightChip, type SelectionPosition } from "./MarkupControls";
 import { selectionRectsToStrokes, verticalSelectionRun, type MarkupColors, type MarkupSizes, type MarkupStroke, type MarkupTool } from "./markupTools";
 import { PdfPage, usePdf } from "./PdfPreview";
@@ -36,10 +36,6 @@ type Props = {
   onClose: () => void;
   onRemove: () => void;
   reader: Reader | null;
-  experimentConsent?: ReactNode;
-  touchCapable: boolean;
-  inputMode: "finger" | "pen" | null;
-  onInputMode: (mode: "finger" | "pen") => void;
   wide: boolean;
   size: StudySize;
   onAlign: (alignment: StudySize["alignment"]) => void;
@@ -85,7 +81,7 @@ function selectedTextRects(range: Range, layer: Element) {
   return rects;
 }
 
-export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, experimentConsent, touchCapable, inputMode, onInputMode, size, onAlign, onHeight, onWidth, onResizeEnd, onResetSize }: Props) {
+export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, onRemove, reader, size, onAlign, onHeight, onWidth, onResizeEnd, onResetSize }: Props) {
   const pdf = usePdf(file ?? url);
   const [resizing, setResizing] = useState(false);
   const inlineScroll = useRef<HTMLDivElement>(null);
@@ -96,7 +92,6 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   const [announcement, setAnnouncement] = useState("");
   const [zoom, setZoom] = useState(1);
   const readerTool = reader?.tool ?? null;
-  const marking = reader !== null && reader.tool !== "read";
   const count = pdf.status === "ready" ? pdf.document.numPages : 0;
   const safePage = count > 0 ? Math.min(Math.max(1, page), count) : 1;
   const onPageRef = useRef(onPage);
@@ -188,7 +183,6 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
 
   const highlightSelection = (color: string) => {
     if (!reader) return;
-    if (touchCapable && !inputMode) { setAnnouncement("Choose Finger or Stylus before highlighting."); return; }
     const range = selectedRange.current;
     const layer = readerScroll.current?.querySelector(".pdf-text-layer");
     const canvas = readerScroll.current?.querySelector("canvas");
@@ -284,8 +278,6 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
           regionDescription={reader.markSummary}
           onDismissSelection={dismissSelection}
           toolsLabel="PDF tools"
-          markUpLabel="Mark up this PDF"
-          statusText="Palm rejection is experimental"
           tool={reader.tool}
           selectTool={reader.selectTool}
           colors={reader.colors}
@@ -297,18 +289,6 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
           undo={reader.undo}
           onClose={onClose}
           recovery={reader.recovery}
-          topSlot={experimentConsent}
-          markingEnabled={!touchCapable || inputMode !== null}
-          inputControls={touchCapable && (
-            <div role="group" aria-label="Mark with" className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]">
-              {!inputMode && <span className="px-2 text-xs text-ink-muted">Mark with</span>}
-              {([{ id: "finger", label: "Finger", Icon: FingerIcon }, { id: "pen", label: "Stylus", Icon: PenNibIcon }] as const).map(({ id, label, Icon }) => (
-                <Button key={id} aria-pressed={inputMode === id} title={label} className={`${studyPillIconClass} w-auto! px-3! text-xs aria-pressed:bg-ink! aria-pressed:text-on-ink [&>span]:flex [&>span]:items-center [&>span]:gap-1.5`} onClick={() => onInputMode(id)}>
-                  <Icon size={18} />{label}
-                </Button>
-              ))}
-            </div>
-          )}
           frameRef={readerFrame}
           scrollRef={readerScroll}
           topActions={
@@ -328,7 +308,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
               <span role="status" className="sr-only">
                 <span key={reader.markAnnouncement?.sequence}>{reader.markAnnouncement?.text}</span>
               </span>
-              {selection && reader.tool === "read" && (!touchCapable || inputMode !== null) && (
+              {selection && reader.tool === "read" && (
                 <SelectionHighlightChip
                   position={selection}
                   coarse={coarse}
@@ -340,20 +320,17 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
               )}
             </>
           }
-          leadingControls={
-            <>
-              <div role="group" aria-label="PDF zoom" className="flex items-center">
-                <Button aria-label="Zoom out" title="Zoom out" aria-disabled={zoom <= 1} className={studyPillIconClass} onClick={() => setZoom((value) => Math.max(1, value - 0.25))}>−</Button>
-                <span role="status" className="min-w-10 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
-                <Button aria-label="Zoom in" title="Zoom in" aria-disabled={zoom >= 2.5} className={studyPillIconClass} onClick={() => setZoom((value) => Math.min(2.5, value + 0.25))}>+</Button>
+          navigation={{
+            label: `${Math.round(zoom * 100)}%`,
+            controls: <>
+              <div role="group" aria-label="PDF zoom" className="flex items-center justify-between gap-2">
+                <Button aria-label="Zoom out" title="Zoom out" aria-disabled={zoom <= 1} className={studyPillIconClass} onClick={() => setZoom(value => Math.max(1, value - 0.25))}>−</Button>
+                <span role="status" className="min-w-20 text-center text-sm tabular-nums">{Math.round(zoom * 100)}%</span>
+                <Button aria-label="Zoom in" title="Zoom in" aria-disabled={zoom >= 2.5} className={studyPillIconClass} onClick={() => setZoom(value => Math.min(2.5, value + 0.25))}>+</Button>
               </div>
-              {count > 1 && <>
-                <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-                <Pager page={safePage} count={count} onPage={onPage} pill short={marking} />
-              </>}
-              <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-            </>
-          }
+              {count > 1 && <div className="flex w-full justify-center border-t border-line pt-1"><Pager page={safePage} count={count} onPage={onPage} pill /></div>}
+            </>,
+          }}
         >
           {displayPage(reader.ink, reader.tool === "read")}
         </StudyDialog>

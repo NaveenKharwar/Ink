@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { BlockAlignment } from "@ink/schemas";
 import { attachmentLeft } from "../lib/attachmentAlignment";
 import { Button } from "../ui/Button";
@@ -8,7 +8,7 @@ import { useResizeMode } from "../ui/ResizeMode";
 import { BlockMenu } from "../ui/BlockToolbar";
 import type { RemoveTargetKind } from "../ui/removeConfirmation";
 import { CloseIcon, FocusIcon, HighlighterIcon, PenNibIcon, UndoIcon } from "./icons";
-import { MarkupStyleButton, MarkupStylePanel } from "./MarkupControls";
+import { MarkupSwatch, MarkupStylePanel } from "./MarkupControls";
 import type { MarkupColors, MarkupSizes, MarkupTool } from "./markupTools";
 
 const quiet = "border-0! bg-transparent hover:bg-row-hover aria-disabled:cursor-default aria-disabled:text-ink-muted aria-disabled:opacity-50";
@@ -16,6 +16,12 @@ export const studyIconClass = `flex w-11 shrink-0 items-center justify-center px
 export const studyPillIconClass = `flex size-11 shrink-0 items-center justify-center rounded-full! px-0! ${quiet}`;
 export const studyCompactIconClass = `${studyIconClass} size-11!`;
 const toolButton = `${studyPillIconClass} aria-pressed:bg-ink! aria-pressed:text-on-ink`;
+
+const HandIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10V5a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 20a6 6 0 0 0 11-3.3V11a2 2 0 0 0-4 0" />
+  </svg>
+);
 
 export type StudySize = {
   height: number;
@@ -149,8 +155,6 @@ export function StudyDialog({
   regionDescription,
   onDismissSelection,
   toolsLabel,
-  markUpLabel,
-  statusText,
   tool,
   selectTool,
   colors,
@@ -161,13 +165,10 @@ export function StudyDialog({
   onSize,
   undo,
   onClose,
-  topSlot,
   recovery,
   topActions,
   overlaySlot,
-  leadingControls,
-  inputControls,
-  markingEnabled = true,
+  navigation,
   extraActions,
   frameRef,
   scrollRef,
@@ -178,8 +179,6 @@ export function StudyDialog({
   regionDescription: string;
   onDismissSelection?: () => boolean;
   toolsLabel: string;
-  markUpLabel: string;
-  statusText: string;
   tool: "read" | MarkupTool;
   selectTool: (tool: "read" | MarkupTool) => void;
   colors: MarkupColors;
@@ -190,36 +189,62 @@ export function StudyDialog({
   onSize: (tool: MarkupTool, sizeIndex: number) => void;
   undo?: () => void;
   onClose: () => void;
-  topSlot?: ReactNode;
   recovery?: ReactNode;
   topActions?: ReactNode;
   overlaySlot?: ReactNode;
-  leadingControls?: ReactNode;
-  inputControls?: ReactNode;
-  markingEnabled?: boolean;
+  navigation: { label: string; controls: ReactNode };
   extraActions?: ReactNode;
   frameRef?: RefObject<HTMLDivElement | null>;
   scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }) {
-  const penButton = useRef<HTMLButtonElement>(null);
-  const penTool = useRef<HTMLButtonElement>(null);
+  const readButton = useRef<HTMLButtonElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const navigationButton = useRef<HTMLButtonElement>(null);
+  const navigationPanel = useRef<HTMLDivElement>(null);
+  const navigationId = useId();
+  const [navigationOpen, setNavigationOpen] = useState(false);
   const styleButton = useRef<HTMLButtonElement>(null);
   const stylePanelId = useId();
   const descriptionId = useId();
-  const activeMarkupTool: MarkupTool | null = tool !== "read" ? tool : null;
-  const marking = activeMarkupTool !== null;
+  const activeMarkupTool: MarkupTool | null = tool === "pen" || tool === "highlight" ? tool : null;
+  const marking = tool !== "read";
   const panelVisible = marking && stylePanelOpen;
+
+  useEffect(() => {
+    if (!navigationOpen && !panelVisible) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !controls.current?.contains(event.target)) {
+        setNavigationOpen(false);
+        onStylePanelOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [navigationOpen, panelVisible, onStylePanelOpen]);
+
+  useLayoutEffect(() => {
+    if (navigationOpen) navigationPanel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+  }, [navigationOpen]);
+
+  const chooseTool = (next: "read" | MarkupTool) => {
+    setNavigationOpen(false);
+    onStylePanelOpen(false);
+    selectTool(next);
+  };
 
   const stopMarking = () => {
     onStylePanelOpen(false);
     selectTool("read");
-    requestAnimationFrame(() => penButton.current?.focus());
+    requestAnimationFrame(() => readButton.current?.focus());
   };
 
   const closeLayer = () => {
     if (onDismissSelection?.()) return "handled" as const;
-    if (panelVisible) {
+    if (navigationOpen) {
+      setNavigationOpen(false);
+      navigationButton.current?.focus({ preventScroll: true });
+    } else if (panelVisible) {
       onStylePanelOpen(false);
       styleButton.current?.focus({ preventScroll: true });
     } else if (marking) stopMarking();
@@ -229,7 +254,6 @@ export function StudyDialog({
 
   return (
     <Dialog title={title} wide={false} native focusTitle headless onClose={onClose} onEscape={closeLayer}>
-      {topSlot}
       {recovery}
       <div ref={frameRef} className="relative min-h-0 flex-1">
         <div
@@ -238,7 +262,7 @@ export function StudyDialog({
           aria-label={regionLabel}
           aria-describedby={descriptionId}
           tabIndex={0}
-          className="h-full overflow-auto bg-ground p-3 pt-16 pb-28 outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-accent wide:p-8 wide:pb-28"
+          className="h-full overflow-auto bg-ground p-3 pt-16 pb-20 outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-accent wide:p-8 wide:pb-20"
         >
           <p id={descriptionId} className="sr-only">{regionDescription}</p>
           <div className="mx-auto max-w-[900px]">{children}</div>
@@ -255,8 +279,7 @@ export function StudyDialog({
             <CloseIcon size={18} />
           </Button>
         </div>
-        <div className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] z-20 flex flex-col items-center gap-2">
-          {inputControls}
+        <div ref={controls} className="pointer-events-none absolute right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] z-20 flex flex-col items-center gap-2">
           {panelVisible && activeMarkupTool && (
             <MarkupStylePanel
               id={stylePanelId}
@@ -267,51 +290,22 @@ export function StudyDialog({
               onSize={(sizeIndex) => onSize(activeMarkupTool, sizeIndex)}
             />
           )}
-          {marking && (
-            <p role="status" className="m-0 max-w-full rounded-full border border-line bg-surface px-3 py-1 text-center text-xs text-ink-muted shadow-[var(--shadow-menu)]">
-              {statusText}
-            </p>
+          {navigationOpen && (
+            <div ref={navigationPanel} id={navigationId} role="group" aria-label="PDF navigation" className="pointer-events-auto flex max-w-full flex-col items-center rounded-2xl border border-line bg-surface p-2 shadow-[var(--shadow-menu)]">
+              {navigation.controls}
+            </div>
           )}
-          <div
-            role="group"
-            aria-label={toolsLabel}
-            data-study-reader-tools
-            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-[28px] border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]"
-          >
-            {leadingControls}
-            {activeMarkupTool ? (
-              <>
-                <Button ref={penTool} aria-label="Pen" title="Pen" aria-pressed={activeMarkupTool === "pen"} className={toolButton} onClick={() => { onStylePanelOpen(false); selectTool("pen"); }}>
-                  <PenNibIcon />
-                </Button>
-                <Button aria-label="Highlight" title="Highlight" aria-pressed={activeMarkupTool === "highlight"} className={toolButton} onClick={() => { onStylePanelOpen(false); selectTool("highlight"); }}>
-                  <HighlighterIcon />
-                </Button>
-                <MarkupStyleButton
-                  ref={styleButton}
-                  tool={activeMarkupTool}
-                  color={colors[activeMarkupTool]}
-                  panelId={stylePanelId}
-                  expanded={panelVisible}
-                  onClick={() => onStylePanelOpen(!panelVisible)}
-                />
-                <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line" />
-                <Button aria-label="Undo" title="Undo last mark on this page" aria-disabled={!undo} className={studyPillIconClass} onClick={undo}>
-                  <UndoIcon />
-                </Button>
-                {extraActions}
-                <Button aria-label="Stop marking" title="Stop marking (Esc)" className={studyPillIconClass} onClick={stopMarking}>
-                  <CloseIcon size={16} />
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button ref={penButton} aria-label={markUpLabel} title={markingEnabled ? "Mark up" : "Choose Finger or Stylus first"} aria-disabled={!markingEnabled} className={studyPillIconClass} onClick={() => { if (!markingEnabled) return; onStylePanelOpen(false); selectTool("pen"); requestAnimationFrame(() => penTool.current?.focus()); }}>
-                  <PenNibIcon />
-                </Button>
-                {extraActions}
-              </>
-            )}
+          <div role="group" aria-label={toolsLabel} data-study-reader-tools className="pointer-events-auto flex max-w-full shrink-0 items-center gap-0.5 rounded-full border border-line bg-surface p-1 font-sans shadow-[var(--shadow-menu)]">
+            <Button ref={readButton} aria-label="Read" title="Read · scroll and select text" aria-pressed={tool === "read"} className={toolButton} onClick={() => chooseTool("read")}><HandIcon /></Button>
+            <Button aria-label="Pen" title="Pen" aria-pressed={tool === "pen"} className={toolButton} onClick={() => chooseTool("pen")}><PenNibIcon /></Button>
+            <Button aria-label="Highlighter" title="Highlighter" aria-pressed={tool === "highlight"} className={toolButton} onClick={() => chooseTool("highlight")}><HighlighterIcon /></Button>
+            <Button ref={styleButton} disabled={!activeMarkupTool} aria-label={activeMarkupTool ? `${activeMarkupTool === "pen" ? "Pen" : "Highlighter"} colour and size` : "Colour and size"} title={activeMarkupTool ? "Colour and size" : "Select Pen or Highlighter to change colour and size"} aria-expanded={panelVisible} aria-controls={panelVisible ? stylePanelId : undefined} className={`${studyPillIconClass} disabled:opacity-40`} onClick={() => { setNavigationOpen(false); onStylePanelOpen(!panelVisible); }}>
+              <MarkupSwatch color={colors[activeMarkupTool ?? "pen"]} />
+            </Button>
+            <Button aria-label="Undo" title="Undo last mark on this page" aria-disabled={!undo} className={studyPillIconClass} onClick={undo}><UndoIcon /></Button>
+            {extraActions}
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-line" />
+            <Button ref={navigationButton} aria-label="Page and zoom" title="Page and zoom" aria-expanded={navigationOpen} aria-controls={navigationOpen ? navigationId : undefined} className={`${studyPillIconClass} text-xs tabular-nums`} onClick={() => { onStylePanelOpen(false); setNavigationOpen(open => !open); }}>{navigation.label}</Button>
           </div>
         </div>
       </div>

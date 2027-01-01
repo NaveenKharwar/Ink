@@ -13,7 +13,6 @@ test("PDF block controls preserve toggle, submenu focus, confirmation containmen
   const filename = "VeryLongUnbrokenPDFFilenameWithoutAnySpaces_2026_Check.pdf";
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   await chooseStyle(page, "Notes");
 
