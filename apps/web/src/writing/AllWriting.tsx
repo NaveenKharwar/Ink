@@ -1,4 +1,4 @@
-import type { LibraryItem, PieceLanguage, PieceStatus, PieceStyle } from "@ink/schemas";
+import type { LibraryItem, PieceStatus, PieceStyle } from "@ink/schemas";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AllWritingSideSkeleton, AllWritingSkeleton } from "../ui/Skeleton";
 import { prefersReducedMotion } from "../lib/motion";
@@ -14,8 +14,6 @@ import { Noticed } from "./Noticed";
 import { PlaceLink, SideColumn } from "./SideColumn";
 import { useNoticed } from "./useNoticed";
 import { QuietNote } from "../ui/QuietNote";
-
-const LANGUAGE: Record<PieceLanguage, string | null> = { en: "English", hi: "हिन्दी", "hi-Latn": "Hinglish", mixed: null };
 
 const ROLL_BAR_HEIGHT = 36;
 const SWIPE_WIDTH = 210;
@@ -652,11 +650,9 @@ function excerpt(item: LibraryItem): string | null {
   return rest[0] ?? null;
 }
 
-// "Today · English", "Aug · हिन्दी".
+// "Today", "Aug".
 function meta(item: LibraryItem, now: Date = new Date()): string {
-  return [when(new Date(item.createdAt), now), item.language ? LANGUAGE[item.language] : null]
-    .filter(Boolean)
-    .join(" · ");
+  return when(new Date(item.createdAt), now);
 }
 
 function when(date: Date, now: Date): string {

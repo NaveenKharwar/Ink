@@ -1,11 +1,10 @@
-import type { PieceLanguage, PieceStyle } from "@ink/schemas";
+import type { PieceStyle } from "@ink/schemas";
 import { useEffect, useRef, useState } from "react";
 import { CloudIcon, FocusIcon, HistoryIcon, MenuIcon } from "./icons";
 import { ConnectionsButton } from "./ConnectionsButton";
 import { Dropdown } from "./Dropdown";
 import { STYLES } from "./StyleCards";
 import { QuietNote } from "../ui/QuietNote";
-import { LANGUAGES } from "./Toolbar";
 import type { SaveState } from "./usePieceSave";
 
 const SAVE_LONG = {
@@ -27,9 +26,6 @@ type Props = {
   /** The piece's opening line, shown while it has no title. */
   firstLine: string;
   onRename: (title: string | null) => void;
-  /** The piece's language: on phone it is chosen here (the tool bar has no room for it). */
-  language: PieceLanguage;
-  onLanguage: (language: PieceLanguage) => void;
   /** The piece's writing style, switchable any time; null while the blank page offers the cards. */
   style: PieceStyle | null;
   previewStyles?: boolean;
@@ -62,8 +58,6 @@ export function TopBar({
   title,
   firstLine,
   onRename,
-  language,
-  onLanguage,
   style,
   previewStyles,
   onStyle,
@@ -124,19 +118,6 @@ export function TopBar({
             display={<span className="font-medium text-ink">{STYLES.find((s) => s.value === style)?.label ?? "Style"}</span>}
           />
         )}
-        {/* Phone: the tool bar has no room for the language, so it is chosen here, shown short. */}
-        {!wide && (
-          <Dropdown
-            label="Language"
-            abbreviation={SHORT[language]}
-            value={language}
-            options={LANGUAGES}
-            onChange={onLanguage}
-            placement="down"
-            align="end"
-            display={<span className="font-medium">{SHORT[language]}</span>}
-          />
-        )}
         {wide && onHistoryToggle && (
           <button
             type="button"
@@ -170,9 +151,6 @@ export function TopBar({
     </div>
   );
 }
-
-// The language as it shows on the phone's top bar.
-const SHORT: Record<PieceLanguage, string> = { en: "EN", hi: "हि", "hi-Latn": "Hing", mixed: "Mix" };
 
 // The piece's name: click it and type, like editing text. Enter or clicking away keeps it,
 // Escape puts it back, and an empty name falls back to the first line.

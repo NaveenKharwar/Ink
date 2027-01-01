@@ -15,18 +15,13 @@ Code: `apps/api/src/pieces/fold.ts`, `apps/api/src/pieces/repo.ts`, `apps/api/sr
 - Matching runs in PostgreSQL with PGroonga. Typed text is escaped, so nothing the writer types is read as query syntax.
 - At most 20 word results (`SEARCH_LIMIT`), best match first. Each result's meta line gives its season, and its style only when it is not a Poem, for example "Winter 2025" for a poem and "Winter 2025 · Story" for a story (a piece without a style is a Poem). The result shows the piece's first line and, when the words are on a later line, that line too, with the found words marked.
 
-### Spelling: exact or loose
+### Spelling: exact and loose
 
-How a piece is matched depends on the language label kept on the piece. The label is internal; the interface does not present it as a feature.
-
-| Piece label | Matching |
-| --- | --- |
-| Exact spelling | **Exact words** only. |
-| Loose spelling, mixed, or not labelled yet | Exact words **and** a loose copy (below). |
+Every piece matches both its evened exact words and a loose folded copy, regardless of any language label stored on the piece.
 
 The loose copy exists because words written in Latin letters for languages with other scripts have no standard spelling. It folds common variants together: `aa`/`a`, `ee`/`i`, `oo`/`u`, `ph`/`f`, `w`/`v`, `z`/`j`, `sh`/`s`, and doubled letters. Text in other scripts is also stored in Latin letters, so a typed spelling finds both the original script and the Latin spelling, and marks that vary in the original script are evened out.
 
-Pieces with exact spelling skip the loose copy on purpose. Folding `w` into `v` would make "new" match "never".
+Because folding applies to every piece, some short queries match unrelated words (for example, folding `w` into `v` makes "new" match "never").
 
 ### Typos
 

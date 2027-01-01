@@ -1,4 +1,4 @@
-import type { PieceLanguage, PieceStyle } from "@ink/schemas";
+import type { PieceStyle } from "@ink/schemas";
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -27,12 +27,6 @@ import { Loader } from "../ui/Loader";
 import type { PictureAdder } from "./usePictureAdder";
 import type { SaveState } from "./usePieceSave";
 
-export const LANGUAGES: Array<{ value: PieceLanguage; label: string }> = [
-  { value: "en", label: "English" },
-  { value: "hi", label: "हिन्दी" },
-  { value: "hi-Latn", label: "Hinglish" }
-];
-
 type BlockType = "paragraph" | "h1" | "h2" | "h3";
 const BLOCK_OPTIONS: Array<{ value: BlockType; label: string }> = [
   { value: "paragraph", label: "Paragraph" },
@@ -46,8 +40,6 @@ type Props = {
   style: PieceStyle;
   wide: boolean;
   words: number;
-  language: PieceLanguage;
-  onLanguage: (language: PieceLanguage) => void;
   save: SaveState;
   /** Phone: how much of the screen the keyboard covers (0 when it's closed). */
   keyboardInset?: number;
@@ -143,8 +135,8 @@ function RemoveHighlight({ editor, from, to }: { editor: Editor; from: number; t
   );
 }
 
-// The tool bar: the style's formatting tools, then word count, language (desktop) and save state.
-export function Toolbar({ editor, style, wide, words, language, onLanguage, save, keyboardInset = 0, pictures, focusMode = false }: Props) {
+// The tool bar: the style's formatting tools, then word count and save state.
+export function Toolbar({ editor, style, wide, words, save, keyboardInset = 0, pictures, focusMode = false }: Props) {
   // The writer can slide the bar down with the tab on its top edge; it stays down until they
   // tap the tab left at the bottom. Nothing hides it on its own.
   // Focus mode reuses the same tuck mechanism and restores the prior tuck state on exit.
@@ -279,7 +271,7 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
     };
   }, [wide, tucked, style]);
 
-  // Word count, language (desktop; on phone it is in the top bar) and save state, separated by even gaps and dividers.
+  // Word count and save state, separated by even gaps and dividers.
   const metaItems: Array<{ key: string; node: ReactNode }> = [
     {
       key: "words",
@@ -290,12 +282,6 @@ export function Toolbar({ editor, style, wide, words, language, onLanguage, save
       )
     }
   ];
-  if (wide) {
-    metaItems.push({
-      key: "language",
-      node: <Dropdown label="Language" value={language} options={LANGUAGES} onChange={onLanguage} placement="up" align="end" pill />
-    });
-  }
   // Desktop shows save status in TopBar; phone keeps it in Toolbar since TopBar omits it there.
   if (!wide && save !== "idle") {
     metaItems.push({

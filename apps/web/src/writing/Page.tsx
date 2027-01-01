@@ -1,5 +1,5 @@
 import type { CoverStyle } from "@ink/schemas";
-import { applyBlockToYdoc, docToPlainText, parseStudyScene, studyDocument, studySheet, ydocToEditorDoc, ydocToMeta, EDITOR_FIELD, META_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
+import { applyBlockToYdoc, docToPlainText, parseStudyScene, studyDocument, studySheet, ydocToEditorDoc, ydocToMeta, EDITOR_FIELD, STUDY_DOCUMENTS_FIELD, STUDY_SHEETS_FIELD, type DocumentItem, type StudyDocument, type StudySheet, type EditorDoc, type PieceStyle } from "@ink/schemas";
 import Collaboration from "@tiptap/extension-collaboration";
 import { getMarkRange } from "@tiptap/core";
 import { Selection, TextSelection } from "@tiptap/pm/state";
@@ -115,8 +115,6 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const [ydoc] = useState(() => {
     const doc = new Y.Doc();
     if (opened) Y.applyUpdate(doc, opened.state);
-    // A new piece starts in English until the writer says otherwise.
-    else doc.getMap(META_FIELD).set("language", "en");
     return doc;
   });
   // A new piece gets its address when it first has words; reloading then opens it with modes kept.
@@ -124,7 +122,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
   const save = usePieceSave(pieceId, userId, ydoc, { initial: opened ?? undefined, onStart });
   const [words, setWords] = useState(0);
   const finishing = useFinishedPrompt(pieceId, ydoc, { finished: opened?.finished ?? false, words, save: save.state });
-  const { title, language, style: chosen, cover, setTitle, setLanguage, setStyle, setCover } = usePieceMeta(ydoc);
+  const { title, style: chosen, cover, setTitle, setStyle, setCover } = usePieceMeta(ydoc);
   useEffect(() => {
     if (!onBridgeChange) return;
     const bridge: PieceBridge = {
@@ -750,8 +748,6 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
       wide={wide}
       keyboardInset={keyboard}
       words={words}
-      language={language}
-      onLanguage={setLanguage}
       save={save.state}
       pictures={pictures}
       focusMode={inFocus}
@@ -844,8 +840,6 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
             title={title}
             firstLine={firstLine}
             onRename={setTitle}
-            language={language}
-            onLanguage={setLanguage}
             style={style}
             previewStyles={previewStyles}
             onStyle={changeStyle}
@@ -891,7 +885,7 @@ export function Page({ pieceId, userId, opened, wide, defaultCoverStyle, season,
         {!needsStyle && <Cover cover={cover} onCover={setCover} defaultStyle={defaultCoverStyle} wide={wide} focusMode={inFocus} />}
         <div
           data-writing-content
-          lang={language === "en" || language === "hi" ? language : undefined}
+          dir="auto"
           className={`relative px-8 wide:px-[var(--page-gutter)] transition-[padding] duration-[360ms] ease-[cubic-bezier(0.2,0.7,0.2,1)] motion-reduce:transition-none ${inFocus && !cover ? "pt-14" : cover ? "pt-7 wide:pt-8" : "pt-3 wide:pt-4"}`}
         >
           <ResizeModeProvider editor={editor}>

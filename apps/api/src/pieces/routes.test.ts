@@ -801,7 +801,7 @@ test("search shows a matching title only to its writer, including typo matches",
   assert.deepEqual(await search("morning", RAVI), []);
 });
 
-test("English pieces match by their exact words; Hinglish and unlabelled pieces match loosely", async () => {
+test("all pieces match both exact and loose folded spellings regardless of language label", async () => {
   const ctx = await setup();
   const save = async (language: string | null, ...lines: string[]) => {
     const d = device();
@@ -812,16 +812,17 @@ test("English pieces match by their exact words; Hinglish and unlabelled pieces 
     return id;
   };
   const renew = await save("en", "Renew the passport before March");
-  await save("en", "She never talks to me");
+  const never = await save("en", "She never talks to me");
   const wah = await save("hi-Latn", "wah wah, kya baat hai");
   const unlabelled = await save(null, "vah, kya baat");
   const search = async (q: string) => (await ctx.app.inject({ method: "GET", url: `/api/search?q=${encodeURIComponent(q)}`, headers: ctx.as(ASHA) })).json().items;
 
-  // "new" is "nev" once loosened, which sits inside "never": English pieces must not match that way.
+  // Loose folding applies to every piece regardless of its stored language label.
   const found = await search("new");
-  assert.deepEqual(found.map((i: { id: string }) => i.id), [renew]);
-  assert.deepEqual(found[0].firstLine.marks, [[0, 5]]);
-  // Hinglish keeps the loose spellings: w and v meet.
+  assert.deepEqual(found.map((i: { id: string }) => i.id).sort(), [never, renew].sort());
+  const renewHit = found.find((i: { id: string }) => i.id === renew);
+  assert.deepEqual(renewHit.firstLine.marks, [[0, 5]]);
+  // Hinglish and unlabelled pieces keep loose spellings: w and v meet.
   assert.deepEqual((await search("vah")).map((i: { id: string }) => i.id).sort(), [unlabelled, wah].sort());
 });
 

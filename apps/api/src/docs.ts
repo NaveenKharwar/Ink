@@ -56,8 +56,7 @@ const relatedBody = z.object({
 });
 const noticedBody = z.object({ noticed: z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("returns"), note: relatedNote }),
-  z.object({ kind: z.literal("repeats"), note: relatedNote, dates: z.array(z.string()) }),
-  z.object({ kind: z.literal("crosses"), note: relatedNote, other: z.object({ language: z.enum(["hi", "en"]), createdAt: z.string() }) })
+  z.object({ kind: z.literal("repeats"), note: relatedNote, dates: z.array(z.string()) })
 ]).nullable() });
 const exportBody = z.object({
   items: z.array(piece.pick({ id: true, title: true, status: true, style: true, createdAt: true, updatedAt: true, content: true }).extend({ cover: z.string().nullable() })),

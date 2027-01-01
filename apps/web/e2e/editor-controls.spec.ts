@@ -62,7 +62,6 @@ test("editor controls remain reachable on phone, tablet and desktop widths", asy
   const toolbar = page.getByRole("toolbar", { name: "Formatting" });
   const rowControls = [
     toolbar.getByRole("button", { name: /^Text style:/ }),
-    toolbar.getByRole("button", { name: /^Language:/ }),
     toolbar.getByRole("button", { name: "Hide the tool bar" })
   ];
   await expect.poll(async () => {

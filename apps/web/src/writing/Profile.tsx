@@ -1,4 +1,4 @@
-import type { LibraryItem, PieceLanguage } from "@ink/schemas";
+import type { LibraryItem } from "@ink/schemas";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { currentAppVersion } from "../lib/appVersion";
 import { PEN_NAME_MAX, saveCoverStyle, savePenName, saveSeasons, sendPasswordLink, type Account } from "../lib/account";
@@ -172,20 +172,12 @@ export function Profile({ account, userId, items, wide, showMenuButton, onMenu, 
   );
 }
 
-const LANGUAGE_NAMES: Partial<Record<PieceLanguage, string>> = { en: "English", hi: "हिन्दी", "hi-Latn": "Hinglish" };
-
-// Who is writing, in a few plain lines: name, email, since when, how many pieces, in which
-// languages. Facts only: no charts, no "this month", nothing that reads like a score.
+// Who is writing, in a few plain lines: name, email, since when, how many pieces.
+// Facts only: no charts, no "this month", nothing that reads like a score.
 function About({ account, items, timeZone, set }: { account: Account; items: LibraryItem[] | null; timeZone: string; set: SeasonSet }) {
   const oldest = items?.reduce<string | null>((min, i) => (!min || i.createdAt < min ? i.createdAt : min), null) ?? null;
   const now = seasonPlace(new Date(), timeZone, set);
   const since = oldest ? seasonPlace(new Date(oldest), timeZone, set) : null;
-  const byUse = new Map<string, number>();
-  for (const i of items ?? []) {
-    const name = i.language ? LANGUAGE_NAMES[i.language] : undefined;
-    if (name) byUse.set(name, (byUse.get(name) ?? 0) + 1);
-  }
-  const languages = [...byUse.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 
   const sinceText = since
     ? since.year === now.year && since.name === now.name
@@ -207,8 +199,7 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
           </p>
           {count && (
             <p className="m-0">
-              <span className="whitespace-nowrap text-white">{count}</span>
-              {languages.length > 0 && <>, in {listOf(languages)}</>}.
+              <span className="whitespace-nowrap text-white">{count}</span>.
             </p>
           )}
         </div>
@@ -227,11 +218,6 @@ function About({ account, items, timeZone, set }: { account: Account; items: Lib
       )}
     </div>
   );
-}
-
-// "English", "English and हिन्दी", "English, हिन्दी and Hinglish".
-function listOf(names: string[]): string {
-  return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 function Section({ children }: { children: ReactNode }) {
