@@ -57,7 +57,7 @@ Merging the release pull request changes `version.txt` on `main`. The same Relea
    - `ghcr.io/naveenkharwar/ink-web`
    - `ghcr.io/naveenkharwar/ink-api`
    - `ghcr.io/naveenkharwar/ink-embedder`
-3. Waits for and verifies that full `CI` (`preflight`, `build`, and all mandatory integration phases of `api-checks`) succeeds on the exact release commit, and that the `Embedder` workflow passes real-model tests on both `linux/amd64` and `linux/arm64` for the candidate's embedder build inputs on `main`.
+3. Waits for and verifies that full `CI` (`preflight`, `build`, and all mandatory integration phases of `api-checks` and `browser-checks`) succeeds on the exact release commit, and that the `Embedder` workflow passes real-model tests on both `linux/amd64` and `linux/arm64` for the candidate's embedder build inputs on `main`.
 4. Re-verifies `CI` and `Embedder` evidence, checks stable semver ordering, existing tag ownership, merged Release Please pull request origin, multi-architecture candidate manifests (`linux/amd64` and `linux/arm64`), and exact-version digest immutability, then promotes every candidate to three tags:
    - `0.1.0` is the exact release.
    - `0.1` follows the highest patch release in that minor series.
@@ -76,6 +76,15 @@ While embedder inputs stay unchanged, releases reuse valid historical `Embedder`
 A normal push to `main` updates the release pull request and publishes nothing. Candidate tags are not deployment versions. A failed candidate build promotes nothing and creates no tag or GitHub Release. A rerun for an earlier version cannot move rolling tags behind a published release.
 
 Each GHCR package has Public visibility in GitHub package settings. Public visibility lets Docker hosts pull the images without credentials.
+
+## Hotfix releases
+
+For an urgent production fix, add the `hotfix` label to the pull request before merging to `main`. The pull request runs standard CI (`preflight`, `build`, `api-checks`, `browser-checks`, and `pr-title`). When the pull request merges, `.github/workflows/hotfix.yml` shares the release concurrency queue and:
+
+1. Runs `scripts/hotfix-release.mjs` to increment the patch version in `version.txt`, `.release-please-manifest.json`, `apps/web/public/release-notes.json` (derived from the pull request title), and `CHANGELOG.md`, then validates the files with `scripts/release-notes.mjs --check` and `.github/release-notes.sh`.
+2. Commits the release metadata to `main` with `[skip ci]`.
+3. Builds and pushes `linux/amd64` and `linux/arm64` images for `ink-web`, `ink-api`, and `ink-embedder` to GHCR with the exact patch tag, rolling minor tag, and `latest`.
+4. Creates the annotated `v<version>` tag and GitHub Release.
 
 ## Verify a release
 

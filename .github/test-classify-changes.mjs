@@ -131,8 +131,9 @@ function extractStepRunScript(yamlText, jobName, stepName) {
   return scriptLines.join("\n");
 }
 
-function extractApiChecksStepsAfterGate(yamlText) {
+function extractJobStepsAfterGate(yamlText, jobName) {
   const lines = yamlText.split("\n");
+  const header = `  ${jobName}:`;
   let inJob = false;
   let inSteps = false;
   const steps = [];
@@ -140,10 +141,10 @@ function extractApiChecksStepsAfterGate(yamlText) {
 
   for (const line of lines) {
     if (!inJob) {
-      if (line === "  api-checks:") inJob = true;
+      if (line === header) inJob = true;
       continue;
     }
-    if (/^  [a-zA-Z0-9_-]+:/.test(line) && line !== "  api-checks:") break;
+    if (/^  [a-zA-Z0-9_-]+:/.test(line) && line !== header) break;
 
     if (!inSteps) {
       if (line === "    steps:") inSteps = true;
@@ -170,7 +171,7 @@ function extractApiChecksStepsAfterGate(yamlText) {
 }
 
 describe("classifyPath allowlist", () => {
-  test("allows explicit docs and release-metadata paths only", () => {
+  test("allows explicit docs, release-metadata, e2e, and api-tests paths only", () => {
     assert.equal(classifyPath("README.md"), "docs");
     assert.equal(classifyPath("docs/releasing.md"), "docs");
     assert.equal(classifyPath("docs/images/banner.webp"), "docs");
@@ -179,6 +180,11 @@ describe("classifyPath allowlist", () => {
     assert.equal(classifyPath("version.txt"), "release-metadata");
     assert.equal(classifyPath(".release-please-manifest.json"), "release-metadata");
     assert.equal(classifyPath("apps/web/public/release-notes.json"), "release-metadata");
+    assert.equal(classifyPath("apps/web/e2e/writing.spec.ts"), "e2e");
+    assert.equal(classifyPath("apps/api/bruno/2 Pieces/Search.bru"), "api-tests");
+    assert.equal(classifyPath("apps/api/src/db-tests/related.db.test.ts"), "api-tests");
+    assert.equal(classifyPath("apps/api/ci/prepare.sh"), "api-tests");
+    assert.equal(classifyPath("apps/api/src/pieces/routes.test.ts"), "api-tests");
   });
 
   test("rejects non-allowlisted markdown, code, config, control chars, and traversal paths", () => {
@@ -495,8 +501,9 @@ describe("mixed, unsafe, rename, deletion, symlink, submodule, and mode changes 
     });
     assert.equal(run.status, 0, run.stderr);
     const parsed = parseGithubOutput(readFileSync(outFile, "utf8"));
-    assert.deepEqual(Object.keys(parsed).sort(), ["changed_files", "classification", "reason", "run_api_checks"]);
+    assert.deepEqual(Object.keys(parsed).sort(), ["changed_files", "classification", "reason", "run_api_checks", "run_browser_checks"]);
     assert.equal(parsed.run_api_checks, "true");
+    assert.equal(parsed.run_browser_checks, "true");
     assert.equal(parsed.classification, "full");
     assert.doesNotMatch(parsed.changed_files, /[\r\n]/);
     assert.doesNotMatch(parsed.reason, /::/);
@@ -757,21 +764,61 @@ describe("ci.yml preflight gate behavior and workflow invariants", () => {
       assert.match(res.summary, /README\.md/);
       assert.match(res.summary, /Skipped checks:/);
       assert.match(res.summary, /Bruno/);
-      assert.match(res.summary, /Playwright/);
       assert.match(res.summary, /Schemathesis/);
-      assert.match(res.summary, /trusted tunnel ingress/);
     }
   });
 
-  test("every api-checks step after gate is guarded by steps.gate.outputs.run_full == 'true'", () => {
-    const steps = extractApiChecksStepsAfterGate(ciYaml);
-    assert.ok(steps.length > 20, `Expected >20 api-checks steps, found ${steps.length}`);
-    assert.equal(steps[0].id, "gate");
+  test("partial PR fast paths route e2e-only and api-tests-only strictly on pull requests", () => {
+    const dir = initRepo();
+    const base = git(dir, "rev-parse", "HEAD");
 
-    for (const step of steps.slice(1)) {
+    git(dir, "checkout", "-q", "-b", "test/e2e-only");
+    writeRepoFile(dir, "apps/web/e2e/writing.spec.ts", "export {};\n");
+    git(dir, "add", "apps/web/e2e/writing.spec.ts");
+    git(dir, "commit", "-q", "-m", "test(e2e): tweak spec");
+    const e2eHead = git(dir, "rev-parse", "HEAD");
+
+    const prE2e = classifyChanges({ EVENT_NAME: "pull_request", PR_BASE_SHA: base, PR_HEAD_SHA: e2eHead }, dir);
+    assert.equal(prE2e.classification, "e2e-only");
+    assert.equal(prE2e.runApiChecks, false);
+    assert.equal(prE2e.runBrowserChecks, true);
+
+    const pushE2e = classifyChanges({ EVENT_NAME: "push", REF: "refs/heads/main", BEFORE_SHA: base, HEAD_SHA: e2eHead }, dir);
+    assert.equal(pushE2e.classification, "full");
+    assert.equal(pushE2e.runApiChecks, true);
+    assert.equal(pushE2e.runBrowserChecks, true);
+
+    git(dir, "checkout", "-q", "main");
+    git(dir, "checkout", "-q", "-b", "test/api-only");
+    writeRepoFile(dir, "apps/api/src/pieces/routes.test.ts", "export {};\n");
+    git(dir, "add", "apps/api/src/pieces/routes.test.ts");
+    git(dir, "commit", "-q", "-m", "test(api): tweak route test");
+    const apiHead = git(dir, "rev-parse", "HEAD");
+
+    const prApi = classifyChanges({ EVENT_NAME: "pull_request", PR_BASE_SHA: base, PR_HEAD_SHA: apiHead }, dir);
+    assert.equal(prApi.classification, "api-tests-only");
+    assert.equal(prApi.runApiChecks, true);
+    assert.equal(prApi.runBrowserChecks, false);
+  });
+
+  test("every api-checks and browser-checks step after gate is guarded by steps.gate.outputs.run_full == 'true'", () => {
+    const apiSteps = extractJobStepsAfterGate(ciYaml, "api-checks");
+    assert.ok(apiSteps.length > 15, `Expected >15 api-checks steps, found ${apiSteps.length}`);
+    assert.equal(apiSteps[0].id, "gate");
+    for (const step of apiSteps.slice(1)) {
       assert.ok(
         step.ifExpr && step.ifExpr.includes("steps.gate.outputs.run_full == 'true'"),
         `Step '${step.header}' in api-checks is missing run_full gate guard (if: ${step.ifExpr})`
+      );
+    }
+
+    const browserSteps = extractJobStepsAfterGate(ciYaml, "browser-checks");
+    assert.ok(browserSteps.length > 10, `Expected >10 browser-checks steps, found ${browserSteps.length}`);
+    assert.equal(browserSteps[0].id, "gate");
+    for (const step of browserSteps.slice(1)) {
+      assert.ok(
+        step.ifExpr && step.ifExpr.includes("steps.gate.outputs.run_full == 'true'"),
+        `Step '${step.header}' in browser-checks is missing run_full gate guard (if: ${step.ifExpr})`
       );
     }
   });

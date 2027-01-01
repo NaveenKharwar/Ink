@@ -19,6 +19,13 @@ export const SAFE_RELEASE_METADATA_EXACT = new Set([
   ".release-please-manifest.json",
   "apps/web/public/release-notes.json",
 ]);
+export const SAFE_E2E_PREFIX = "apps/web/e2e/";
+export const SAFE_API_TEST_PREFIXES = [
+  "apps/api/src/db-tests/",
+  "apps/api/ci/",
+];
+const BRUNO_FILE_RE = /^apps\/api\/bruno\/.+\.bru$/;
+const API_UNIT_TEST_RE = /^apps\/api\/src\/.+\.test\.ts$/;
 
 export const SAFE_CLASSIFICATIONS = new Set([
   "docs-only",
@@ -26,7 +33,17 @@ export const SAFE_CLASSIFICATIONS = new Set([
   "docs-and-release-metadata-only",
 ]);
 
-const VALID_CLASSIFICATIONS = new Set([...SAFE_CLASSIFICATIONS, "full", "fallback"]);
+export const PARTIAL_CLASSIFICATIONS = new Set([
+  "e2e-only",
+  "api-tests-only",
+]);
+
+const VALID_CLASSIFICATIONS = new Set([
+  ...SAFE_CLASSIFICATIONS,
+  ...PARTIAL_CLASSIFICATIONS,
+  "full",
+  "fallback",
+]);
 
 function isFullSha(value) {
   return typeof value === "string" && SHA_RE.test(value);
@@ -61,6 +78,7 @@ function isAncestor(ancestor, descendant, cwd) {
 function fullResult(classification, reason, changedFiles = []) {
   return {
     runApiChecks: true,
+    runBrowserChecks: true,
     classification,
     reason,
     changedFiles,
@@ -75,7 +93,7 @@ export function sanitizeOutputValue(value) {
     .trim();
 }
 
-/** Classifies a single repo-relative path into 'docs', 'release-metadata', or null (unsafe). */
+/** Classifies a single repo-relative path into 'docs', 'release-metadata', 'e2e', 'api-tests', or null (unsafe). */
 export function classifyPath(filePath) {
   if (typeof filePath !== "string" || filePath.length === 0) return null;
   if (CONTROL_CHAR_RE.test(filePath)) return null;
@@ -88,6 +106,14 @@ export function classifyPath(filePath) {
     return "docs";
   }
   if (SAFE_RELEASE_METADATA_EXACT.has(filePath)) return "release-metadata";
+  if (filePath.startsWith(SAFE_E2E_PREFIX) && filePath.length > SAFE_E2E_PREFIX.length) {
+    return "e2e";
+  }
+  if (SAFE_API_TEST_PREFIXES.some((prefix) => filePath.startsWith(prefix) && filePath.length > prefix.length)) {
+    return "api-tests";
+  }
+  if (BRUNO_FILE_RE.test(filePath)) return "api-tests";
+  if (API_UNIT_TEST_RE.test(filePath)) return "api-tests";
   return null;
 }
 
@@ -262,6 +288,8 @@ export function classifyChanges(env, cwd = process.cwd()) {
   const unsafePaths = [];
   let hasDocs = false;
   let hasReleaseMetadata = false;
+  let hasE2e = false;
+  let hasApiTests = false;
 
   for (const entry of parsed.entries) {
     for (const p of entry.paths) allPaths.push(p);
@@ -277,6 +305,10 @@ export function classifyChanges(env, cwd = process.cwd()) {
       hasDocs = true;
     } else if (category === "release-metadata") {
       hasReleaseMetadata = true;
+    } else if (category === "e2e") {
+      hasE2e = true;
+    } else if (category === "api-tests") {
+      hasApiTests = true;
     } else {
       unsafePaths.push(sanitizeOutputValue(entry.paths[0]));
     }
@@ -313,9 +345,36 @@ export function classifyChanges(env, cwd = process.cwd()) {
 
   const count = allPaths.length;
   const noun = count === 1 ? "file" : "files";
+  // Partial fast paths only apply on pull requests; pushes to main always run full validation when code/tests change.
+  if (hasE2e || hasApiTests) {
+    if (eventName === "pull_request" && hasE2e && !hasApiTests && !hasReleaseMetadata) {
+      return {
+        runApiChecks: false,
+        runBrowserChecks: true,
+        classification: "e2e-only",
+        reason: `Only allowlisted browser E2E test files (and optional docs) changed (${count} ${noun}).`,
+        changedFiles: allPaths,
+      };
+    }
+    if (eventName === "pull_request" && hasApiTests && !hasE2e && !hasReleaseMetadata) {
+      return {
+        runApiChecks: true,
+        runBrowserChecks: false,
+        classification: "api-tests-only",
+        reason: `Only allowlisted API test/contract files (and optional docs) changed (${count} ${noun}).`,
+        changedFiles: allPaths,
+      };
+    }
+    return fullResult(
+      "full",
+      `Mixed test or release-metadata paths changed (${count} ${noun}). Running full validation.`,
+      allPaths
+    );
+  }
   if (hasDocs && hasReleaseMetadata) {
     return {
       runApiChecks: false,
+      runBrowserChecks: false,
       classification: "docs-and-release-metadata-only",
       reason: `Only allowlisted documentation and release-metadata files changed (${count} ${noun}).`,
       changedFiles: allPaths,
@@ -324,6 +383,7 @@ export function classifyChanges(env, cwd = process.cwd()) {
   if (hasReleaseMetadata) {
     return {
       runApiChecks: false,
+      runBrowserChecks: false,
       classification: "release-metadata-only",
       reason: `Only allowlisted release-metadata files changed (${count} ${noun}).`,
       changedFiles: allPaths,
@@ -331,6 +391,7 @@ export function classifyChanges(env, cwd = process.cwd()) {
   }
   return {
     runApiChecks: false,
+    runBrowserChecks: false,
     classification: "docs-only",
     reason: `Only allowlisted documentation files changed (${count} ${noun}).`,
     changedFiles: allPaths,
@@ -362,8 +423,16 @@ function main() {
   const classification = VALID_CLASSIFICATIONS.has(result.classification)
     ? result.classification
     : "fallback";
+  const allowSkipApi =
+    SAFE_CLASSIFICATIONS.has(classification) || classification === "e2e-only";
+  const allowSkipBrowser =
+    SAFE_CLASSIFICATIONS.has(classification) || classification === "api-tests-only";
   const runApiChecks =
-    result.runApiChecks === false && SAFE_CLASSIFICATIONS.has(classification) && result.changedFiles.length > 0
+    result.runApiChecks === false && allowSkipApi && result.changedFiles.length > 0
+      ? "false"
+      : "true";
+  const runBrowserChecks =
+    result.runBrowserChecks === false && allowSkipBrowser && result.changedFiles.length > 0
       ? "false"
       : "true";
   const reason = sanitizeOutputValue(result.reason);
@@ -374,6 +443,7 @@ function main() {
   }
   console.log(`classification=${classification}`);
   console.log(`run_api_checks=${runApiChecks}`);
+  console.log(`run_browser_checks=${runBrowserChecks}`);
   console.log(`reason=${reason}`);
   if (changedFiles) {
     console.log(`changed_files=${changedFiles}`);
@@ -383,6 +453,7 @@ function main() {
   if (outputPath) {
     writeGithubOutput(outputPath, {
       run_api_checks: runApiChecks,
+      run_browser_checks: runBrowserChecks,
       classification,
       reason,
       changed_files: changedFiles,

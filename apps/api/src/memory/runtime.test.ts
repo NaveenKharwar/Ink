@@ -238,3 +238,39 @@ test("loadEnv defaults MEMORY_MODE to gemma and enforces secret and production q
     /30-second quiet window/
   );
 });
+
+test("processPiece respects quietSeconds instead of hardcoding 30 seconds", async () => {
+  const f = fixture();
+  let published = 0;
+  const source = {
+    id: f.piece.id,
+    userId: "writer",
+    title: "Recent edit",
+    text: "Enough words here to embed cleanly inside the memory engine.",
+    status: "finished" as const,
+    includeInMemory: true,
+    changedAt: new Date(Date.now() - 2_000).toISOString(),
+    revision: "rev-1"
+  };
+  const engine = createMemoryEngine(
+    settings,
+    { ...provider, passages: async () => [{ task: "memory", text: source.text, start: 0, end: source.text.length, vector: unit }] },
+    {
+      ...f.index,
+      load: async () => source,
+      indexed: async () => false,
+      publish: async () => { published++; return true; }
+    },
+    async () => [],
+    { get: async () => null },
+    { latest: async () => null }
+  );
+
+  // Default 30s quiet window defers a 2-second-old edit.
+  assert.equal(await engine.processPiece(source.id), "deferred");
+  assert.equal(published, 0);
+
+  // Explicit quietSeconds=1 (as used in CI) embeds it immediately once 1s has elapsed.
+  assert.equal(await engine.processPiece(source.id, 1), "embedded");
+  assert.equal(published, 1);
+});

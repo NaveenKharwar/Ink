@@ -17,7 +17,7 @@ export interface MemoryEngine {
   search(userId: string, query: string, signal: AbortSignal): Promise<SemanticMatch[]>;
   related(userId: string, pieceId: string): Promise<RelatedResponse | null>;
   noticed(userId: string): Promise<Noticed | null>;
-  processPiece(pieceId: string): Promise<EmbedOutcome>;
+  processPiece(pieceId: string, quietSeconds?: number): Promise<EmbedOutcome>;
   findStale(limit: number): Promise<string[]>;
 }
 
@@ -154,16 +154,16 @@ export function createMemoryEngine(
       const match = matches.find((item) => old.has(item.piece.id));
       return match ? { kind: "returns", note: toNote(match) } : null;
     },
-    async processPiece(pieceId) {
+    async processPiece(pieceId, quietSeconds = 30) {
       const source = await index.load(pieceId);
       if (!source) return "gone";
       if (!source.includeInMemory) return "removed";
       const changedAt = Date.parse(source.changedAt);
-      if (!Number.isFinite(changedAt) || Date.now() - changedAt < 30_000) return "deferred";
+      if (quietSeconds > 0 && (!Number.isFinite(changedAt) || Date.now() - changedAt < quietSeconds * 1000)) return "deferred";
       if (await index.indexed(source.id, source.revision)) return "unchanged";
       try {
         const passages = memoryEligible(source) ? await provider.passages(source.text, source.title) : [];
-        return await index.publish(source, passages) ? (passages.length ? "embedded" : "removed") : "stale";
+        return await index.publish(source, passages, quietSeconds) ? (passages.length ? "embedded" : "removed") : "stale";
       } catch {
         await index.failed(source);
         throw new Error("Memory indexing failed.");

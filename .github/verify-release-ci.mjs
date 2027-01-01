@@ -21,7 +21,7 @@ const SHA_RE = /^[0-9a-f]{40}$/i;
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const MAX_PAGES = 20;
 
-export const REQUIRED_JOBS = ["preflight", "build", "api-checks"];
+export const REQUIRED_JOBS = ["preflight", "build", "api-checks", "browser-checks"];
 
 export const REQUIRED_API_CHECKS_STEPS = [
   "Check preflight gate",
@@ -29,14 +29,25 @@ export const REQUIRED_API_CHECKS_STEPS = [
   "Apply the migrations and create two writers",
   "Database tests",
   "Build the API image",
-  "Build the web image",
   "Start the stand-in embedder and the API",
   "Run the Bruno collection",
-  "Serve the web app",
-  "Browser tests",
   "The embeddings were really made",
   "Check the API contract",
+];
+
+export const REQUIRED_BROWSER_CHECKS_STEPS = [
+  "Check preflight gate",
+  "Start a local Supabase",
+  "Apply the migrations and create two writers",
+  "Build the API image",
+  "Build the web image",
+  "Start the stand-in embedder and the API",
+  "Serve the web app",
   "Check trusted tunnel ingress against the real API",
+  "Browser tests",
+  "Targeted WebKit block-control regression tests",
+  "Generate accessibility evaluation evidence",
+  "Lighthouse accessibility and performance",
 ];
 
 const FAIL_CONCLUSIONS = new Set([
@@ -115,7 +126,16 @@ export function evaluateWorkflowRuns(matchingRuns) {
 }
 
 /** Validates all jobs and mandatory integration steps for a specific completed workflow run attempt. */
-export function evaluateAttemptJobs(jobs, { run, sha, requiredJobs = REQUIRED_JOBS, requiredApiSteps = REQUIRED_API_CHECKS_STEPS }) {
+export function evaluateAttemptJobs(
+  jobs,
+  {
+    run,
+    sha,
+    requiredJobs = REQUIRED_JOBS,
+    requiredApiSteps = REQUIRED_API_CHECKS_STEPS,
+    requiredBrowserSteps = REQUIRED_BROWSER_CHECKS_STEPS,
+  }
+) {
   const targetSha = sha.toLowerCase();
 
   if (!Array.isArray(jobs) || jobs.length === 0) {
@@ -192,44 +212,52 @@ export function evaluateAttemptJobs(jobs, { run, sha, requiredJobs = REQUIRED_JO
     }
   }
 
-  // Verify every mandatory integration phase executed and succeeded in api-checks.
-  const apiChecksJob = jobsByName.get("api-checks")[0];
-  if (!Array.isArray(apiChecksJob.steps) || apiChecksJob.steps.length === 0) {
-    return {
-      state: "failed",
-      reason: `CI job 'api-checks' in run ${run.id} (attempt ${run.run_attempt}) has no step details.`,
-    };
-  }
-
-  const stepsByName = new Map();
-  for (const step of apiChecksJob.steps) {
-    if (!step || typeof step !== "object") continue;
-    const list = stepsByName.get(step.name) ?? [];
-    list.push(step);
-    stepsByName.set(step.name, list);
-  }
-
-  for (const stepName of requiredApiSteps) {
-    const matches = stepsByName.get(stepName) ?? [];
-    if (matches.length !== 1) {
+  // Verify every mandatory integration phase executed and succeeded in both api-checks and browser-checks.
+  const verifyJobSteps = (jobName, requiredSteps) => {
+    const job = jobsByName.get(jobName)?.[0];
+    if (!job || !Array.isArray(job.steps) || job.steps.length === 0) {
       return {
         state: "failed",
-        reason: `Mandatory api-checks step '${stepName}' ${matches.length === 0 ? "is missing" : `appeared ${matches.length} times`} in run ${run.id} (attempt ${run.run_attempt}).`,
+        reason: `CI job '${jobName}' in run ${run.id} (attempt ${run.run_attempt}) has no step details.`,
       };
     }
-    const step = matches[0];
-    if (step.status !== "completed" || step.conclusion !== "success") {
-      return {
-        state: "failed",
-        reason: `Mandatory api-checks step '${stepName}' did not succeed (status='${step.status}', conclusion='${step.conclusion}'). Fast-path or partial validation cannot authorize release publication.`,
-      };
+
+    const stepsByName = new Map();
+    for (const step of job.steps) {
+      if (!step || typeof step !== "object") continue;
+      const list = stepsByName.get(step.name) ?? [];
+      list.push(step);
+      stepsByName.set(step.name, list);
     }
-  }
+
+    for (const stepName of requiredSteps) {
+      const matches = stepsByName.get(stepName) ?? [];
+      if (matches.length !== 1) {
+        return {
+          state: "failed",
+          reason: `Mandatory ${jobName} step '${stepName}' ${matches.length === 0 ? "is missing" : `appeared ${matches.length} times`} in run ${run.id} (attempt ${run.run_attempt}).`,
+        };
+      }
+      const step = matches[0];
+      if (step.status !== "completed" || step.conclusion !== "success") {
+        return {
+          state: "failed",
+          reason: `Mandatory ${jobName} step '${stepName}' did not succeed (status='${step.status}', conclusion='${step.conclusion}'). Fast-path or partial validation cannot authorize release publication.`,
+        };
+      }
+    }
+    return null;
+  };
+
+  const apiStepError = verifyJobSteps("api-checks", requiredApiSteps);
+  if (apiStepError) return apiStepError;
+  const browserStepError = verifyJobSteps("browser-checks", requiredBrowserSteps);
+  if (browserStepError) return browserStepError;
 
   return {
     state: "passed",
     run,
-    reason: `CI run ${run.id} (attempt ${run.run_attempt}) passed all required jobs and full api-checks integration phases for ${sha}.`,
+    reason: `CI run ${run.id} (attempt ${run.run_attempt}) passed all required jobs and full api-checks and browser-checks integration phases for ${sha}.`,
   };
 }
 

@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
 import {
   REQUIRED_API_CHECKS_STEPS,
+  REQUIRED_BROWSER_CHECKS_STEPS,
   REQUIRED_JOBS,
   assertValidNumber,
   parseNumericEnv,
@@ -94,15 +95,29 @@ function makeApiChecksSteps(overrides = {}) {
   }));
 }
 
-function makeFullJobs({ sha = SHA, runAttempt = 1, apiStepOverrides = {}, jobOverrides = {} } = {}) {
+function makeBrowserChecksSteps(overrides = {}) {
+  return REQUIRED_BROWSER_CHECKS_STEPS.map((name) => ({
+    name,
+    status: overrides[name]?.status ?? "completed",
+    conclusion: overrides[name]?.conclusion ?? "success",
+  }));
+}
+
+function makeFullJobs({ sha = SHA, runAttempt = 1, apiStepOverrides = {}, browserStepOverrides = {}, jobOverrides = {} } = {}) {
   return REQUIRED_JOBS.map((name) => {
+    const steps =
+      name === "api-checks"
+        ? makeApiChecksSteps(apiStepOverrides)
+        : name === "browser-checks"
+          ? makeBrowserChecksSteps(browserStepOverrides)
+          : [{ name: "Run", status: "completed", conclusion: "success" }];
     const base = {
       name,
       head_sha: sha,
       run_attempt: runAttempt,
       status: "completed",
       conclusion: "success",
-      steps: name === "api-checks" ? makeApiChecksSteps(apiStepOverrides) : [{ name: "Run", status: "completed", conclusion: "success" }],
+      steps,
     };
     return { ...base, ...(jobOverrides[name] ?? {}) };
   });
@@ -402,6 +417,39 @@ describe("verify-release-ci.mjs", () => {
     );
   });
 
+  test("rejects fast-path browser-checks where browser steps were skipped", async () => {
+    const run = makeRun({ id: 4003 });
+    const skippedOverrides = {};
+    for (const step of REQUIRED_BROWSER_CHECKS_STEPS) {
+      if (step !== "Check preflight gate") {
+        skippedOverrides[step] = { status: "completed", conclusion: "skipped" };
+      }
+    }
+
+    const fetchImpl = makeRouter({
+      [WORKFLOW_URL]: makeDefaultWorkflowResponse(),
+      [RUNS_URL]: makeResponse({ workflow_runs: [run] }),
+      [`${API_BASE}/repos/${REPO}/actions/runs/4003/attempts/1/jobs?per_page=100`]: makeResponse({
+        jobs: makeFullJobs({ browserStepOverrides: skippedOverrides }),
+      }),
+      [`${API_BASE}/repos/${REPO}/actions/runs/4003`]: makeResponse(run),
+    });
+
+    await assert.rejects(
+      () =>
+        verifyReleaseCi({
+          repo: REPO,
+          token: "test-token",
+          sha: SHA,
+          apiUrl: API_BASE,
+          noWait: true,
+          fetchImpl,
+          log: () => {},
+        }),
+      /Fast-path or partial validation cannot authorize release publication/
+    );
+  });
+
   test("rejects when Bruno passed but another mandatory integration step (e.g. Check the API contract) was skipped", async () => {
     const run = makeRun({ id: 4002 });
     const fetchImpl = makeRouter({
@@ -626,7 +674,7 @@ describe("verify-release-ci.mjs", () => {
             workflow_runs: [run],
           }),
         [`${API_BASE}/repos/${REPO}/actions/runs/${run.id}/attempts/1/jobs?per_page=100`]: makeResponse({
-          total_count: 3,
+          total_count: REQUIRED_JOBS.length,
           jobs: makeFullJobs(),
         }),
         [`${API_BASE}/repos/${REPO}/actions/runs/${run.id}`]: makeResponse(run),
@@ -824,7 +872,7 @@ describe("verify-release-ci.mjs", () => {
       [`${API_BASE}/repos/${REPO}/actions/workflows/${WORKFLOW_ID}/runs?head_sha=${gateSha}&event=push&branch=main&per_page=100`]:
         makeResponse({ total_count: 1, workflow_runs: [ciRun] }),
       [`${API_BASE}/repos/${REPO}/actions/runs/${ciRun.id}/attempts/1/jobs?per_page=100`]: makeResponse({
-        total_count: 3,
+        total_count: REQUIRED_JOBS.length,
         jobs: makeFullJobs({ sha: gateSha }),
       }),
       [`${API_BASE}/repos/${REPO}/actions/runs/${ciRun.id}`]: makeResponse(ciRun),
@@ -3398,11 +3446,41 @@ describe("static workflow alignment for ci.yml, embedder.yml, Dockerfile, and re
   const embedderGemma = readFileSync(EMBEDDER_GEMMA_PATH, "utf8");
   const embedderConfig = JSON.parse(readFileSync(EMBEDDER_CONFIG_PATH, "utf8"));
 
-  test("every mandatory api-checks step verified by verify-release-ci.mjs exists verbatim in ci.yml", () => {
+  test("every mandatory api-checks and browser-checks step verified by verify-release-ci.mjs exists verbatim inside its own job in ci.yml", () => {
+    const extractJobBlock = (jobName) => {
+      const lines = ciYaml.split("\n");
+      const header = `  ${jobName}:`;
+      let inJob = false;
+      const block = [];
+      for (const line of lines) {
+        if (!inJob) {
+          if (line === header) inJob = true;
+          continue;
+        }
+        if (/^  [a-zA-Z0-9_-]+:/.test(line) && line !== header) break;
+        block.push(line);
+      }
+      assert.ok(block.length > 0, `Job '${jobName}' missing from .github/workflows/ci.yml`);
+      return block.join("\n");
+    };
+
+    for (const jobName of REQUIRED_JOBS) {
+      extractJobBlock(jobName);
+    }
+
+    const apiBlock = extractJobBlock("api-checks");
     for (const stepName of REQUIRED_API_CHECKS_STEPS) {
       assert.ok(
-        ciYaml.includes(`- name: ${stepName}`),
-        `Mandatory step '- name: ${stepName}' missing from .github/workflows/ci.yml`
+        apiBlock.includes(`- name: ${stepName}`),
+        `Mandatory api-checks step '- name: ${stepName}' missing from api-checks job in .github/workflows/ci.yml`
+      );
+    }
+
+    const browserBlock = extractJobBlock("browser-checks");
+    for (const stepName of REQUIRED_BROWSER_CHECKS_STEPS) {
+      assert.ok(
+        browserBlock.includes(`- name: ${stepName}`),
+        `Mandatory browser-checks step '- name: ${stepName}' missing from browser-checks job in .github/workflows/ci.yml`
       );
     }
   });
