@@ -1398,7 +1398,7 @@ export function HistoryScreen({
         >
           <FadeScroll className={`ink-editor style-${live?.style ?? "poem"} grow overscroll-y-contain`}>
             <div
-              lang={live?.language === "en" || live?.language === "hi" ? live.language : undefined}
+              dir="auto"
               className={`px-8 wide:px-[var(--page-gutter)] ${wide ? "py-12" : "py-8"}`}
             >
               <div className="mx-auto max-w-[640px]">

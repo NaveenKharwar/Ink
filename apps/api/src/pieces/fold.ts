@@ -111,10 +111,10 @@ export function loosen(input: string): string {
 const latin = (input: string) => loosen(romanize(input));
 
 /**
- * Only pieces the writer labelled English are matched by their exact words. Everything else (Hindi,
- * Hinglish, mixed, or no label yet) is matched loosely too, so the ways of spelling a word meet.
+ * Every piece is matched both by its evened words and by its loose folded copy, so spelling
+ * variants and scripts work without asking the writer to tag a language.
  */
-export const isLoose = (language: string | null): boolean => language !== "en";
+export const isLoose = (_language: string | null): boolean => true;
 
 /** What gets stored and indexed for a piece: the exact words, then (for loose pieces) the loose copy. */
 export function searchText(title: string | null, text: string, loose = true): string {

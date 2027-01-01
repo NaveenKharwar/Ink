@@ -355,7 +355,6 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
 
     async search(userId, words, limit) {
       // Every word must be in one of the two copies: (evened words) OR (loose Latin words).
-      // Pieces labelled English only count by their exact words: the loose side is not enough for them.
       // Each side is escaped, so nothing the writer types is read as query syntax.
       const { rows } = await db.query<PieceRow>(
         `select ${SUMMARY_COLUMNS}
@@ -364,7 +363,6 @@ export function pgPiecesRepo(db: pg.Pool): PiecesRepo {
            and search_text operator(extensions.&@~) (
              '(' || extensions.pgroonga_query_escape($2) || ') OR (' || extensions.pgroonga_query_escape($3) || ')'
            )
-           and (language is distinct from 'en' or search_text operator(extensions.&@~) extensions.pgroonga_query_escape($2))
          order by extensions.pgroonga_score(tableoid, ctid) desc, updated_at desc
          limit $4`,
         [userId, words.even.join(" "), words.latin.filter(Boolean).join(" ") || words.even.join(" "), limit]
