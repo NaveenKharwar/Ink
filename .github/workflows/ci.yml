@@ -305,7 +305,14 @@ jobs:  # Fast deterministic checks and Git change classification.
         if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.supabase.outcome == 'success' && steps.prepare.outcome == 'success' && steps.bruno.outcome == 'success'
         run: |
           eval "$(supabase status -o env | sed 's/^/export /')"
-          count=$(psql "$DB_URL" -tA -c "select count(distinct piece_id) from public.piece_semantic_passages")
+          count=0
+          for _ in $(seq 1 15); do
+            count=$(psql "$DB_URL" -tA -c "select count(distinct piece_id) from public.piece_semantic_passages")
+            if [ "$count" -ge 4 ]; then
+              break
+            fi
+            sleep 2
+          done
           echo "embeddings: $count"
           echo "Pieces with meaning vectors made during the run: $count. The privacy checks only mean something if there were some." > embeddings.md
           if [ "$count" -lt 4 ]; then
