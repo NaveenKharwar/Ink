@@ -23,6 +23,7 @@ jobs:  # Fast deterministic checks and Git change classification.
     timeout-minutes: 5
     outputs:
       run_api_checks: ${{ steps.changes.outputs.run_api_checks }}
+      run_browser_checks: ${{ steps.changes.outputs.run_browser_checks }}
       classification: ${{ steps.changes.outputs.classification }}
       reason: ${{ steps.changes.outputs.reason }}
       changed_files: ${{ steps.changes.outputs.changed_files }}
@@ -173,19 +174,19 @@ jobs:  # Fast deterministic checks and Git change classification.
 
           if [ "$RUN_API_CHECKS" = "false" ]; then
             case "$CLASSIFICATION" in
-              docs-only|release-metadata-only|docs-and-release-metadata-only)
+              docs-only|release-metadata-only|docs-and-release-metadata-only|e2e-only)
                 if [ -n "$CHANGED_FILES" ] && [ -n "$REASON" ]; then
                   echo "run_full=false" >> "$GITHUB_OUTPUT"
                   echo "Fast path active ($CLASSIFICATION): $REASON"
-                  echo "Skipped integration checks: local Supabase startup and migrations, Postgres repository tests, API and web Docker image builds, Bruno privacy and token collection, Playwright browser tests, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
+                  echo "Skipped integration checks: local Supabase startup and migrations, Postgres repository tests, API Docker image build, Bruno privacy and token collection, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
                   {
                     echo "### API checks fast path"
                     echo
                     echo "- **Classification:** \`$CLASSIFICATION\`"
                     echo "- **Reason:** $REASON"
                     echo "- **Changed files:** $CHANGED_FILES"
-                    echo "- **Skipped checks:** local Supabase startup and migrations, Postgres repository tests, API and web Docker image builds, Bruno privacy and token collection, Playwright browser tests, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
-                    echo "- **Checks still enforced:** \`preflight\` (writer-facing release notes, release-note extraction, release ordering, label handoff, private Compose, change classifier tests), and \`build\` (\`pnpm typecheck\`, \`pnpm test\`, \`pnpm build\`)."
+                    echo "- **Skipped checks:** local Supabase startup and migrations, Postgres repository tests, API Docker image build, Bruno privacy and token collection, embedding verification, Schemathesis API contract checks, and trusted tunnel ingress checks."
+                    echo "- **Checks still enforced:** \`preflight\` (writer-facing release notes, release-note extraction, release ordering, label handoff, private Compose, change classifier tests), \`build\` (\`pnpm typecheck\`, \`pnpm test\`, \`pnpm build\`), and \`browser-checks\` when \`e2e-only\`."
                   } >> "$GITHUB_STEP_SUMMARY"
                   exit 0
                 fi
@@ -271,18 +272,6 @@ jobs:  # Fast deterministic checks and Git change classification.
           cache-from: type=gha,scope=api
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=api,mode=max,ignore-error=true' || '' }}
 
-      - name: Build the web image
-        if: steps.gate.outputs.run_full == 'true'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/web/Dockerfile
-          tags: ink-web:ci
-          load: true
-          build-args: INK_VERSION=ci
-          cache-from: type=gha,scope=web
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=web,mode=max,ignore-error=true' || '' }}
-
       - name: Start the stand-in embedder and the API
         if: steps.gate.outputs.run_full == 'true'
         run: |
@@ -310,88 +299,6 @@ jobs:  # Fast deterministic checks and Git change classification.
         run: |
           "$GITHUB_WORKSPACE/tools/bruno/node_modules/.bin/bru" run --env Local --reporter-json "$GITHUB_WORKSPACE/bruno-results.json"
         working-directory: apps/api/bruno
-
-      # The browser tests: the web image (started with this local Supabase, served by Caddy, /api
-      # passed to the API) in Chromium, signed in through the real screens as the second writer.
-      # A security-policy block or page error fails them.
-      - name: Serve the web app
-        id: web
-        if: steps.gate.outputs.run_full == 'true'
-        run: |
-          docker run -d --name web --network host -e SITE_ADDRESS=:4173 -e API_UPSTREAM=localhost:3001 \
-            -e SUPABASE_URL -e SUPABASE_ANON_KEY ink-web:ci
-          for _ in $(seq 1 30); do
-            if curl -sf http://localhost:4173/ > /dev/null; then
-              curl -sf http://localhost:4173/config.js | grep -Fq "$SUPABASE_URL" || { echo "Runtime config has no Supabase URL"; exit 1; }
-              curl -sf http://localhost:4173/config.js | grep -Fq "$SUPABASE_ANON_KEY" || { echo "Runtime config has no Supabase key"; exit 1; }
-              curl -sf http://localhost:4173/config.js | grep -Fq 'version: "ci"' || { echo "Runtime config has no Ink version"; exit 1; }
-              curl -sI http://localhost:4173/ | grep -Fi "content-security-policy:" | grep -Fq "$SUPABASE_URL" || { echo "The security policy has no Supabase URL"; exit 1; }
-              # An address that is not a file gets the app, and /api reaches the API.
-              curl -sf http://localhost:4173/all | grep -q '<div id="root"' || { echo "/all did not get the app"; exit 1; }
-              code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/api/pieces)
-              [ "$code" = 401 ] || { echo "/api/pieces answered $code, expected 401"; exit 1; }
-              # A missing built file is a 404, never the app page.
-              code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/assets/missing.js)
-              [ "$code" = 404 ] || { echo "/assets/missing.js answered $code, expected 404"; exit 1; }
-              # The app page always asks for the latest version; built files are kept for a year.
-              curl -sI http://localhost:4173/ | grep -qi '^cache-control: no-cache' || { echo "/ has no Cache-Control: no-cache"; exit 1; }
-              asset=$(curl -s http://localhost:4173/ | grep -o '/assets/[^"]*\.js' | head -1)
-              curl -sI "http://localhost:4173$asset" | grep -qi '^cache-control: public, max-age=31536000, immutable' || { echo "$asset is not cached for a year"; exit 1; }
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "The web app did not start"; docker logs web; exit 1
-
-      # Install browser binaries and OS libraries directly as recommended by Playwright CI docs,
-      # avoiding overlapping ~/.cache/ms-playwright caches and eviction pressure.
-      - name: Install Chromium
-        if: steps.gate.outputs.run_full == 'true'
-        run: pnpm --filter @ink/web exec playwright install --with-deps --only-shell chromium
-
-      - name: Browser tests
-        if: steps.gate.outputs.run_full == 'true'
-        env:
-          E2E_EMAIL: ${{ env.SECOND_EMAIL }}
-          E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
-          E2E_REQUIRE_SIGN_IN: "1"
-        run: pnpm --filter @ink/web e2e
-
-      - name: Install WebKit
-        if: steps.gate.outputs.run_full == 'true'
-        run: pnpm --filter @ink/web exec playwright install --with-deps webkit
-
-      - name: Targeted WebKit block-control regression tests
-        if: steps.gate.outputs.run_full == 'true'
-        env:
-          E2E_EMAIL: ${{ env.SECOND_EMAIL }}
-          E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
-          E2E_REQUIRE_SIGN_IN: "1"
-          E2E_INCLUDE_WEBKIT: "1"
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-webkit
-        run: pnpm --filter @ink/web exec playwright test --project=webkit --output=test-results-webkit e2e/block-controls-webkit.spec.ts e2e/cover.spec.ts
-
-      - name: Generate accessibility evaluation evidence
-        if: always() && steps.gate.outputs.run_full == 'true'
-        run: pnpm --filter @ink/web accessibility:report
-
-      - name: Lighthouse accessibility and performance
-        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.web.outcome == 'success'
-        env:
-          E2E_BASE_URL: http://127.0.0.1:4173
-        run: |
-          export CHROME_PATH="$(command -v google-chrome)"
-          pnpm --filter @ink/web lighthouse
-
-      - name: Keep accessibility evidence
-        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.web.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: accessibility-evidence
-          path: |
-            apps/web/test-results/conformance-report.json
-            apps/web/test-results/lighthouse
-          if-no-files-found: error
 
       - name: The embeddings were really made
         id: embeddings
@@ -481,10 +388,8 @@ jobs:  # Fast deterministic checks and Git change classification.
         if: failure() && steps.gate.outputs.run_full == 'true'
         run: |
           docker logs api 2>&1 | sed -E 's/(#t=)[A-Za-z0-9_-]{43}/\1[filtered]/g' > api.out.log || true
-          docker logs web > web.out.log 2>&1 || true
           echo "--- API"; tail -n 200 api.out.log || true
           echo "--- embedder"; tail -n 50 fake-embedder.log || true
-          echo "--- web"; tail -n 50 web.out.log || true
 
       # The whole logs and the Bruno report, to download from the run page when a check fails.
       - name: Keep the logs
@@ -498,6 +403,240 @@ jobs:  # Fast deterministic checks and Git change classification.
             apps/api/logs/api.log
             bruno-results.json
             contract-results.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Browser tests, targeted WebKit regressions, accessibility conformance report, and Lighthouse.
+  # Runs in parallel with api-checks against its own isolated local Supabase instance.
+  browser-checks:
+    needs: [preflight]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check preflight gate
+        id: gate
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          RUN_BROWSER_CHECKS: ${{ needs.preflight.outputs.run_browser_checks }}
+          CLASSIFICATION: ${{ needs.preflight.outputs.classification }}
+          REASON: ${{ needs.preflight.outputs.reason }}
+          CHANGED_FILES: ${{ needs.preflight.outputs.changed_files }}
+        run: |
+          if [ "$PREFLIGHT_RESULT" != "success" ]; then
+            echo "::error::Preflight did not succeed (result: ${PREFLIGHT_RESULT:-missing}). Failing browser-checks so a failed or cancelled preflight never satisfies a required check."
+            {
+              echo "### Browser checks blocked by preflight"
+              echo
+              echo "Preflight result: \`${PREFLIGHT_RESULT:-missing}\`. Browser checks did not run."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if [ "$RUN_BROWSER_CHECKS" = "false" ]; then
+            case "$CLASSIFICATION" in
+              docs-only|release-metadata-only|docs-and-release-metadata-only|api-tests-only)
+                if [ -n "$CHANGED_FILES" ] && [ -n "$REASON" ]; then
+                  echo "run_full=false" >> "$GITHUB_OUTPUT"
+                  echo "Fast path active ($CLASSIFICATION): $REASON"
+                  echo "Skipped browser checks: local Supabase startup, API and web Docker image builds, Playwright Chromium E2E, targeted WebKit regressions, accessibility report, and Lighthouse."
+                  {
+                    echo "### Browser checks fast path"
+                    echo
+                    echo "- **Classification:** \`$CLASSIFICATION\`"
+                    echo "- **Reason:** $REASON"
+                    echo "- **Changed files:** $CHANGED_FILES"
+                    echo "- **Skipped checks:** Playwright Chromium E2E, targeted WebKit regressions, accessibility report, and Lighthouse."
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+                ;;
+            esac
+            echo "::warning::Inconsistent classifier output for browser fast path (classification='${CLASSIFICATION:-}', changed_files='${CHANGED_FILES:-}', reason='${REASON:-}'). Defaulting to full browser-checks validation."
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$RUN_BROWSER_CHECKS" != "true" ]; then
+            echo "::warning::Missing or unrecognized preflight output (run_browser_checks='${RUN_BROWSER_CHECKS:-}'). Defaulting to full browser-checks validation."
+          fi
+          echo "run_full=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.gate.outputs.run_full == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.gate.outputs.run_full == 'true'
+        with:
+          version: 12.6.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.gate.outputs.run_full == 'true'
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - if: steps.gate.outputs.run_full == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the shared schemas
+        if: steps.gate.outputs.run_full == 'true'
+        run: pnpm --filter @ink/schemas build
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        if: steps.gate.outputs.run_full == 'true'
+        with:
+          version: 3.5.0
+
+      - name: Start a local Supabase
+        id: supabase
+        if: steps.gate.outputs.run_full == 'true'
+        run: |
+          supabase init --force
+          supabase start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Apply the migrations and create two writers
+        id: prepare
+        if: steps.gate.outputs.run_full == 'true'
+        run: apps/api/ci/prepare.sh
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.gate.outputs.run_full == 'true'
+
+      - name: Build the API image
+        if: steps.gate.outputs.run_full == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          tags: ink-api:ci
+          load: true
+          cache-from: type=gha,scope=api
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=api,mode=max,ignore-error=true' || '' }}
+
+      - name: Build the web image
+        if: steps.gate.outputs.run_full == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          tags: ink-web:ci
+          load: true
+          build-args: INK_VERSION=ci
+          cache-from: type=gha,scope=web
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=web,mode=max,ignore-error=true' || '' }}
+
+      - name: Start the stand-in embedder and the API
+        if: steps.gate.outputs.run_full == 'true'
+        run: |
+          export EMBEDDER_SECRET="ci-fake-embedder-secret-0123456789"
+          nohup env EMBEDDER_SECRET="$EMBEDDER_SECRET" pnpm --filter @ink/api exec tsx ci/fake-embedder.ts > fake-embedder.log 2>&1 &
+          mkdir -p apps/api/logs
+          docker run -d --name api --network host --user "$(id -u):$(id -g)" \
+            -v "$PWD/apps/api/logs:/app/apps/api/logs" \
+            -e NODE_ENV=development -e EMBEDDER_URL=http://127.0.0.1:8001 -e EMBEDDER_SECRET="$EMBEDDER_SECRET" -e EMBED_QUIET_SECONDS=1 \
+            -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY -e DATABASE_URL \
+            ink-api:ci
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:3001/health > /dev/null && exit 0
+            sleep 1
+          done
+          echo "The API did not start"; docker logs api; exit 1
+
+      - name: Serve the web app
+        id: web
+        if: steps.gate.outputs.run_full == 'true'
+        run: |
+          docker run -d --name web --network host -e SITE_ADDRESS=:4173 -e API_UPSTREAM=localhost:3001 \
+            -e SUPABASE_URL -e SUPABASE_ANON_KEY ink-web:ci
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:4173/ > /dev/null; then
+              curl -sf http://localhost:4173/config.js | grep -Fq "$SUPABASE_URL" || { echo "Runtime config has no Supabase URL"; exit 1; }
+              curl -sf http://localhost:4173/config.js | grep -Fq "$SUPABASE_ANON_KEY" || { echo "Runtime config has no Supabase key"; exit 1; }
+              curl -sf http://localhost:4173/config.js | grep -Fq 'version: "ci"' || { echo "Runtime config has no Ink version"; exit 1; }
+              curl -sI http://localhost:4173/ | grep -Fi "content-security-policy:" | grep -Fq "$SUPABASE_URL" || { echo "The security policy has no Supabase URL"; exit 1; }
+              curl -sf http://localhost:4173/all | grep -q '<div id="root"' || { echo "/all did not get the app"; exit 1; }
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/api/pieces)
+              [ "$code" = 401 ] || { echo "/api/pieces answered $code, expected 401"; exit 1; }
+              code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/assets/missing.js)
+              [ "$code" = 404 ] || { echo "/assets/missing.js answered $code, expected 404"; exit 1; }
+              curl -sI http://localhost:4173/ | grep -qi '^cache-control: no-cache' || { echo "/ has no Cache-Control: no-cache"; exit 1; }
+              asset=$(curl -s http://localhost:4173/ | grep -o '/assets/[^"]*\.js' | head -1)
+              curl -sI "http://localhost:4173$asset" | grep -qi '^cache-control: public, max-age=31536000, immutable' || { echo "$asset is not cached for a year"; exit 1; }
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The web app did not start"; docker logs web; exit 1
+
+      - name: Install Chromium
+        if: steps.gate.outputs.run_full == 'true'
+        run: pnpm --filter @ink/web exec playwright install --with-deps --only-shell chromium
+
+      - name: Browser tests
+        if: steps.gate.outputs.run_full == 'true'
+        env:
+          E2E_EMAIL: ${{ env.SECOND_EMAIL }}
+          E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
+          E2E_REQUIRE_SIGN_IN: "1"
+        run: pnpm --filter @ink/web e2e
+
+      - name: Install WebKit
+        if: steps.gate.outputs.run_full == 'true'
+        run: pnpm --filter @ink/web exec playwright install --with-deps webkit
+
+      - name: Targeted WebKit block-control regression tests
+        if: steps.gate.outputs.run_full == 'true'
+        env:
+          E2E_EMAIL: ${{ env.SECOND_EMAIL }}
+          E2E_PASSWORD: ${{ env.SECOND_PASSWORD }}
+          E2E_REQUIRE_SIGN_IN: "1"
+          E2E_INCLUDE_WEBKIT: "1"
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-webkit
+        run: pnpm --filter @ink/web exec playwright test --project=webkit --output=test-results-webkit e2e/block-controls-webkit.spec.ts e2e/cover.spec.ts
+
+      - name: Generate accessibility evaluation evidence
+        if: always() && steps.gate.outputs.run_full == 'true'
+        run: pnpm --filter @ink/web accessibility:report
+
+      - name: Lighthouse accessibility and performance
+        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.web.outcome == 'success'
+        env:
+          E2E_BASE_URL: http://127.0.0.1:4173
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          pnpm --filter @ink/web lighthouse
+
+      - name: Keep accessibility evidence
+        if: (success() || failure()) && steps.gate.outputs.run_full == 'true' && steps.web.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: accessibility-evidence
+          path: |
+            apps/web/test-results/conformance-report.json
+            apps/web/test-results/lighthouse
+          if-no-files-found: error
+
+      - name: Logs
+        if: failure() && steps.gate.outputs.run_full == 'true'
+        run: |
+          docker logs api 2>&1 | sed -E 's/(#t=)[A-Za-z0-9_-]{43}/\1[filtered]/g' > api.out.log || true
+          docker logs web > web.out.log 2>&1 || true
+          echo "--- API"; tail -n 200 api.out.log || true
+          echo "--- embedder"; tail -n 50 fake-embedder.log || true
+          echo "--- web"; tail -n 50 web.out.log || true
+
+      - name: Keep the logs
+        if: failure() && steps.gate.outputs.run_full == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-check-logs
+          path: |
+            api.out.log
+            fake-embedder.log
+            apps/api/logs/api.log
             web.out.log
             apps/web/playwright-report
             apps/web/playwright-report-webkit
