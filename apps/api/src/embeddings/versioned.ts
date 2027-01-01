@@ -42,7 +42,7 @@ export function pgVersionedEmbeddings(pool: pg.Pool, configuration: EmbeddingCon
       );
       if (!result.rowCount) throw new Error("Embedding configuration conflict.");
     },
-    async pending(limit = 20): Promise<SemanticSource[]> {
+    async pending(limit = 20, quietSeconds = 30): Promise<SemanticSource[]> {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid backfill limit.");
       const { rows } = await pool.query<{
         id: string; user_id: string; revision: string; title: string | null; text: string; status: string; include_in_memory: boolean; changed_at: string;
@@ -55,9 +55,9 @@ export function pgVersionedEmbeddings(pool: pg.Pool, configuration: EmbeddingCon
              on i.piece_id = p.id and i.configuration_id = $1 and i.source_revision = p.memory_revision
            where p.include_in_memory and btrim(p.text) <> ''
              and (i.piece_id is null or (i.state = 'failed' and i.retry_after <= clock_timestamp()))
-             and p.memory_changed_at <= clock_timestamp() - interval '30 seconds'
+             and p.memory_changed_at <= clock_timestamp() - $3 * interval '1 second'
          ) pending order by writer_turn, memory_changed_at, id limit $2`,
-        [id, limit]
+        [id, limit, quietSeconds]
       );
       return rows.map((row) => ({
         id: row.id, userId: row.user_id, revision: row.revision, title: row.title, text: row.text,
@@ -79,7 +79,7 @@ export function pgVersionedEmbeddings(pool: pg.Pool, configuration: EmbeddingCon
         [source.id, source.userId, source.revision, id]
       );
     },
-    async publish(source: SemanticSource, passages: IndexedPassage[]): Promise<boolean> {
+    async publish(source: SemanticSource, passages: IndexedPassage[], quietSeconds = 30): Promise<boolean> {
       const eligible = memoryEligible(source);
       if (passages.length > configuration.maxPassages * 2
         || passages.filter((p) => p.task === "document").length > configuration.maxPassages
@@ -95,8 +95,8 @@ export function pgVersionedEmbeddings(pool: pg.Pool, configuration: EmbeddingCon
         const current = await client.query<{ title: string | null; text: string; status: string }>(
           `select title, text, status from pieces where id = $1 and user_id = $2 and include_in_memory
            and memory_revision = $3::bigint
-           and memory_changed_at <= clock_timestamp() - interval '30 seconds' for update`,
-          [source.id, source.userId, source.revision]
+           and memory_changed_at <= clock_timestamp() - $4 * interval '1 second' for update`,
+          [source.id, source.userId, source.revision, quietSeconds]
         );
         const row = current.rows[0];
         if (!row || row.title !== source.title || row.text !== source.text || row.status !== source.status) {

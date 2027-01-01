@@ -44,7 +44,7 @@ export function singleSweep(sweep: () => Promise<void>): () => Promise<void> {
 
 export const noEmbeddingQueue: EmbeddingQueue = { enqueue: async () => {}, stop: async () => {}, pendingCount: async () => null };
 
-export type PieceIndexer = { processPiece(pieceId: string): Promise<EmbedOutcome>; findStale(limit: number): Promise<string[]> };
+export type PieceIndexer = { processPiece(pieceId: string, quietSeconds?: number): Promise<EmbedOutcome>; findStale(limit: number): Promise<string[]> };
 
 export async function startEmbeddingQueue(
   pool: pg.Pool,
@@ -79,7 +79,7 @@ export async function startEmbeddingQueue(
   await boss.work<{ pieceId: string }>(QUEUE, { batchSize: 1, localConcurrency: 1 }, async (jobs) => {
     try {
       for (const job of jobs) await withEmbeddingWorker(pool, async () => {
-        const outcome = "processPiece" in provider ? await provider.processPiece(job.data.pieceId) : await embedPiece(repo, provider, job.data.pieceId, { quietSeconds });
+        const outcome = "processPiece" in provider ? await provider.processPiece(job.data.pieceId, quietSeconds) : await embedPiece(repo, provider, job.data.pieceId, { quietSeconds });
         if (outcome === "deferred" || outcome === "stale") {
           await enqueue(job.data.pieceId);
           return;
