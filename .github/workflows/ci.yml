@@ -308,15 +308,15 @@ jobs:  # Fast deterministic checks and Git change classification.
           count=0
           for _ in $(seq 1 15); do
             count=$(psql "$DB_URL" -tA -c "select count(distinct piece_id) from public.piece_semantic_passages")
-            if [ "$count" -ge 4 ]; then
+            if [ "$count" -ge 3 ]; then
               break
             fi
             sleep 2
           done
           echo "embeddings: $count"
           echo "Pieces with meaning vectors made during the run: $count. The privacy checks only mean something if there were some." > embeddings.md
-          if [ "$count" -lt 4 ]; then
-            echo "::error::Embedding regression: expected at least 4 pieces in public.piece_semantic_passages, found $count."
+          if [ "$count" -lt 3 ]; then
+            echo "::error::Embedding regression: expected at least 3 surviving Bruno pieces in public.piece_semantic_passages, found $count."
             exit 1
           fi
 

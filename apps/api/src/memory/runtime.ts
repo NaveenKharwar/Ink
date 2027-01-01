@@ -167,7 +167,7 @@ export function createMemoryEngine(
       if (await index.indexed(source.id, source.revision)) return "unchanged";
       try {
         const passages = memoryEligible(source) ? await provider.passages(source.text, source.title) : [];
-        return await index.publish(source, passages) ? (passages.length ? "embedded" : "removed") : "stale";
+        return await index.publish(source, passages, quietSeconds) ? (passages.length ? "embedded" : "removed") : "stale";
       } catch {
         await index.failed(source);
         throw new Error("Memory indexing failed.");
