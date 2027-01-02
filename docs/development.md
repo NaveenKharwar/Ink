@@ -60,10 +60,10 @@ The embedder turns each piece into a meaning vector, so Echoes and search find w
 cd apps/embedder
 python3.11 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.txt
-.venv/bin/python gemma_service.py
+EMBEDDER_SECRET=replace-with-at-least-16-chars .venv/bin/python gemma_service.py
 ```
 
-The first start downloads the model, about 1.5 GB. Then set `EMBEDDER_URL=http://127.0.0.1:8001` and `EMBEDDER_SECRET` (16+ characters) in `.env`. More in the [embedder README](../apps/embedder/README.md).
+The first start downloads the model, about 1.5 GB. Then set `EMBEDDER_URL=http://127.0.0.1:8001` and the same `EMBEDDER_SECRET` (16+ characters) in your shell or optional `.env`. If port `8001` is busy, pass `EMBEDDER_PORT=8002` and match it in `EMBEDDER_URL`. On low-memory laptops, use the deterministic stand-in (`pnpm --filter @ink/api exec tsx ci/fake-embedder.ts`) instead of downloading the model. More in the [embedder README](../apps/embedder/README.md).
 
 ## 7. Start Ink
 
@@ -73,7 +73,11 @@ From the repository root:
 pnpm dev
 ```
 
-Open `http://localhost:5173` and get the sign-in code from [Mailpit](http://127.0.0.1:54324). The API serves interactive docs at `http://localhost:3001/docs`. To run one service, use `pnpm --filter @ink/api dev` or `pnpm --filter @ink/web dev`. Both use the same local Supabase settings. If local Supabase is unavailable, the commands stop with setup instructions.
+Open `http://localhost:5173` and get the sign-in code from [Mailpit](http://127.0.0.1:54324) (the API prints the Mailpit URL on startup). The API serves interactive docs at `http://localhost:3001/docs`. To run one service, use `pnpm --filter @ink/api dev` or `pnpm --filter @ink/web dev`. Both use the same local Supabase settings. If local Supabase is unavailable, the commands stop with setup instructions.
+
+Keep hosted Supabase secrets out of `.env` (for example, store them in `.env.hosted` or your deployment platform). The CLI maintenance scripts (`db:migrate`, `search:rebuild`, `embed:rebuild`) refuse non-loopback `DATABASE_URL` hosts unless `ALLOW_REMOTE_DB=1` is set explicitly.
+
+To test built Docker containers against local Supabase without hosted `.env` secrets or the 1.5–2 GB embedder container, run `docker compose -f compose.local.yaml up --build` (opens at `http://localhost:8090`). Stop `pnpm dev` before running Docker on low-memory laptops.
 
 To test on a phone, the browser must be able to reach Supabase as well as the web server. A phone’s loopback address points to the phone itself.
 
