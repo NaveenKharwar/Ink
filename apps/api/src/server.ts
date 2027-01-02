@@ -32,7 +32,7 @@ import { privateHostEntries } from "./env.js";
 
 const env = loadEnv();
 const onboardingRolloutAt = resolveOnboardingRolloutAt(env);
-const logFile = env.LOG_FILE ?? (env.NODE_ENV === "development" ? "logs/api.log" : undefined);
+const logFile = env.LOG_FILE;
 const warnings: string[] = [];
 const pool = createPool(env, (message) => warnings.push(message));
 const defaultGemmaSettings = fileURLToPath(new URL("../config/gemma-settings.json", import.meta.url));
