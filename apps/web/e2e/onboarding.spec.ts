@@ -410,3 +410,60 @@ test("the deletion link check retries without confirming deletion", async ({ pag
   expect(checks).toBe(2);
   expect(confirmations).toBe(0);
 });
+
+for (const sameWriter of [false, true]) {
+  const outcome = sameWriter ? "clears the deleted writer's draft and session" : "preserves another writer's draft and session";
+  test(`a deletion link ${outcome}`, async ({ page, problems }) => {
+    const userId = randomUUID();
+    const key = userId + ":" + randomUUID();
+    const session = {
+      access_token: "test-access", refresh_token: "test-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: userId, email: "local@example.test" }
+    };
+    const configUrl = await page.request.get("/config.js").then(async (res) => {
+      const text = await res.text();
+      return text.match(/supabaseUrl:\s*"([^"]+)"/)?.[1] ?? "http://127.0.0.1:54321";
+    });
+    const storageKey = `sb-${new URL(configUrl).hostname.split(".")[0]}-auth-token`;
+    await page.route("**/config.js", (route) => route.fulfill({
+      contentType: "application/javascript",
+      body: `window.__INK_CONFIG__ = { supabaseUrl: ${JSON.stringify(configUrl)}, supabaseAnonKey: "test" };
+             localStorage.setItem(${JSON.stringify(storageKey)}, ${JSON.stringify(JSON.stringify(session))});`
+    }));
+    await page.route("**/api/account/deletion/check", (route) =>
+      route.fulfill({ json: { email: sameWriter ? "LOCAL@example.test" : "other@example.test", pieces: 2, pictures: 1 } }));
+    await page.route("**/api/account/deletion", (route) => route.fulfill({ status: 204 }));
+    await page.route("**/auth/v1/logout*", (route) => route.fulfill({ status: 204 }));
+    await page.goto("/delete-account#t=" + "s".repeat(43));
+    await expect(page).toHaveURL(/\/delete-account$/);
+    const confirm = button(page, "Permanently delete account");
+    await expect(confirm).toBeVisible();
+    await page.evaluate(({ key, userId }) => new Promise<void>((resolve, reject) => {
+      const open = indexedDB.open("ink-buffer", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("pieces", { keyPath: "key" }).createIndex("byUser", "userId");
+      open.onsuccess = () => {
+        const tx = open.result.transaction("pieces", "readwrite");
+        tx.objectStore("pieces").put({ key, userId, state: new Uint8Array([1]) });
+        tx.oncomplete = () => { open.result.close(); resolve(); };
+        tx.onabort = () => reject(tx.error);
+      };
+      open.onerror = () => reject(open.error);
+    }), { key, userId });
+    await confirm.press("Enter");
+    await expect(page.getByRole("heading", { name: "Your account is deleted" })).toBeFocused();
+    const draftExists = await page.evaluate((key) => new Promise<boolean>((resolve, reject) => {
+      const open = indexedDB.open("ink-buffer");
+      open.onsuccess = () => {
+        const get = open.result.transaction("pieces").objectStore("pieces").getKey(key);
+        get.onsuccess = () => resolve(get.result === key);
+        get.onerror = () => reject(get.error);
+        open.result.close();
+      };
+      open.onerror = () => reject(open.error);
+    }), key);
+    expect(draftExists).toBe(!sameWriter);
+    expect(await page.evaluate((k) => !!localStorage.getItem(k), storageKey)).toBe(!sameWriter);
+    expect(problems).toEqual([]);
+  });
+}

@@ -180,6 +180,7 @@ test("the writer gets their notes; someone else's piece is not found", async () 
   const { app, as, asked } = await setup();
   const mine = await app.inject({ method: "GET", url: `/api/pieces/${A}/related`, headers: as(ASHA) });
   assert.equal(mine.statusCode, 200);
+  assert.equal(mine.headers["cache-control"], "no-store");
   assert.deepEqual(mine.json().loose.map((n: { id: string }) => n.id), [B]);
   assert.equal(mine.json().keptOut, false);
   const theirs = await app.inject({ method: "GET", url: `/api/pieces/${A}/related`, headers: as(RAVI) });
@@ -295,6 +296,7 @@ test("the noticed route needs a token and looks only at the signed-in writer's p
   assert.equal((await app.inject({ method: "GET", url: "/api/noticed" })).statusCode, 401);
   const mine = await app.inject({ method: "GET", url: "/api/noticed", headers: as(ASHA) });
   assert.equal(mine.statusCode, 200);
+  assert.equal(mine.headers["cache-control"], "no-store");
   assert.deepEqual(mine.json(), { noticed: null });
   assert.deepEqual(asked, [`${ASHA}|${A}`]);
   // A writer with no pieces gets nothing, and nothing of anyone else's.
@@ -336,7 +338,6 @@ test("the log file gets the same lines as the terminal, with a readable time", a
     const app = await buildApp({ repo: {} as PiecesRepo, related: stubRepo().repo, pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() }, verify, logger: stream });
     await app.inject({ method: "GET", url: `/api/pieces/${A}/related`, headers: { authorization: `Bearer token-${ASHA}` } });
     await app.close();
-    await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const text = readFileSync(path, "utf8");
   rmSync(dir, { recursive: true });

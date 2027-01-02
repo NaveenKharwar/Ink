@@ -23,11 +23,6 @@ export function studyEntries(editor: Editor): StudyEntry[] {
   return entries;
 }
 
-export function moveStudyEntry(editor: Editor, id: string, boundary: number) {
-  const anchors = reorderedStudyAnchors(studyEntries(editor), id, boundary);
-  if (anchors) editor.view.dispatch(editor.state.tr.setMeta(studyWidgetKey, anchors).setMeta(studyMoveMeta, true));
-}
-
 /** Move a text block or temporary study item across the combined visible sequence. */
 export function moveVisibleEntry(editor: Editor, index: number, boundary: number): boolean {
   const original = studyEntries(editor);

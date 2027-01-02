@@ -56,7 +56,10 @@ function load(src: string) {
     p = new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = reject;
+      img.onerror = (err) => {
+        images.delete(src);
+        reject(err);
+      };
       img.src = src;
     });
     images.set(src, p);
@@ -116,7 +119,7 @@ export function SeasonPainting({
         const before = document.createElement("canvas");
         before.width = c.width;
         before.height = c.height;
-        const hadPainting = !!shown.current;
+        const hadPainting = !!shown.current && c.width > 0 && c.height > 0;
         if (hadPainting) before.getContext("2d")!.drawImage(c, 0, 0);
         shown.current = next;
 

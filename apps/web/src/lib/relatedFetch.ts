@@ -212,6 +212,8 @@ export function createRelatedLoader(deps: RelatedDeps, onChange: (state: Related
 
   const retry = () => {
     if (disposed || !input.visible || !input.pieceId || !(input.exists || saved)) return;
+    lastFailed = false;
+    ready = false;
     load();
   };
 

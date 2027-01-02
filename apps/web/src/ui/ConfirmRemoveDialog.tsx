@@ -33,20 +33,20 @@ export function ConfirmRemoveDialog({ copy, title, filename, description, confir
     if (!dialog) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.showModal();
+    const frame = requestAnimationFrame(() => cancelRef.current?.focus({ preventScroll: true }));
     return () => {
+      cancelAnimationFrame(frame);
       dialog.close();
       openerRef.current?.focus({ preventScroll: true });
     };
   }, []);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => cancelRef.current?.focus({ preventScroll: true }));
     const onPointerDown = (event: PointerEvent) => {
       if (event.target === dialogRef.current) onCancel();
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => {
-      cancelAnimationFrame(frame);
       document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [onCancel]);

@@ -28,7 +28,3 @@ export function blendSearch(lexicalIds: string[], semantic: Evidence[], tuning: 
   }
   return [...hits.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }
-
-export function retainSearchSelection(selectedId: string | null, visibleIds: string[]): string | null {
-  return selectedId !== null && visibleIds.includes(selectedId) ? selectedId : null;
-}

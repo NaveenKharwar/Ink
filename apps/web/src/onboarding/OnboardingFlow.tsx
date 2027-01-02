@@ -85,7 +85,7 @@ export function OnboardingFlow({ userId, account, onFinished }: Props) {
   function handleStepChange(nextStep: OnboardingStep) {
     if (submittingRef.current) return;
     setError(null);
-    if (nextStep < draft.step && window.history.state?.inkOnboardingUser === userId && window.history.state?.inkOnboardingPrevious === true) {
+    if (nextStep === draft.step - 1 && window.history.state?.inkOnboardingUser === userId && window.history.state?.inkOnboardingPrevious === true) {
       window.history.back();
       return;
     }

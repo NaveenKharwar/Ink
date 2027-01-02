@@ -169,6 +169,9 @@ export function AllWriting({
       setConfirmDeleteId(null);
       setSwipedId(null);
       setActionNote("Piece deleted");
+    } catch {
+      setConfirmDeleteId(null);
+      setActionNote("Couldn’t delete piece");
     } finally {
       setBusyId(null);
     }

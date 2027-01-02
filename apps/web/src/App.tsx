@@ -46,8 +46,21 @@ function useDynamicScreen<P>(load: () => Promise<ComponentType<P>>, active: bool
 }
 
 function LazyStandalone({ load }: { load: () => Promise<ComponentType> }) {
-  const Screen = useDynamicScreen(load, true);
-  return Screen ? <Screen /> : screenFallback;
+  const trouble = useTrouble();
+  const [attempt, setAttempt] = useState(0);
+  const Screen = useDynamicScreen(load, !trouble);
+  if (trouble) {
+    return (
+      <BrokenScreen
+        trouble={trouble}
+        onAction={() => {
+          clearTrouble();
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
+  }
+  return Screen ? <Screen key={attempt} /> : screenFallback;
 }
 
 type BootState = {

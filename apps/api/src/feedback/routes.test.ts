@@ -32,6 +32,7 @@ async function setup({
   enabled = true,
   guardOptions = {} as FeedbackGuardOptions,
   now = Date.now,
+  limits = memoryRateLimits(now, LIMITS),
   logLines = undefined as string[] | undefined
 } = {}) {
   let emailLookups = 0;
@@ -45,7 +46,7 @@ async function setup({
     related: memoryRelatedRepo(noPieces),
     pictures: { store: memoryPictureStore(), repo: memoryPicturesRepo() },
     verify,
-    limits: memoryRateLimits(now, LIMITS),
+    limits,
     logger: logLines ? { write: (line) => { logLines.push(line); } } : false,
     feedback: { mailer, emailOf, enabled, guard }
   });
@@ -174,6 +175,46 @@ test("unexpected payload fields are rejected on both feedback and research", asy
     }
     assert.equal(mailer.sent.length, 0);
   } finally {
+    await app.close();
+  }
+});
+
+test("duplicates share the pending feedback quota check", async () => {
+  let checks = 0;
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  const mailer = memoryMailer();
+  const { app, as, guard } = await setup({
+    mailer,
+    limits: {
+      async allow(_userId, bucket) {
+        if (bucket === "feedback") {
+          checks++;
+          start();
+          await waiting;
+        }
+        return true;
+      }
+    }
+  });
+  try {
+    const payload = { kind: "feedback", topic: "general", message: "Repeated feedback.", allowContact: false };
+    const submit = () => app.inject({ method: "POST", url: "/api/feedback", headers: as(ASHA), payload });
+    const first = submit();
+    await started;
+    const activeDuringCheck = guard.stats().inFlightSize;
+    const responses = Promise.all([first, submit()]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    release();
+    assert.deepEqual((await responses).map((response) => response.statusCode), [204, 204]);
+    assert.equal(activeDuringCheck, 1);
+    assert.equal(checks, 1);
+    assert.equal(guard.stats().globalUsed, 1);
+    assert.equal(mailer.sent.length, 1);
+  } finally {
+    release();
     await app.close();
   }
 });

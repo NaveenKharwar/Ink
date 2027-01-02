@@ -82,19 +82,21 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps, l
  */
 export function registerAccountDeletionRoutes(app: FastifyInstance, deps: AccountDeps, protection?: DeletionProtection) {
   const options = protection ? { onRequest: protectDeletion(protection) } : {};
+  const loadPending = async (rawBody: unknown) => {
+    const body = deletionTokenInput.safeParse(rawBody);
+    if (!body.success) return null;
+    return deps.repo.findDeletion(hashToken(body.data.token));
+  };
+
   app.post("/api/account/deletion/check", options, async (request, reply) => {
-    const body = deletionTokenInput.safeParse(request.body);
-    if (!body.success) return linkExpired(reply);
-    const pending = await deps.repo.findDeletion(hashToken(body.data.token));
+    const pending = await loadPending(request.body);
     if (!pending) return linkExpired(reply);
     const response: PendingDeletionResponse = { email: pending.email, pieces: pending.pieces, pictures: pending.pictures };
     return response;
   });
 
   app.post("/api/account/deletion", options, async (request, reply) => {
-    const body = deletionTokenInput.safeParse(request.body);
-    if (!body.success) return linkExpired(reply);
-    const pending = await deps.repo.findDeletion(hashToken(body.data.token));
+    const pending = await loadPending(request.body);
     if (!pending) return linkExpired(reply);
 
     // The picture files first: if storage fails, nothing else is gone and the same link works again.

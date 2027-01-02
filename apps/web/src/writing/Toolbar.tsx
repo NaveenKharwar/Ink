@@ -140,19 +140,21 @@ export function Toolbar({ editor, style, wide, words, save, keyboardInset = 0, p
   // The writer can slide the bar down with the tab on its top edge; it stays down until they
   // tap the tab left at the bottom. Nothing hides it on its own.
   // Focus mode reuses the same tuck mechanism and restores the prior tuck state on exit.
-  const [tucked, setTucked] = useState(false);
+  const [tucked, setTucked] = useState(focusMode);
+  const tuckedRef = useRef(tucked);
+  tuckedRef.current = tucked;
   const wasTucked = useRef(false);
   const prevFocus = useRef(focusMode);
   useEffect(() => {
     if (focusMode === prevFocus.current) return;
     prevFocus.current = focusMode;
     if (focusMode) {
-      wasTucked.current = tucked;
+      wasTucked.current = tuckedRef.current;
       setTucked(true);
     } else {
       setTucked(wasTucked.current);
     }
-  }, [focusMode, tucked]);
+  }, [focusMode]);
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => ({

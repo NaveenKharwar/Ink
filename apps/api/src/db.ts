@@ -24,6 +24,16 @@ export function databaseConfig(env: Env): pg.PoolConfig {
   return { connectionString: url.href, ssl: ca ? { ca, rejectUnauthorized: true } : false, max: 5 };
 }
 
+export function assertLocalOrConfirmedDatabase(env: Pick<Env, "DATABASE_URL">, scriptName: string): void {
+  const url = new URL(env.DATABASE_URL);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (!loopback && process.env.ALLOW_REMOTE_DB !== "1") {
+    throw new Error(
+      `${scriptName} refused to connect to non-local database "${url.hostname}". Use a local DATABASE_URL, or set ALLOW_REMOTE_DB=1 explicitly.`
+    );
+  }
+}
+
 export function createPool(env: Env, warn: (message: string) => void): pg.Pool {
   const config = databaseConfig(env);
   if (!config.ssl) warn("Local development database connection uses no TLS.");

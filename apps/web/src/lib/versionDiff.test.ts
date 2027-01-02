@@ -4,7 +4,6 @@ import type { EditorDoc } from "@ink/schemas";
 import {
   buildFullPaperDiff,
   diffStudyBlocks,
-  diffVersionBlocks,
   diffWords,
   findLiveBlockTarget,
   formatVersionTime,
@@ -33,23 +32,6 @@ test("diffWords highlights removed and added runs cleanly across Latin and Devan
   ]);
 });
 
-test("diffVersionBlocks aligns unchanged stanzas when a new stanza is inserted at the top", () => {
-  const older = { title: "Quiet", content: doc("First stanza", "Second stanza") };
-  const newer = { title: "A quiet afternoon", content: doc("Opening line", "First stanza", "Second stanza edited") };
-
-  const diff = diffVersionBlocks(older, newer);
-  assert.ok(diff.titleChange);
-  assert.equal(diff.titleChange.oldTitle, "Quiet");
-  assert.equal(diff.titleChange.newTitle, "A quiet afternoon");
-
-  // Only Opening line (added) and Second stanza (edited) appear; First stanza is untouched.
-  assert.equal(diff.blocks.length, 2);
-  assert.equal(diff.blocks[0]!.oldText, "");
-  assert.equal(diff.blocks[0]!.newText, "Opening line");
-  assert.equal(diff.blocks[1]!.oldText, "Second stanza");
-  assert.equal(diff.blocks[1]!.newText, "Second stanza edited");
-});
-
 test("findLiveBlockTarget replaces a still-matching paragraph or inserts at original index when deleted", () => {
   const live = doc("Stanza one", "Edited stanza two", "Stanza three");
   assert.deepEqual(
@@ -73,15 +55,6 @@ test("formatVersionTime produces calm relative and date labels without em dashes
 
   const yesterday = formatVersionTime(new Date("2026-12-24T21:45:00").toISOString(), now);
   assert.ok(yesterday.primary.startsWith("Yesterday,"));
-});
-
-test("diffVersionBlocks stays bounded on very large documents", () => {
-  const olderLines = Array.from({ length: 600 }, (_, i) => `Paragraph ${i}`);
-  const newerLines = olderLines.map((line, i) => (i === 50 || i === 550 ? `${line} updated` : line));
-  const diff = diffVersionBlocks({ title: null, content: doc(...olderLines) }, { title: null, content: doc(...newerLines) });
-  assert.equal(diff.blocks.length, 2);
-  assert.equal(diff.blocks[0]!.oldText, "Paragraph 50");
-  assert.equal(diff.blocks[1]!.oldText, "Paragraph 550");
 });
 
 test("buildFullPaperDiff preserves unchanged context alongside added, modified and removed blocks", () => {

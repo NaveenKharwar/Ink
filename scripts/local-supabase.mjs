@@ -52,6 +52,13 @@ try {
       DATABASE_SSL_CA_PEM: "",
       SUPABASE_SERVICE_ROLE_KEY: serviceKey
     });
+    if (task === "api" && local.MAILPIT_URL) {
+      try {
+        if (["127.0.0.1", "localhost", "[::1]"].includes(new URL(local.MAILPIT_URL).hostname)) {
+          console.log(`Mail inbox: ${local.MAILPIT_URL}`);
+        }
+      } catch {}
+    }
   }
 
   const child = spawn(command, commandArgs, { env, stdio: "inherit" });

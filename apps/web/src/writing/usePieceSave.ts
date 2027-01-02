@@ -147,9 +147,12 @@ export function usePieceSave(pieceId: string, userId: string, ydoc: Y.Doc, { ini
     (update: Uint8Array, nextServerVector: Uint8Array) => {
       serverVector.current = nextServerVector;
       Y.applyUpdate(ydoc, update, REMOTE);
-      void local.persist();
+      const version = local.change();
       announceSaved(pieceId);
-      setState("saved");
+      void local.persist().then((safe) => {
+        if (left.current || local.version() !== version) return;
+        setState(safe ? "saved" : "unsafe");
+      });
     },
     [local, pieceId, ydoc]
   );

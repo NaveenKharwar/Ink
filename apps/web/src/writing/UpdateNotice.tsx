@@ -166,13 +166,13 @@ export function UpdateNotice({ userId }: Props) {
   };
 
   useEffect(() => {
-    if (!updatedFrom || nextVersion) return;
+    if (!updatedFrom || (nextVersion && !dismissedUpdate)) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") dismissNotes();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [updatedFrom, nextVersion, dismissedUpdate]);
 
   const performReload = () => {
     if (import.meta.env.DEV) {

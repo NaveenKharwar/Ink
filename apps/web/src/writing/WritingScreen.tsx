@@ -203,13 +203,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
   useEffect(() => {
     setFocusPos("page");
     setFocusPanelOpen(true);
-  }, [openPieceId, view.kind]);
-  useEffect(() => {
-    if (!focusMode) {
-      setFocusPos("page");
-      setFocusPanelOpen(true);
-    }
-  }, [focusMode]);
+  }, [openPieceId, view.kind, focusMode]);
   const inFocus = (tour?.focus ?? focusMode) && pieceShown;
   useEffect(() => {
     if (tour || wide || inFocus || pos !== "menu") return;
@@ -405,9 +399,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     library.refresh();
     newPiece();
     setNote("Piece deleted");
-  };
-  const readOlderPiece = (id: string) => {
-    openPiece(id);
   };
 
   // The list is fetched again whenever it is about to be seen, so a piece written a moment ago is in it.
@@ -965,7 +956,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
               onSelect={shell.select}
               onClose={closeTab}
               onUnavailable={shell.close}
-              onOpenPiece={readOlderPiece}
+              onOpenPiece={openPiece}
             />
           </div>
         )}
@@ -1025,7 +1016,7 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
                   onSelect={shell.select}
                   onClose={closeTab}
                   onUnavailable={shell.close}
-                  onOpenPiece={readOlderPiece}
+                  onOpenPiece={openPiece}
                 />
               </div>
             )}

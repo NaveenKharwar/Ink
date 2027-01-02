@@ -4,6 +4,7 @@ import {
   assertValidNumber,
   fetchAllPages,
   githubGetJson,
+  parseGateCliOptions,
   parseNextLink,
   parseNumericEnv,
 } from "./release-github-utils.mjs";
@@ -13,6 +14,7 @@ export {
   assertValidNumber,
   fetchAllPages,
   githubGetJson,
+  parseGateCliOptions,
   parseNextLink,
   parseNumericEnv,
 };
@@ -513,43 +515,13 @@ export async function verifyReleaseGate({
 }
 
 async function main() {
-  const noWait = process.argv.includes("--no-wait");
-
   try {
-    const pollIntervalSeconds = parseNumericEnv(process.env.POLL_INTERVAL_SECONDS, 15, "POLL_INTERVAL_SECONDS", {
-      min: 0,
-    });
-    const timeoutSeconds = parseNumericEnv(process.env.TIMEOUT_SECONDS, 1200, "TIMEOUT_SECONDS", { min: 0 });
-    const missingRunGraceSeconds = parseNumericEnv(
-      process.env.MISSING_RUN_GRACE_SECONDS,
-      120,
-      "MISSING_RUN_GRACE_SECONDS",
-      { min: 0, allowZero: true }
-    );
-    const maxConsecutiveApiErrors = parseNumericEnv(
-      process.env.MAX_CONSECUTIVE_API_ERRORS,
-      5,
-      "MAX_CONSECUTIVE_API_ERRORS",
-      { min: 1, allowZero: true, integer: true }
-    );
-    const branch = process.env.BRANCH ?? "main";
-
+    const common = parseGateCliOptions();
     await verifyReleaseGate({
-      repo: process.env.GH_REPO ?? "",
-      token: process.env.GH_TOKEN ?? "",
-      sha: process.env.SHA ?? "",
-      branch,
-      branchRef: process.env.MAIN_BRANCH_REF ?? `refs/remotes/origin/${branch}`,
+      ...common,
       ciWorkflowFile: process.env.WORKFLOW_FILE ?? "ci.yml",
       ciEvent: process.env.EVENT ?? "push",
       embedderWorkflowFile: process.env.EMBEDDER_WORKFLOW_FILE ?? "embedder.yml",
-      apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
-      serverUrl: process.env.GITHUB_SERVER_URL ?? "https://github.com",
-      noWait,
-      pollIntervalMs: pollIntervalSeconds * 1000,
-      timeoutMs: timeoutSeconds * 1000,
-      missingRunGraceMs: missingRunGraceSeconds * 1000,
-      maxConsecutiveApiErrors,
     });
   } catch (err) {
     console.error(`::error::${err.message}`);

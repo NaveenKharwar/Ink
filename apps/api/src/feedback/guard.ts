@@ -19,6 +19,8 @@ export type FeedbackGuardOptions = {
 
 export type DeliveryResult =
   | { status: "delivered" }
+  | { status: "rate-limited" }
+  | { status: "quota-reached" }
   | { status: "failed"; code: number; error: string; message: string };
 
 /**
@@ -91,9 +93,10 @@ export function createFeedbackGuard(options: FeedbackGuardOptions = {}) {
     /** Registers an in-flight delivery promise so concurrent identical requests coalesce without evicting active entries. */
     trackInFlight(key: string, promise: Promise<DeliveryResult>): void {
       inFlight.set(key, promise);
-      void promise.finally(() => {
+      const clear = () => {
         if (inFlight.get(key) === promise) inFlight.delete(key);
-      });
+      };
+      void promise.then(clear, clear);
     },
 
     /** Marks a key as delivered ONLY after the mailer confirms acceptance. */

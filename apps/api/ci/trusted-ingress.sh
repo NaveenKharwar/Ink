@@ -32,6 +32,14 @@ for _ in $(seq 1 30); do
 done
 docker exec trusted-api node -e 'fetch("http://127.0.0.1:3001/health").then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))'
 
+for setting in TRUSTED_TUNNEL_IP=10.254.219.10 SUPABASE_URL=https://example.test SUPABASE_ANON_KEY=example INK_VERSION=ci; do
+  if output=$(docker run --rm --network none -e SUPABASE_URL=https://example.test -e SUPABASE_ANON_KEY=example \
+    -e "${setting}"$'\ninvalid' ink-web:ci 2>&1) || [[ "$output" != *"must be a single line"* ]]; then
+    echo "Expected ${setting%%=*} to reject multiline input" >&2
+    exit 1
+  fi
+done
+
 start_web() {
   docker run -d --name trusted-web --network "$edge" --ip 10.254.219.20 \
     -e SITE_ADDRESS=:8080 -e API_UPSTREAM=api:3001 \

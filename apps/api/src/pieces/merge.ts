@@ -46,19 +46,45 @@ export type Merged = {
   documentIds: string[];
 };
 
+function loadStoredDoc(stored: Uint8Array | null): Y.Doc {
+  const doc = new Y.Doc();
+  try {
+    if (stored?.length) Y.applyUpdate(doc, stored);
+    if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error("Incomplete stored document");
+    return doc;
+  } catch (cause) {
+    doc.destroy();
+    throw new InvalidStoredDocumentError("Stored document could not be read", { cause });
+  }
+}
+
+function buildMerged(doc: Y.Doc, state: Uint8Array, diff: Uint8Array): Merged {
+  const content = ydocToEditorDoc(doc);
+  return {
+    state,
+    diff,
+    stateVector: Y.encodeStateVector(doc),
+    content,
+    text: docToPlainText(content),
+    meta: ydocToMeta(doc),
+    pictureIds: ydocPictureIds(doc),
+    documentIds: ydocDocumentIds(doc)
+  };
+}
+
+function clearRestoredEdits(editsMap: Y.Map<unknown>, id: string): void {
+  editsMap.delete(`${id}/deleted/attachment`);
+  editsMap.delete(`${id}/layout/anchor`);
+  editsMap.delete(`${id}/layout/order`);
+}
+
 /**
  * Yjs merges are order-independent and safe to repeat, so a retried or duplicated
  * sync never changes the result. Throws if the bytes are not valid Yjs data.
  */
 export function mergeYdoc(stored: Uint8Array | null, incoming: Uint8Array | null, clientVector: Uint8Array): Merged {
-  const doc = new Y.Doc();
+  const doc = loadStoredDoc(stored);
   try {
-    try {
-      if (stored?.length) Y.applyUpdate(doc, stored);
-      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error("Incomplete stored document");
-    } catch (cause) {
-      throw new InvalidStoredDocumentError("Stored document could not be read", { cause });
-    }
     const before = incoming ? studySnapshot(doc) : undefined;
     let diff: Uint8Array;
     try {
@@ -74,17 +100,7 @@ export function mergeYdoc(stored: Uint8Array | null, incoming: Uint8Array | null
         (stored?.length ?? 0) <= SYNC_BINARY_LIMIT && state.length > SYNC_BINARY_LIMIT))) {
       throw new StudyLimitError();
     }
-    const content = ydocToEditorDoc(doc);
-    return {
-      state,
-      diff,
-      stateVector: Y.encodeStateVector(doc),
-      content,
-      text: docToPlainText(content),
-      meta: ydocToMeta(doc),
-      pictureIds: ydocPictureIds(doc),
-      documentIds: ydocDocumentIds(doc)
-    };
+    return buildMerged(doc, state, diff);
   } finally {
     doc.destroy();
   }
@@ -120,14 +136,8 @@ export function applyRestoredVersion(
   allowedDocumentIds?: ReadonlySet<string>,
   documentMeta?: ReadonlyMap<string, DocumentItem>
 ): Merged {
-  const doc = new Y.Doc();
+  const doc = loadStoredDoc(stored);
   try {
-    try {
-      if (stored.length) Y.applyUpdate(doc, stored);
-      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error("Incomplete stored document");
-    } catch (cause) {
-      throw new InvalidStoredDocumentError("Stored document could not be read", { cause });
-    }
     const filtered = filterEditorDocPictures(content, allowedPictureIds);
     const before = studySnapshot(doc);
     doc.transact(() => {
@@ -184,9 +194,7 @@ export function applyRestoredVersion(
               ...(block.order !== undefined ? { order: block.order } : {})
             };
             if (!studyDocument.safeParse(candidate).success) continue;
-            editsMap.delete(`${block.id}/deleted/attachment`);
-            editsMap.delete(`${block.id}/layout/anchor`);
-            editsMap.delete(`${block.id}/layout/order`);
+            clearRestoredEdits(editsMap, block.id);
             docsMap.set(block.id, candidate);
           } else {
             const existing = sheetsMap.get(block.id);
@@ -199,9 +207,7 @@ export function applyRestoredVersion(
               ...(block.order !== undefined ? { order: block.order } : {})
             };
             if (!studySheet.safeParse(candidate).success) continue;
-            editsMap.delete(`${block.id}/deleted/attachment`);
-            editsMap.delete(`${block.id}/layout/anchor`);
-            editsMap.delete(`${block.id}/layout/order`);
+            clearRestoredEdits(editsMap, block.id);
             sheetsMap.set(block.id, candidate);
             if (block.scene && parseStudyScene(block.scene)) {
               const hasScene = [...editsMap.keys()].some((k) => k.startsWith(`${block.id}/scene/`));
@@ -223,17 +229,7 @@ export function applyRestoredVersion(
     } catch (cause) {
       throw new InvalidUpdateError("State vector could not be read", { cause });
     }
-    const nextContent = ydocToEditorDoc(doc);
-    return {
-      state,
-      diff,
-      stateVector: Y.encodeStateVector(doc),
-      content: nextContent,
-      text: docToPlainText(nextContent),
-      meta: ydocToMeta(doc),
-      pictureIds: ydocPictureIds(doc),
-      documentIds: ydocDocumentIds(doc)
-    };
+    return buildMerged(doc, state, diff);
   } finally {
     doc.destroy();
   }

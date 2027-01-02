@@ -5,7 +5,7 @@ import { exactPassage } from "./passages.js";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { taskEmbeddingProvider } from "./task-provider.js";
-import { blendSearch, retainSearchSelection } from "../search/blend.js";
+import { blendSearch } from "../search/blend.js";
 
 export const testConfiguration: EmbeddingConfiguration = {
   version: 1, model: "google/embeddinggemma-2", revision: "a".repeat(40), artifactSha256: "b".repeat(64),
@@ -80,8 +80,6 @@ test("parameterized fusion abstains on weak meaning matches and preserves lexica
   assert.deepEqual(ranked.map((r) => r.id), ["semantic", "exact"]);
   assert.equal(ranked[0]?.evidence?.similarity, 0.96);
   assert.equal(blendSearch(["semantic"], [evidence], tuning).length, 1);
-  assert.equal(retainSearchSelection("exact", ranked.map((r) => r.id)), "exact");
-  assert.equal(retainSearchSelection("removed", ranked.map((r) => r.id)), null);
 });
 
 test("task inference rejects public destinations and unencrypted cross-host transport", () => {

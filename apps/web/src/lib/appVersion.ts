@@ -68,12 +68,6 @@ export function writeLastSeenVersion(
   }
 }
 
-/** Extracts the runtime version string from `/config.js` without evaluating script text. */
-export function parseConfigVersion(configJs: string): string | null {
-  const match = configJs.match(/\bversion\s*:\s*["']([A-Za-z0-9._-]+)["']/);
-  return match?.[1] ?? null;
-}
-
 export function currentAppVersion(): string {
   return window.__INK_CONFIG__?.version || "development";
 }
@@ -101,11 +95,6 @@ export async function fetchAllReleaseNotes(fetchFn: typeof fetch = fetch): Promi
   } catch {
     return {};
   }
-}
-
-export async function fetchReleaseNotes(version: string, fetchFn: typeof fetch = fetch): Promise<string[]> {
-  const all = await fetchAllReleaseNotes(fetchFn);
-  return all[version] ?? [];
 }
 
 /**
@@ -159,16 +148,6 @@ export function clearReloadHandoff(storage: Pick<Storage, "removeItem"> = sessio
   } catch {
     // Ignore storage errors.
   }
-}
-
-export function consumeReloadHandoff(
-  currentVersion: string,
-  storage: Pick<Storage, "getItem" | "removeItem"> = sessionStorage,
-  allowSimulated = false
-): ReloadHandoff | null {
-  const handoff = peekReloadHandoff(currentVersion, storage, allowSimulated);
-  if (handoff) clearReloadHandoff(storage);
-  return handoff;
 }
 
 /**

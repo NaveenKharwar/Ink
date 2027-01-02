@@ -54,7 +54,6 @@ function createCache(writer: string) {
       loading.get(id)?.controller.abort();
       loading.delete(id);
       images.delete(id);
-      saved = undefined;
       const removal = forgetPdfThumbnail(writer, id).catch(() => undefined);
       saved = removal.then(() => readPdfThumbnails(writer).catch(() => []));
       await removal;
