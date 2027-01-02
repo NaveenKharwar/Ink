@@ -28,7 +28,7 @@ Checked outside CI:
 - How good the real embedder's answers are (floors, ranking, mixed scripts). CI uses a stand-in.
 - The hosted Supabase: real token lifetimes and signing keys, connection pooling, storage settings. CI uses the local stack, and the API runs in development mode there.
 - The embedder's own security checks (private address, shared secret, size cap).
-The browser tests in the same job cover the web container, its runtime configuration, and the main screens.
+The `browser-checks` job runs in parallel against its own local Supabase instance and covers the web container, its runtime configuration, and the main screens.
 
 ## New endpoints need a privacy request
 
@@ -106,6 +106,6 @@ The full CI job runs the collection against local Supabase, including the second
 
 ## Browser tests
 
-After the Bruno collection, the same job starts the web app from its Docker image with the local Supabase runtime configuration and runs the Playwright tests in `apps/web/e2e` in Chromium. Caddy serves it on port 4173 and passes `/api` to the API. The tests sign in through the real screens as the second writer (email, then the password option). Every test fails on a Content-Security-Policy block or an uncaught page error. They cover the sign-in page and the colour scheme script under the policy, signing in, writing and deleting a piece, pictures and picture space, link cards, the page addresses, the piece dates and the style filter, one file per area in `apps/web/e2e`.
+The parallel `browser-checks` job starts the web app from its Docker image with the local Supabase runtime configuration and runs the Playwright tests in `apps/web/e2e` in Chromium (plus targeted WebKit checks). Caddy serves it on port 4173 and passes `/api` to the API. The tests sign in through the real screens as the second writer (email, then the password option). Every test fails on a Content-Security-Policy block or an uncaught page error. They cover the sign-in page and the colour scheme script under the policy, signing in, writing and deleting a piece, pictures and picture space, link cards, the page addresses, the piece dates and the style filter, one file per area in `apps/web/e2e`.
 
-To run them on your own machine against a running preview and API: `pnpm --filter @ink/web e2e`. Without `E2E_EMAIL` and `E2E_PASSWORD` (a throwaway writer) only the signed-out tests run. On failure, CI keeps the Playwright report and traces in the `api-check-logs` artifact.
+To run them on your own machine against a running preview and API: `pnpm --filter @ink/web e2e`. Without `E2E_EMAIL` and `E2E_PASSWORD` (a throwaway writer) only the signed-out tests run. On failure, CI keeps the Playwright report and traces in the `browser-check-logs` artifact.
