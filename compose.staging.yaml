@@ -12,8 +12,6 @@ services:
       SUPABASE_URL: ${SUPABASE_URL:?set staging Supabase URL}
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set staging publishable key}
       INK_VERSION: study-staging
-      PALM_EXPERIMENT_COUNTS_ENABLED: "false"
-      STUDY_SPACE_ENABLED: "true"
     expose:
       - "8080"
     networks:
@@ -46,7 +44,6 @@ services:
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set staging secret key}
       APP_URL: https://staging.withink.app
       ONBOARDING_ROLLOUT_AT: ${ONBOARDING_ROLLOUT_AT:?set staging rollout timestamp}
-      PALM_EXPERIMENT_COUNTS_ENABLED: "false"
     expose:
       - "3001"
     healthcheck:

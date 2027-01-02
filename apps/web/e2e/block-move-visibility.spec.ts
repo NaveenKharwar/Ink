@@ -24,7 +24,6 @@ async function expectInsetHandle(block: Locator, slider: Locator) {
 test("PDF and rough sheet previews align with a picture across editor widths", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   await chooseStyle(page, "Notes");
 
@@ -371,7 +370,6 @@ test("PDF and rough sheet previews align with a picture across editor widths", a
 
 test("moving a PDF keeps its canvas mounted and saves its position", async ({ page, browser }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   await chooseStyle(page, "Notes");
   await page.locator(".ProseMirror").fill("A paragraph before the PDF");
@@ -400,10 +398,10 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   await expect(text).toBeAttached();
   await text.dblclick({ position: { x: 8, y: 8 } });
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain("Selectable");
-  await tools.getByRole("button", { name: "Mark up this PDF" }).click();
-  await tools.getByRole("button", { name: "Highlight", exact: true }).click();
-  await expect(tools.getByRole("button", { name: "Highlight", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(reader.getByRole("status").filter({ hasText: "Palm rejection is experimental" })).toBeVisible();
+  await tools.getByRole("button", { name: "Pen", exact: true }).click();
+  await tools.getByRole("button", { name: "Highlighter", exact: true }).click();
+  await expect(tools.getByRole("button", { name: "Highlighter", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(tools.getByRole("button", { name: "Read", exact: true })).toBeVisible();
   const drawing = reader.locator('svg[data-study-drawing="active"]');
   const surface = (await drawing.boundingBox())!;
   await page.mouse.move(surface.x + 60, surface.y + 120);
@@ -441,7 +439,6 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
   const fresh = await browser.newContext({ storageState: await page.context().storageState() });
   try {
     const device = await fresh.newPage();
-    await device.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
     await device.goto(page.url());
     await expect(device.locator('.ProseMirror > [data-study-widget]:first-child canvas')).toBeVisible();
   } finally {
@@ -456,7 +453,6 @@ test("moving a PDF keeps its canvas mounted and saves its position", async ({ pa
 
 test("moving writing blocks keeps them clear of the formatting toolbar", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   await chooseStyle(page, "Notes");
   const editor = page.locator(".ProseMirror");

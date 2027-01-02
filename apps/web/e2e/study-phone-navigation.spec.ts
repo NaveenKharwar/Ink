@@ -2,7 +2,6 @@ import { chooseStyle, expect, signIn, test } from "./watch";
 
 test("rough sheet gestures do not move the phone to the menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   await chooseStyle(page, "Notes");
   const editor = page.locator(".ProseMirror");

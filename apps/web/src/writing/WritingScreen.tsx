@@ -41,7 +41,6 @@ import { tourFor, type Stop } from "../onboarding/tourState";
 import { useDesktopLayout } from "./useDesktopLayout";
 import { clearLibraryCache, useLibrary } from "./useLibrary";
 import { clearNoticedCache } from "./useNoticed";
-import { clearStudyInputMode } from "./studySession";
 import { usePieceDates } from "./usePieceDates";
 import { newId } from "../lib/newId";
 import { NOTE_SHOWN_MS } from "../ui/QuietNote";
@@ -438,7 +437,6 @@ export function WritingScreen({ account, userId, invite = false, firstLanding = 
     clearLibraryCache(userId);
     clearNoticedCache(userId);
     clearWriterBesideStates(userId);
-    clearStudyInputMode(userId);
     clearSearchRecentState(userId);
     clearHistoryPdfPreviews();
     clearRoughSheetThumbnails();

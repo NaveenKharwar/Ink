@@ -483,19 +483,14 @@ test("BesidePaper restores tabs per writer and piece and removes deleted tabs", 
     expect(res.status()).toBe(204);
   }
 
-  // Signing out clears writer-scoped BesidePaper and Study input mode session state.
-  await page.evaluate((uid) => {
-    sessionStorage.setItem(`ink:study-input-mode:${uid}`, "pen");
-  }, userId);
+  // Signing out clears writer-scoped BesidePaper state.
   const menuBtn = page.getByRole("button", { name: "Open menu" });
   if (await menuBtn.isVisible()) await menuBtn.click();
   await page.getByRole("link", { name: /Profile/ }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveTitle(/Sign in, Ink/, { timeout: 15_000 });
   const remaining = await page.evaluate((uid) => ({
-    beside: Object.keys(sessionStorage).filter((k) => k.startsWith(`ink:beside:${uid}:`)),
-    mode: sessionStorage.getItem(`ink:study-input-mode:${uid}`)
+    beside: Object.keys(sessionStorage).filter((k) => k.startsWith(`ink:beside:${uid}:`))
   }), userId);
   expect(remaining.beside).toEqual([]);
-  expect(remaining.mode).toBeNull();
 });

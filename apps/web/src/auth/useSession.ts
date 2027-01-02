@@ -4,7 +4,6 @@ import { tourFor } from "../onboarding/tourState";
 import { clearOnboardingDraft } from "../onboarding/onboardingState";
 import { clearWriterBesideStates } from "../lib/reading";
 import { replaceLocation } from "../lib/location";
-import { clearStudyInputMode } from "../writing/studySession";
 import { clearOAuthReturnPath, mayHaveStoredSession } from "./helpers";
 import { supabase } from "../lib/supabase";
 
@@ -24,7 +23,6 @@ export function useSession(): Session | null | undefined {
         tourFor(previousWriter).save(null);
         clearOnboardingDraft(previousWriter);
         clearWriterBesideStates(previousWriter);
-        clearStudyInputMode(previousWriter);
         clearOAuthReturnPath();
         replaceLocation("/", null);
       }

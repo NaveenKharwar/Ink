@@ -3,9 +3,8 @@ import { chooseStyle, expect, signIn, test } from "./watch";
 
 test.use({ hasTouch: true });
 
-test("a touch reader chooses Finger or Stylus before marking a PDF", async ({ page }) => {
+test("a touch reader marks without an input choice", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 });
-  await page.addInitScript(() => sessionStorage.setItem("ink-study-preview", "1"));
   await signIn(page);
   await chooseStyle(page, "Notes");
   await page.locator(".ProseMirror").fill("A note");
@@ -20,19 +19,89 @@ test("a touch reader chooses Finger or Stylus before marking a PDF", async ({ pa
   await page.getByRole("button", { name: "Open Touch study.pdf" }).click();
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}$/);
   const reader = page.getByRole("dialog", { name: "Touch study.pdf" });
-  const mode = reader.getByRole("group", { name: "Mark with" });
-  await expect(mode).toBeVisible();
-  await expect(reader.getByRole("button", { name: "Mark up this PDF" })).toBeDisabled();
-  await expect(reader.getByRole("button", { name: "Highlight", exact: true })).toHaveCount(0);
-  await mode.getByRole("button", { name: "Finger" }).click();
-  await reader.getByRole("button", { name: "Mark up this PDF" }).click();
-  await reader.getByRole("button", { name: "Highlight", exact: true }).click();
-  await expect(reader.locator('[data-study-drawing="active"]')).toHaveClass(/touch-none/);
-  await mode.getByRole("button", { name: "Stylus" }).click();
-  await expect(mode.getByRole("button", { name: "Stylus" })).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 393, height: 852 });
+  await expect(reader.getByRole("group", { name: "PDF tools" })).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 820 });
+  await expect(reader.getByRole("group", { name: "Mark with" })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "Pen" })).toBeEnabled();
+  await reader.getByRole("button", { name: "Pen" }).click();
+  await reader.getByRole("button", { name: "Highlighter", exact: true }).click();
+  const drawing = reader.locator('[data-study-drawing="active"]');
+  await expect(drawing).toHaveClass(/touch-none/);
+  await expect(drawing).toHaveCSS("cursor", "crosshair");
+  const pan = reader.getByRole("button", { name: "Read", exact: true });
+  await pan.click();
+  await expect(pan).toHaveAttribute("aria-pressed", "true");
+  await expect(drawing).toHaveClass(/pointer-events-none/);
+  await expect(reader.locator('[data-pdf-text-selectable="true"]')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(pan).toBeInViewport();
+  await expect(reader.getByRole("button", { name: "Read", exact: true })).toBeInViewport();
+  const positions = await reader.locator("[data-study-reader-tools] button").evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().y));
+  expect(new Set(positions).size).toBe(1);
+  await page.setViewportSize({ width: 390, height: 820 });
+  const tools = reader.getByRole("group", { name: "PDF tools" });
+  const before = await tools.boundingBox();
+  await expect(tools.getByRole("button", { name: "Colour and size", exact: true })).toBeDisabled();
+  await tools.getByRole("button", { name: "Pen", exact: true }).click();
+  const after = await tools.boundingBox();
+  expect(after).toEqual(before);
+  await tools.getByRole("button", { name: "Pen colour and size" }).click();
+  await expect(reader.getByRole("group", { name: "Pen style", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tools.getByRole("button", { name: "Pen colour and size" })).toBeFocused();
+  await pan.click();
+  const navigation = tools.getByRole("button", { name: "Page and zoom" });
+  const pageRegion = reader.getByRole("region", { name: "PDF page" });
+  const bounds = await pageRegion.boundingBox();
+  expect(bounds).not.toBeNull();
+  const session = await page.context().newCDPSession(page);
+  const x = bounds!.x + bounds!.width / 2;
+  const y = bounds!.y + bounds!.height / 2;
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x - 40, y, id: 1 }, { x: x + 40, y, id: 2 }] });
+  for (let step = 1; step <= 3; step++) {
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 40 - step * 10, y, id: 1 }, { x: x + 40 + step * 10, y, id: 2 }] });
+  }
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(navigation).not.toHaveText("100%");
+  await navigation.click();
+  await reader.getByRole("button", { name: "Zoom in" }).click();
+  await reader.getByRole("button", { name: "Zoom in" }).click();
+  await page.keyboard.press("Escape");
+  await expect(navigation).toBeFocused();
+  await expect(reader.getByRole("group", { name: "PDF navigation", exact: true })).toHaveCount(0);
+  await expect.poll(() => pageRegion.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let step = 1; step <= 6; step++) {
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 30 }] });
+  }
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => pageRegion.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let step = 1; step <= 6; step++) {
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - step * 30, y }] });
+  }
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => pageRegion.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(drawing.locator("path")).toHaveCount(0);
+  await reader.getByRole("button", { name: "Pen", exact: true }).click();
+  await expect(drawing).toHaveClass(/touch-none/);
+  await expect(reader.getByRole("button", { name: "Pen", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 150, y: 240 }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 180, y: 270 }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(drawing.locator("path")).toHaveCount(1);
+  await reader.getByRole("button", { name: "Highlighter", exact: true }).click();
+  await expect(reader.getByRole("button", { name: "Highlighter", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(reader.getByRole("button", { name: "Pen" })).toBeVisible();
+  await reader.getByRole("button", { name: "Pen" }).click();
+  await reader.getByRole("button", { name: "Read", exact: true }).click();
+  await expect(reader.getByRole("button", { name: "Pen" })).toBeVisible();
   await page.reload();
   await expect(reader).toBeVisible();
-  await expect(mode.getByRole("button", { name: "Stylus" })).toHaveAttribute("aria-pressed", "true");
+  await expect(reader.locator('[data-study-drawing="active"] path')).toHaveCount(1);
+  await expect(reader.getByRole("button", { name: "Pen" })).toBeEnabled();
   await reader.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}$/);
   const echoes = page.getByRole("button", { name: "Show echoes" });
