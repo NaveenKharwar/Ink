@@ -108,7 +108,7 @@ Use the slash menu in a Note to attach a PDF or add a rough sheet. Attachments, 
 
 The PDF reader opens in Read mode with a single-row toolbar: Read, Pen, Highlighter, colour and size (disabled in Read), Undo, and Page and zoom. Each drawing tool keeps its own colour and size during the session. Page and zoom opens zoom controls and, for multi-page documents, page navigation. Escape dismisses a text selection or open popover first, switches a drawing tool to Read next, and closes the reader from Read.
 
-Select Read to scroll and select text. Pen and Highlighter make marks from finger or stylus touch. Use the buttons in Page and zoom to change zoom. Opening a PDF stores the attachment and current page in the URL, so reloading restores the reader on that page with saved marks intact and resets to Read mode at 100% zoom.
+Select Read to scroll, pinch-to-zoom, and select text. Pen and Highlighter make marks from finger or stylus touch. Use the buttons in Page and zoom to change zoom with a single tap or keyboard. Opening a PDF stores the attachment and current page in the URL, so reloading restores the reader on that page with saved marks intact and resets to Read mode at 100% zoom.
 
 Removing a PDF from a Note leaves the file in your PDF library. Saved PDFs attaches an existing PDF to the Note. Library → Files opens, uploads, and deletes PDFs alongside pictures. A deleted file is unavailable from any Note that references it.
 

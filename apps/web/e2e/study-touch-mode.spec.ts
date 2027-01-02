@@ -52,18 +52,25 @@ test("a touch reader marks without an input choice", async ({ page }) => {
   await expect(tools.getByRole("button", { name: "Pen colour and size" })).toBeFocused();
   await pan.click();
   const navigation = tools.getByRole("button", { name: "Page and zoom" });
-  await navigation.click();
-  for (let step = 0; step < 6; step++) await reader.getByRole("button", { name: "Zoom in" }).click();
-  await page.keyboard.press("Escape");
-  await expect(navigation).toBeFocused();
-  await expect(reader.getByRole("group", { name: "PDF navigation", exact: true })).toHaveCount(0);
   const pageRegion = reader.getByRole("region", { name: "PDF page" });
-  await expect.poll(() => pageRegion.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   const bounds = await pageRegion.boundingBox();
   expect(bounds).not.toBeNull();
   const session = await page.context().newCDPSession(page);
   const x = bounds!.x + bounds!.width / 2;
   const y = bounds!.y + bounds!.height / 2;
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x - 40, y, id: 1 }, { x: x + 40, y, id: 2 }] });
+  for (let step = 1; step <= 3; step++) {
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x - 40 - step * 10, y, id: 1 }, { x: x + 40 + step * 10, y, id: 2 }] });
+  }
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(navigation).not.toHaveText("100%");
+  await navigation.click();
+  await reader.getByRole("button", { name: "Zoom in" }).click();
+  await reader.getByRole("button", { name: "Zoom in" }).click();
+  await page.keyboard.press("Escape");
+  await expect(navigation).toBeFocused();
+  await expect(reader.getByRole("group", { name: "PDF navigation", exact: true })).toHaveCount(0);
+  await expect.poll(() => pageRegion.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   for (let step = 1; step <= 6; step++) {
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 30 }] });

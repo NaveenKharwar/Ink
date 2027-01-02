@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { usePinch } from "@use-gesture/react";
 import { Button } from "../ui/Button";
 import { ScreenLoader } from "../ui/Loader";
 import { ChevronSideIcon, DocumentIcon, DownloadIcon } from "./icons";
 import { SelectionHighlightChip, type SelectionPosition } from "./MarkupControls";
 import { selectionRectsToStrokes, verticalSelectionRun, type MarkupColors, type MarkupSizes, type MarkupStroke, type MarkupTool } from "./markupTools";
 import { PdfPage, usePdf } from "./PdfPreview";
+import { boundPdfZoom, clampPdfZoom, PDF_ZOOM_MAX, PDF_ZOOM_MIN, pinchZoomGeometry } from "./pdfZoom";
 import { StudyCard, StudyDialog, studyCompactIconClass, studyIconClass, studyPillIconClass, type StudySize } from "./StudySurface";
 
 type Tool = "read" | MarkupTool;
@@ -87,10 +89,25 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   const inlineScroll = useRef<HTMLDivElement>(null);
   const readerScroll = useRef<HTMLDivElement>(null);
   const readerFrame = useRef<HTMLDivElement>(null);
+  const pageWrap = useRef<HTMLDivElement>(null);
   const selectedRange = useRef<Range | null>(null);
   const [selection, setSelection] = useState<SelectionPosition | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pinchStart = useRef<{
+    zoom: number;
+    scrollLeft: number;
+    scrollTop: number;
+    width: number;
+    height: number;
+    viewportWidth: number;
+    viewportHeight: number;
+    anchorX: number;
+    anchorY: number;
+  } | null>(null);
+  const pendingScroll = useRef<{ scrollLeft: number; scrollTop: number } | null>(null);
   const readerTool = reader?.tool ?? null;
   const count = pdf.status === "ready" ? pdf.document.numPages : 0;
   const safePage = count > 0 ? Math.min(Math.max(1, page), count) : 1;
@@ -102,6 +119,8 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
   }, [count, page, safePage]);
 
   useEffect(() => {
+    pinchStart.current = null;
+    clearPinchPreview();
     selectedRange.current = null;
     setSelection(null);
     setAnnouncement("");
@@ -238,6 +257,100 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
 
   const coarse = typeof window !== "undefined" && window.matchMedia("(any-pointer: coarse)").matches;
 
+  const clearPinchPreview = () => {
+    const wrap = pageWrap.current;
+    if (!wrap) return;
+    wrap.style.transform = "";
+    wrap.style.transformOrigin = "";
+    wrap.style.willChange = "";
+  };
+
+  useEffect(() => {
+    const scroll = readerScroll.current;
+    if (!scroll || !reader || readerTool !== "read") return;
+    // Prevent native scrolling while two fingers are down (especially iOS Safari where usePinch uses gesturechange).
+    const preventMultiTouchScroll = (event: TouchEvent) => {
+      if (event.touches.length >= 2 && event.cancelable) event.preventDefault();
+    };
+    scroll.addEventListener("touchstart", preventMultiTouchScroll, { passive: false });
+    scroll.addEventListener("touchmove", preventMultiTouchScroll, { passive: false });
+    return () => {
+      scroll.removeEventListener("touchstart", preventMultiTouchScroll);
+      scroll.removeEventListener("touchmove", preventMultiTouchScroll);
+    };
+  }, [reader, readerTool]);
+
+  usePinch(
+    ({ event, first, last, offset: [scale], origin: [originX, originY] }) => {
+      if (event instanceof Event && event.cancelable) event.preventDefault();
+      const scroll = readerScroll.current;
+      const wrap = pageWrap.current;
+      if (!scroll || !wrap) return;
+      if (first) {
+        const rect = wrap.getBoundingClientRect();
+        pinchStart.current = {
+          zoom: zoomRef.current,
+          scrollLeft: scroll.scrollLeft,
+          scrollTop: scroll.scrollTop,
+          width: rect.width,
+          height: rect.height,
+          viewportWidth: scroll.clientWidth,
+          viewportHeight: scroll.clientHeight,
+          anchorX: originX - rect.left,
+          anchorY: originY - rect.top,
+        };
+      }
+      const start = pinchStart.current;
+      if (!start) return;
+      const nextZoom = last ? clampPdfZoom(scale) : boundPdfZoom(scale);
+      const geometry = pinchZoomGeometry({
+        startScrollLeft: start.scrollLeft,
+        startScrollTop: start.scrollTop,
+        startWidth: start.width,
+        startHeight: start.height,
+        viewportWidth: start.viewportWidth,
+        viewportHeight: start.viewportHeight,
+        anchorX: start.anchorX,
+        anchorY: start.anchorY,
+        startZoom: start.zoom,
+        nextZoom,
+      });
+      if (!last) {
+        if (scroll.scrollLeft !== start.scrollLeft) scroll.scrollLeft = start.scrollLeft;
+        if (scroll.scrollTop !== start.scrollTop) scroll.scrollTop = start.scrollTop;
+        wrap.style.transformOrigin = "0 0";
+        wrap.style.willChange = "transform";
+        wrap.style.transform = `translate3d(${geometry.tx}px, ${geometry.ty}px, 0) scale(${geometry.scale})`;
+        return;
+      }
+      pinchStart.current = null;
+      if (nextZoom === start.zoom) {
+        clearPinchPreview();
+        return;
+      }
+      pendingScroll.current = { scrollLeft: geometry.scrollLeft, scrollTop: geometry.scrollTop };
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+    },
+    {
+      target: readerScroll,
+      enabled: Boolean(reader) && readerTool === "read",
+      eventOptions: { passive: false },
+      from: () => [zoomRef.current, 0],
+      scaleBounds: { min: PDF_ZOOM_MIN, max: PDF_ZOOM_MAX },
+      rubberband: false,
+    },
+  );
+
+  useLayoutEffect(() => {
+    clearPinchPreview();
+    const next = pendingScroll.current;
+    if (!next || !readerScroll.current) return;
+    pendingScroll.current = null;
+    readerScroll.current.scrollLeft = next.scrollLeft;
+    readerScroll.current.scrollTop = next.scrollTop;
+  }, [zoom]);
+
   useLayoutEffect(() => {
     if (inlineScroll.current) inlineScroll.current.scrollTop = 0;
     if (readerScroll.current) readerScroll.current.scrollTop = 0;
@@ -247,7 +360,7 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
     if (pdf.status === "error") return <p role="alert" className="bg-ground p-4 font-sans text-sm text-ink">This PDF couldn’t be displayed.</p>;
     if (pdf.status === "loading") return <ScreenLoader label="Loading PDF" className="min-h-36 bg-ground" />;
     const pageView = <PdfPage key={url} document={pdf.document} number={safePage} overlay={overlay} selectable={selectable} active={!inline || !reader} resizing={inline && resizing} />;
-    return inline ? pageView : <div style={{ width: `${zoom * 100}%` }}>{pageView}</div>;
+    return inline ? pageView : <div ref={pageWrap} className="touch-pan-x touch-pan-y" style={{ width: `${zoom * 100}%` }}>{pageView}</div>;
   };
 
   return (
@@ -324,9 +437,9 @@ export function StudyPdf({ name, url, file, page, onPage, onClose, ink, onOpen, 
             label: `${Math.round(zoom * 100)}%`,
             controls: <>
               <div role="group" aria-label="PDF zoom" className="flex items-center justify-between gap-2">
-                <Button aria-label="Zoom out" title="Zoom out" aria-disabled={zoom <= 1} className={studyPillIconClass} onClick={() => setZoom(value => Math.max(1, value - 0.25))}>−</Button>
+                <Button aria-label="Zoom out" title="Zoom out" aria-disabled={zoom <= PDF_ZOOM_MIN} className={studyPillIconClass} onClick={() => setZoom(value => clampPdfZoom(value - 0.25))}>−</Button>
                 <span role="status" className="min-w-20 text-center text-sm tabular-nums">{Math.round(zoom * 100)}%</span>
-                <Button aria-label="Zoom in" title="Zoom in" aria-disabled={zoom >= 2.5} className={studyPillIconClass} onClick={() => setZoom(value => Math.min(2.5, value + 0.25))}>+</Button>
+                <Button aria-label="Zoom in" title="Zoom in" aria-disabled={zoom >= PDF_ZOOM_MAX} className={studyPillIconClass} onClick={() => setZoom(value => clampPdfZoom(value + 0.25))}>+</Button>
               </div>
               {count > 1 && <div className="flex w-full justify-center border-t border-line pt-1"><Pager page={safePage} count={count} onPage={onPage} pill /></div>}
             </>,
