@@ -44,7 +44,6 @@ services:
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set staging secret key}
       APP_URL: https://staging.withink.app
       ONBOARDING_ROLLOUT_AT: ${ONBOARDING_ROLLOUT_AT:?set staging rollout timestamp}
-      PALM_EXPERIMENT_COUNTS_ENABLED: "false"
     expose:
       - "3001"
     healthcheck:

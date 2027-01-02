@@ -4,7 +4,7 @@ import { mailpitMailer, resendMailer, noMailer, terminalMailer } from "./account
 import { pgAccountRepo, supabaseAccountAuth } from "./account/repo.js";
 import { buildApp } from "./app.js";
 import { pgExportRepo } from "./export/repo.js";
-import { pgPalmExperimentRepo } from "./palmCounts/routes.js";
+import { cleanupPalmCounts } from "./palmCounts/cleanup.js";
 import { pgSessionCheck, supabaseTokenVerifier, withLiveSession } from "./auth.js";
 import { pgDocumentsRepo } from "./documents/repo.js";
 import { supabaseDocumentStore } from "./documents/store.js";
@@ -14,7 +14,7 @@ import { fetchEmbedderMetrics } from "./embeddings/http.js";
 import { httpErrorReporter, noErrorReporter } from "./error-sink.js";
 import { pgEmbeddingsRepo } from "./embeddings/repo.js";
 import { noEmbeddingQueue, startEmbeddingQueue } from "./embeddings/queue.js";
-import { loadEnv, palmCountsEnabled, resolveOnboardingRolloutAt } from "./env.js";
+import { loadEnv, resolveOnboardingRolloutAt } from "./env.js";
 import { fileLogStream, scrubText } from "./logging.js";
 import { pgPiecesRepo } from "./pieces/repo.js";
 import { pgPicturesRepo } from "./pictures/repo.js";
@@ -50,7 +50,7 @@ const embeddings = memory
   ? await startEmbeddingQueue(pool, pgEmbeddingsRepo(pool), memory, { warn: (m) => warnings.push(m) }, env.EMBED_QUIET_SECONDS)
   : noEmbeddingQueue;
 
-// Legacy single-vector BGE search is removed; Gemma search runs through `memory`.
+// Meaning search runs through `memory`; `meaning` stays unset.
 const meaning = undefined;
 
 const development = env.NODE_ENV === "development";
@@ -74,8 +74,6 @@ const mailer = localDevAuthEnabled ? mailpitMailer()
 const documents = pgDocumentsRepo(pool, supabaseDocumentStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY));
 const accountRepo = pgAccountRepo(pool);
 
-const palmExperimentRepo = pgPalmExperimentRepo(pool);
-const palmExperiment = palmCountsEnabled(env.PALM_EXPERIMENT_COUNTS_ENABLED, localDevAuthEnabled) ? palmExperimentRepo : undefined;
 const logStream = logFile
   ? fileLogStream(logFile, { maxBytes: env.LOG_MAX_BYTES, maxFiles: env.LOG_MAX_FILES })
   : undefined;
@@ -94,7 +92,6 @@ const errorReporter = env.ERROR_REPORT_DSN
     })
   : noErrorReporter;
 const app = await buildApp({
-  palmExperiment,
   documents,
   repo: pgPiecesRepo(pool),
   related: pgRelatedRepo(pool, false),
@@ -157,9 +154,9 @@ const pictureSweep = setInterval(() => {
 }, 5 * 60_000);
 pictureSweep.unref();
 
-const palmSweep = setInterval(() => { void palmExperimentRepo.cleanup().catch(() => app.log.error("Palm experiment cleanup failed")); }, 60 * 60_000);
+const palmSweep = setInterval(() => { void cleanupPalmCounts(pool).catch(() => app.log.error("Palm experiment cleanup failed")); }, 60 * 60_000);
 palmSweep.unref();
-void palmExperimentRepo.cleanup().catch(() => app.log.error("Palm experiment cleanup failed"));
+void cleanupPalmCounts(pool).catch(() => app.log.error("Palm experiment cleanup failed"));
 
 let documentCleanup: Promise<void> | undefined;
 const sweepDocuments = () => {

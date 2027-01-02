@@ -145,14 +145,17 @@ test("a writer inspects split and compressed copies before saving", async ({ pag
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}$/);
   const studyReader = page.getByRole("dialog", { name: "Study source.pdf" });
   await expect(studyReader).toBeVisible();
+  await studyReader.getByRole("button", { name: "Page and zoom" }).click();
   await studyReader.getByRole("button", { name: "Next page" }).click();
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]{36}\?study=[0-9a-f-]{36}&page=2$/);
   await page.reload();
   await expect(studyReader).toBeVisible();
+  await studyReader.getByRole("button", { name: "Page and zoom" }).click();
   await expect(studyReader.getByText("2 of 2")).toBeVisible();
   const studyId = new URL(page.url()).searchParams.get("study")!;
   await page.goto(`${noteUrl}?study=${studyId}&page=99`);
   await expect(studyReader).toBeVisible();
+  await studyReader.getByRole("button", { name: "Page and zoom" }).click();
   await expect(studyReader.getByText("2 of 2")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/p/[0-9a-f-]{36}\\?study=${studyId}&page=2$`));
   await studyReader.getByRole("button", { name: "Close", exact: true }).click();
