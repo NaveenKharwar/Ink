@@ -1,4 +1,9 @@
 {
+  "0.20.1": [
+    "Account deletion preserves another writer's unsynced drafts and session on shared devices, and Echoes and Noticed responses are never cached.",
+    "Saving after restoring an earlier version is more reliable, and Study previews update more smoothly.",
+    "Fixed smaller interface, focus, and error-handling issues across the editor and library."
+  ],
   "0.20.0": [
     "Attach PDFs and rough sheets inside any Note from the / menu.",
     "Read and mark up PDFs with a single-row toolbar for Read, Pen, Highlighter, colour and size, Undo, and Page and zoom.",
