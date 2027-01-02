@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/NaveenKharwar/Ink/compare/v0.19.0...v0.20.0) (2027-01-02)
+
+
+### Features
+
+* **study:** enable study space by default ([#188](https://github.com/NaveenKharwar/Ink/issues/188)) ([2e8ba15](https://github.com/NaveenKharwar/Ink/commit/2e8ba15764f99838e8806f23dfc8b5f83e31c2f8))
+
 ## [0.19.0](https://github.com/NaveenKharwar/Ink/compare/v0.18.1...v0.19.0) (2027-01-01)
 
 
