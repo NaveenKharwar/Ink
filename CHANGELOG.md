@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/NaveenKharwar/Ink/compare/v0.20.0...v0.20.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* resolve audit bugs, remove dead code, and harden api scripts ([#191](https://github.com/NaveenKharwar/Ink/issues/191)) ([a62f9db](https://github.com/NaveenKharwar/Ink/commit/a62f9db3934e841f3872b8fba4232490ebd23127))
+
 ## [0.20.0](https://github.com/NaveenKharwar/Ink/compare/v0.19.0...v0.20.0) (2027-01-02)
 
 
