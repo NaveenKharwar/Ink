@@ -1,4 +1,9 @@
 {
+  "0.20.0": [
+    "Attach PDFs and rough sheets inside any Note from the / menu.",
+    "Read and mark up PDFs with a single-row toolbar for Read, Pen, Highlighter, colour and size, Undo, and Page and zoom.",
+    "Pinch to zoom on touch screens in Read mode, scroll around the zoomed page, and keep your marks saved across reloads."
+  ],
   "0.19.0": [
     "Write in any language without picking one first. The language switcher and language labels are gone, text direction follows what you write, and Search and Echoes work across scripts."
   ],
