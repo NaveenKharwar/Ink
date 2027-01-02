@@ -133,11 +133,10 @@ reportSinkError = (message) => app.log.warn({ message: scrubText(message) }, "Er
 if (!localDevMail && env.OPERATOR_ALERT_EMAIL && !env.RESEND_API_KEY) app.log.warn("Picture backlog alerts require RESEND_API_KEY");
 
 const alertBacklog = !localDevMail && env.OPERATOR_ALERT_EMAIL && env.RESEND_API_KEY ? backlogAlert(mailer, env.OPERATOR_ALERT_EMAIL) : null;
-let sweeping = false;
-const pictureSweep = setInterval(() => {
-  if (sweeping) return;
-  sweeping = true;
-  void (async () => {
+let pictureCleanup: Promise<void> | undefined;
+const sweepPictures = () => {
+  if (pictureCleanup) return;
+  pictureCleanup = (async () => {
     try {
       await pictureRepo.cleanup(pictureStore);
     } catch (err) {
@@ -150,13 +149,20 @@ const pictureSweep = setInterval(() => {
         app.log.error({ err }, "Picture backlog check failed");
       }
     }
-  })().finally(() => { sweeping = false; });
-}, 5 * 60_000);
+  })().finally(() => { pictureCleanup = undefined; });
+};
+const pictureSweep = setInterval(sweepPictures, 5 * 60_000);
 pictureSweep.unref();
 
-const palmSweep = setInterval(() => { void cleanupPalmCounts(pool).catch(() => app.log.error("Palm experiment cleanup failed")); }, 60 * 60_000);
+let palmCleanup: Promise<void> | undefined;
+const sweepPalms = () => {
+  palmCleanup ??= cleanupPalmCounts(pool)
+    .catch(() => app.log.error("Palm experiment cleanup failed"))
+    .finally(() => { palmCleanup = undefined; });
+};
+const palmSweep = setInterval(sweepPalms, 60 * 60_000);
 palmSweep.unref();
-void cleanupPalmCounts(pool).catch(() => app.log.error("Palm experiment cleanup failed"));
+sweepPalms();
 
 let documentCleanup: Promise<void> | undefined;
 const sweepDocuments = () => {
@@ -184,7 +190,7 @@ app.addHook("onClose", async () => {
   clearInterval(palmSweep);
   clearInterval(documentSweep);
   if (metricsInterval) clearInterval(metricsInterval);
-  await documentCleanup;
+  await Promise.all([pictureCleanup, palmCleanup, documentCleanup]);
   await embeddings.stop();
   await pool.end();
   logStream?.close?.();

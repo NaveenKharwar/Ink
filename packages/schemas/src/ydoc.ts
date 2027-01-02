@@ -161,11 +161,6 @@ function marksToYAttributes(marks: EditorMark[] | undefined): Record<string, Rec
   return attrs;
 }
 
-function buildXmlElement(node: EditorNode): Y.XmlElement {
-  const element = new Y.XmlElement(node.type);
-  return element;
-}
-
 function populateXmlElement(element: Y.XmlElement, node: EditorNode): void {
   if (node.attrs) {
     for (const [key, value] of Object.entries(node.attrs)) {
@@ -184,7 +179,7 @@ function populateXmlElement(element: Y.XmlElement, node: EditorNode): void {
       currentText.insert(currentText.length, child.text, marksToYAttributes(child.marks));
     } else {
       currentText = null;
-      const childElement = buildXmlElement(child);
+      const childElement = new Y.XmlElement(child.type);
       element.push([childElement]);
       populateXmlElement(childElement, child);
     }
@@ -201,7 +196,7 @@ export function applyEditorDocToYdoc(ydoc: Y.Doc, doc: EditorDoc, title?: string
     if (fragment.length > 0) fragment.delete(0, fragment.length);
     for (const node of doc.content ?? []) {
       if (node.type === "text") continue;
-      const element = buildXmlElement(node);
+      const element = new Y.XmlElement(node.type);
       fragment.push([element]);
       populateXmlElement(element, node);
     }
@@ -228,7 +223,7 @@ export function applyBlockToYdoc(
   let changed = false;
   ydoc.transact(() => {
     const fragment = ydoc.getXmlFragment(EDITOR_FIELD);
-    const element = buildXmlElement(node);
+    const element = new Y.XmlElement(node.type);
     if (mode === "replace" && targetIndex >= 0 && targetIndex < fragment.length) {
       fragment.delete(targetIndex, 1);
       fragment.insert(targetIndex, [element]);

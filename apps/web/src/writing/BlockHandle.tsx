@@ -151,11 +151,14 @@ export function BlockHandle({ editor, enabled, children }: Props) {
   }, [editor, enabled, place, refresh, selectedIndex, menu]);
   useEffect(() => {
     if (!menu) return;
+    const focusFrame = requestAnimationFrame(() => {
+      menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    });
     const closeOnPointer = (event: globalThis.PointerEvent) => { if (event.target instanceof Node && !host.current?.contains(event.target) && !menuRef.current?.contains(event.target)) setMenu(false); };
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") { setMenu(false); handle.current?.focus(); } };
     document.addEventListener("pointerdown", closeOnPointer);
     document.addEventListener("keydown", closeOnEscape);
-    return () => { document.removeEventListener("pointerdown", closeOnPointer); document.removeEventListener("keydown", closeOnEscape); };
+    return () => { cancelAnimationFrame(focusFrame); document.removeEventListener("pointerdown", closeOnPointer); document.removeEventListener("keydown", closeOnEscape); };
   }, [menu]);
   useLayoutEffect(() => {
     if (!menu) { setMenuPosition(null); return; }

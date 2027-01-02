@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Mailer } from "./mail.js";
 import { SUPABASE_TEMPLATES } from "../emails/templates.js";
@@ -185,33 +185,42 @@ export function registerDevAuthRoutes(app: FastifyInstance, deps: DevAuthDeps) {
   const allowIp = createWindowLimiter(MAX_PER_IP, now);
   const allowEmail = createWindowLimiter(MAX_PER_EMAIL, now);
 
-  const checkAccess = (rawIp: string | undefined, email: string): { ok: true } | { ok: false; status: 403 | 429; error: string; message: string } => {
-    if (!isLoopbackClientIp(rawIp)) {
-      return { ok: false, status: 403, error: "forbidden", message: "Development auth endpoints accept loopback requests only." };
-    }
+  const checkAccess = (rawIp: string | undefined, email: string): { ok: true } | { ok: false; status: 429; error: string; message: string } => {
     if (!allowIp(rawIp ?? "loopback") || !allowEmail(email.toLowerCase())) {
       return { ok: false, status: 429, error: "rate-limited", message: "Too many requests. Wait a few minutes." };
     }
     return { ok: true };
   };
 
-  app.post("/api/dev/auth/otp", { schema: { hide: true } }, async (request, reply) => {
+  const gateRequest = (
+    request: FastifyRequest,
+    reply: FastifyReply
+  ): string | null => {
     const remoteIp = request.socket.remoteAddress ?? request.ip;
     if (!isLoopbackClientIp(remoteIp)) {
-      return reply.code(403).send({ error: "forbidden", message: "Development auth endpoints accept loopback requests only." });
+      void reply.code(403).send({ error: "forbidden", message: "Development auth endpoints accept loopback requests only." });
+      return null;
     }
     const parsed = devEmailBody.safeParse(request.body);
     if (!parsed.success) {
-      return reply.code(400).send({ error: "invalid_email", message: "Invalid email address." });
+      void reply.code(400).send({ error: "invalid_email", message: "Invalid email address." });
+      return null;
     }
     const gate = checkAccess(remoteIp, parsed.data.email);
     if (!gate.ok) {
-      return reply.code(gate.status).send({ error: gate.error, message: gate.message });
+      void reply.code(gate.status).send({ error: gate.error, message: gate.message });
+      return null;
     }
+    return parsed.data.email;
+  };
+
+  app.post("/api/dev/auth/otp", { schema: { hide: true } }, async (request, reply) => {
+    const email = gateRequest(request, reply);
+    if (!email) return;
     try {
-      const otp = await deps.provider.generateOtp(parsed.data.email);
+      const otp = await deps.provider.generateOtp(email);
       await deps.mailer.send({
-        to: parsed.data.email,
+        to: email,
         subject: "Your Ink sign-in code (dev)",
         text: `Sign-in code: ${otp}\n\nThis code works for 10 minutes and only once.`,
         html: SUPABASE_TEMPLATES[1]!.html.replaceAll("{{ .Token }}", escape(otp))
@@ -227,23 +236,13 @@ export function registerDevAuthRoutes(app: FastifyInstance, deps: DevAuthDeps) {
   });
 
   app.post("/api/dev/auth/password-link", { schema: { hide: true } }, async (request, reply) => {
-    const remoteIp = request.socket.remoteAddress ?? request.ip;
-    if (!isLoopbackClientIp(remoteIp)) {
-      return reply.code(403).send({ error: "forbidden", message: "Development auth endpoints accept loopback requests only." });
-    }
-    const parsed = devEmailBody.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "invalid_email", message: "Invalid email address." });
-    }
-    const gate = checkAccess(remoteIp, parsed.data.email);
-    if (!gate.ok) {
-      return reply.code(gate.status).send({ error: gate.error, message: gate.message });
-    }
+    const email = gateRequest(request, reply);
+    if (!email) return;
     try {
-      const tokenHash = await deps.provider.generatePasswordTokenHash(parsed.data.email);
+      const tokenHash = await deps.provider.generatePasswordTokenHash(email);
       const link = `${deps.appUrl.replace(/\/+$/, "")}/set-password?token_hash=${encodeURIComponent(tokenHash)}&type=recovery`;
       await deps.mailer.send({
-        to: parsed.data.email,
+        to: email,
         subject: "Set your Ink password (dev)",
         text: `Open this link to set your password:\n${link}\n\nThis link works for 10 minutes and only once.`,
         html: SUPABASE_TEMPLATES[2]!.html

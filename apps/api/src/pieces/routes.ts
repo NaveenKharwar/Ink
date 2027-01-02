@@ -275,6 +275,9 @@ export function registerPieceRoutes(app: FastifyInstance, repo: PiecesRepo, embe
       if (err instanceof InvalidUpdateError) {
         return reply.code(400).send({ error: "invalid_request", message: "The state vector is not valid." });
       }
+      if (err instanceof StudyLimitError) {
+        return reply.code(413).send({ error: "study_limit", message: "This piece exceeds the Study Space sync limit." });
+      }
       if (err instanceof InvalidStoredDocumentError) {
         request.log.error({ pieceId: params.data.id }, "Stored piece could not be read");
         return reply.code(409).send({ error: "stored_document_unreadable", message: "This piece could not be opened. The stored copy is unchanged." });

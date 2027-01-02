@@ -60,11 +60,14 @@ export type Dismissal = "undo" | "gone";
 export function useDismissals(pieceId: string | null, undoMs = 5000) {
   const [state, setState] = useState<Record<string, Dismissal>>({});
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  // The request that hides a note, so an Undo pressed at once is sent after it, never before.
+  const activePiece = useRef(pieceId);
+  activePiece.current = pieceId;
+  // The request that hides or restores a note, so rapid dismiss/restore calls stay in order.
   const sending = useRef(new Map<string, Promise<unknown>>());
 
   useEffect(() => {
     setState({});
+    sending.current.clear();
     const held = timers.current;
     return () => {
       for (const timer of held.values()) clearTimeout(timer);
@@ -81,9 +84,12 @@ export function useDismissals(pieceId: string | null, undoMs = 5000) {
 
   const dismiss = (note: Pick<RelatedNote, "id">) => {
     if (!pieceId) return;
+    const owner = pieceId;
     const id = note.id;
     setState((s) => ({ ...s, [id]: "undo" }));
-    const request = pieces.dismiss(pieceId, id).catch(() => {
+    const prev = sending.current.get(id) ?? Promise.resolve();
+    const request = prev.then(() => pieces.dismiss(owner, id)).catch(() => {
+      if (activePiece.current !== owner) return;
       clearTimeout(timers.current.get(id));
       forget(id);
     });
@@ -97,10 +103,13 @@ export function useDismissals(pieceId: string | null, undoMs = 5000) {
 
   const restore = (note: Pick<RelatedNote, "id">) => {
     if (!pieceId) return;
-    clearTimeout(timers.current.get(note.id));
-    forget(note.id);
+    const owner = pieceId;
+    const id = note.id;
+    clearTimeout(timers.current.get(id));
+    forget(id);
     // If the server cannot undo it, the note is back for now and hides again next time.
-    void (sending.current.get(note.id) ?? Promise.resolve()).then(() => pieces.restore(pieceId, note.id)).catch(() => undefined);
+    const request = (sending.current.get(id) ?? Promise.resolve()).then(() => pieces.restore(owner, id)).catch(() => undefined);
+    sending.current.set(id, request);
   };
 
   const pause = (id: string) => {

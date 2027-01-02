@@ -28,12 +28,6 @@ class PositiveFixtureInjector:
     def _source_env(self) -> Mapping[str, str]:
         return os.environ if self._env is None else self._env
 
-    def reset(self, env: Mapping[str, str] | None = None) -> None:
-        self._env = env
-        self._confirm_pool = None
-        self._confirm_initial = 0
-        self._confirm_consumed = 0
-
     def _require_env(self, name: str, operation: str) -> str:
         value = self._source_env().get(name, "").strip()
         if not value:

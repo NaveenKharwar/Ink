@@ -6,6 +6,16 @@ if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
 	exit 1
 fi
 
+for value in "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "${INK_VERSION:-}" "${TRUSTED_TUNNEL_IP:-}"; do
+	case "$value" in
+		*'
+'*)
+			echo "Each web configuration value must be a single line" >&2
+			exit 1
+			;;
+	esac
+done
+
 if ! printf '%s\n' "$SUPABASE_URL" | grep -Eq '^https?://[A-Za-z0-9._~:/?#@!$&()*+,=%-]+$'; then
 	echo "SUPABASE_URL must be an HTTP or HTTPS URL without whitespace" >&2
 	exit 1
@@ -16,7 +26,7 @@ if ! printf '%s\n' "$SUPABASE_ANON_KEY" | grep -Eq '^[A-Za-z0-9._-]+$'; then
 	exit 1
 fi
 
-if ! printf '%s\n' "${INK_VERSION:-}" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+if [ -n "${INK_VERSION:-}" ] && ! printf '%s\n' "$INK_VERSION" | grep -Eq '^[A-Za-z0-9._-]+$'; then
 	echo "INK_VERSION contains an unsupported character" >&2
 	exit 1
 fi

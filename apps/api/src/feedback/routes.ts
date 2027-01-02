@@ -38,49 +38,47 @@ export function registerFeedbackRoutes(app: FastifyInstance, deps: FeedbackDeps,
       return reply.code(204).send();
     }
 
-    const pending = guard.getInFlight(dedupeKey);
-    if (pending) {
-      const outcome = await pending;
-      if (outcome.status === "delivered") return reply.code(204).send();
-      return reply.code(outcome.code).send({ error: outcome.error, message: outcome.message });
+    let pending = guard.getInFlight(dedupeKey);
+    if (!pending) {
+      if (!guard.canTrackInFlight(dedupeKey)) return unavailable(reply);
+      pending = (async (): Promise<DeliveryResult> => {
+        if (!(await limits.allow(request.userId, "feedback"))) return { status: "rate-limited" };
+        if (!guard.reserveGlobal()) return { status: "quota-reached" };
+
+        let replyEmail: string | null = null;
+        if (input.allowContact) {
+          const rawEmail = await deps.emailOf(request.userId);
+          if (!rawEmail) {
+            guard.releaseGlobal();
+            return { status: "failed", code: 404, error: "not_found", message: "This account doesn't exist." };
+          }
+          replyEmail = normalizeReplyEmail(rawEmail);
+          if (!replyEmail) {
+            guard.releaseGlobal();
+            request.log.warn({ code: "feedback_contact_email_invalid" }, "Feedback contact email rejected");
+            return { status: "failed", code: 503, error: "contact_email_invalid", message: "Ink couldn't use your account email for follow-up." };
+          }
+        }
+
+        const mail = buildFeedbackEmail(input, replyEmail);
+        try {
+          await deps.mailer.send(mail);
+        } catch {
+          guard.releaseGlobal();
+          // Sanitized operational error code only: never log request body, message hash, email, or arbitrary provider error text.
+          request.log.error({ code: "feedback_delivery_failed" }, "Feedback email delivery failed");
+          return { status: "failed", code: 503, error: "email_unavailable", message: "Ink can't send feedback right now. Try again later." };
+        }
+
+        guard.markDelivered(dedupeKey);
+        return { status: "delivered" };
+      })();
+      guard.trackInFlight(dedupeKey, pending);
     }
 
-    if (!guard.canTrackInFlight(dedupeKey)) return unavailable(reply);
-    if (!(await limits.allow(request.userId, "feedback"))) return tooMany(reply);
-    if (!guard.reserveGlobal()) return quotaReached(reply);
-
-    const run = (async (): Promise<DeliveryResult> => {
-      let replyEmail: string | null = null;
-      if (input.allowContact) {
-        const rawEmail = await deps.emailOf(request.userId);
-        if (!rawEmail) {
-          guard.releaseGlobal();
-          return { status: "failed", code: 404, error: "not_found", message: "This account doesn't exist." };
-        }
-        replyEmail = normalizeReplyEmail(rawEmail);
-        if (!replyEmail) {
-          guard.releaseGlobal();
-          request.log.warn({ code: "feedback_contact_email_invalid" }, "Feedback contact email rejected");
-          return { status: "failed", code: 503, error: "contact_email_invalid", message: "Ink couldn't use your account email for follow-up." };
-        }
-      }
-
-      const mail = buildFeedbackEmail(input, replyEmail);
-      try {
-        await deps.mailer.send(mail);
-      } catch {
-        guard.releaseGlobal();
-        // Sanitized operational error code only: never log request body, message hash, email, or arbitrary provider error text.
-        request.log.error({ code: "feedback_delivery_failed" }, "Feedback email delivery failed");
-        return { status: "failed", code: 503, error: "email_unavailable", message: "Ink can't send feedback right now. Try again later." };
-      }
-
-      guard.markDelivered(dedupeKey);
-      return { status: "delivered" };
-    })();
-
-    guard.trackInFlight(dedupeKey, run);
-    const outcome = await run;
+    const outcome = await pending;
+    if (outcome.status === "rate-limited") return tooMany(reply);
+    if (outcome.status === "quota-reached") return quotaReached(reply);
     if (outcome.status === "delivered") return reply.code(204).send();
     return reply.code(outcome.code).send({ error: outcome.error, message: outcome.message });
   });

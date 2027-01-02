@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ComponentPropsWithRef, type Ref } from "react";
+import { useLayoutEffect, useRef, type ComponentPropsWithRef } from "react";
 import { Button } from "../ui/Button";
 import { CloseIcon, EraserIcon, HighlighterIcon } from "./icons";
 import {
@@ -24,37 +24,6 @@ export function MarkupSwatch({ color }: { color: string }) {
       className="block shrink-0 rounded-full border border-ink"
       style={{ background: color, width: 24, height: 24 }}
     />
-  );
-}
-
-export function MarkupStyleButton({
-  ref,
-  tool,
-  color,
-  panelId,
-  expanded,
-  onClick,
-}: {
-  ref?: Ref<HTMLButtonElement>;
-  tool: MarkupTool;
-  color: string;
-  panelId: string;
-  expanded: boolean;
-  onClick: () => void;
-}) {
-  const toolLabel = tool === "pen" ? "Pen" : "Highlight";
-  return (
-    <Button
-      ref={ref}
-      aria-label={`${toolLabel} colour and size`}
-      title="Colour and size"
-      aria-expanded={expanded}
-      aria-controls={expanded ? panelId : undefined}
-      className={markupSwatchButton}
-      onClick={onClick}
-    >
-      <MarkupSwatch color={color} />
-    </Button>
   );
 }
 

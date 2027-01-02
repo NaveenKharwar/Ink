@@ -42,10 +42,21 @@ test("All writing keeps its narrowing in the address through refresh and Back", 
   await expect(page).toHaveURL(/\/all\?filter=draft&style=notes$/);
 
   // A refresh keeps it.
+  await page.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    const reads: string[] = [];
+    Object.assign(window, { cacheReads: reads });
+    Storage.prototype.getItem = function (key: string) {
+      if (this === sessionStorage && /^ink:(library|noticed):/.test(key)) reads.push(key.split(":")[1]!);
+      return read.call(this, key);
+    };
+  });
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Drafts");
   await expect(page.getByRole("group", { name: "Writing style" }).getByRole("button", { name: /^Notes/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(line)).toBeVisible();
+  const reads = await page.evaluate(() => Reflect.get(window, "cacheReads") as string[]);
+  expect(reads.sort()).toEqual(["library", "noticed"]);
 
   // Opening a piece and coming Back returns to the same narrowed list.
   await page.getByText(line).click();
@@ -207,6 +218,8 @@ test("open search is in the address as ?search, never the words typed: Back clos
   await dialog.getByRole("button", { name: "Close search" }).click();
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/\/all\?style=notes$/);
+  const res = await page.request.delete(`/api/pieces/${id}`, { headers: { Authorization: `Bearer ${await token(page)}` } });
+  expect(res.status()).toBe(204);
 });
 
 test("a mistyped address says the page isn't here and offers a new piece", async ({ page }) => {

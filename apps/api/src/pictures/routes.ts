@@ -53,17 +53,11 @@ export function registerPictureRoutes(app: FastifyInstance, store: PictureStore,
       if (!(await limits.allow(request.userId, "uploads"))) return tooMany(reply);
       // The small copy is stored next to the picture, so it comes after the picture: a small copy
       // with no picture would take space that is never listed and never deleted.
-      if (query.data.size === "small") {
-        if (bytes.length > SMALL_MAX_BYTES) return tooLarge(reply);
-        const result = await repo.save(request.userId, params.data.id, "small", { type, bytes: bytes.length, preview: null },
-          (key) => store.put(request.userId, key, { bytes, type }));
-        if (result === "missing") return notFound(reply);
-        if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });
-        return reply.code(204).send();
-      }
+      const size = query.data.size === "small" ? "small" : "full";
+      if (size === "small" && bytes.length > SMALL_MAX_BYTES) return tooLarge(reply);
       const header = request.headers[PREVIEW_HEADER];
-      const preview = typeof header === "string" && header.length <= PREVIEW_MAX && PREVIEW.test(header) ? header : null;
-      const result = await repo.save(request.userId, params.data.id, "full", { type, bytes: bytes.length, preview },
+      const preview = size === "full" && typeof header === "string" && header.length <= PREVIEW_MAX && PREVIEW.test(header) ? header : null;
+      const result = await repo.save(request.userId, params.data.id, size, { type, bytes: bytes.length, preview },
         (key) => store.put(request.userId, key, { bytes, type }));
       if (result === "missing") return notFound(reply);
       if (result === "full") return reply.code(413).send({ error: "picture_space_full", message: "Your pictures have used all their space." });

@@ -54,12 +54,6 @@ export function useLibrary(userId: string): Library {
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    setItems(readCache(userId));
-    setFresh(false);
-    setFailed(false);
-  }, [userId]);
-
-  useEffect(() => {
     let cancelled = false;
     setFailed(false);
     pieces.library().then(

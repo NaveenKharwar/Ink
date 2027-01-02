@@ -39,7 +39,12 @@ function loadSkyPlates(): Promise<LoadedSky> {
       loadCachedImage("/sign-in/clouds-far-loop.webp"),
       loadCachedImage("/sign-in/clouds-main-loop.webp"),
       loadCachedImage("/sign-in/rooftop.webp")
-    ]).then(([sky, cloudsFar, cloudsMain, rooftop]) => ({ sky, cloudsFar, cloudsMain, rooftop }));
+    ])
+      .then(([sky, cloudsFar, cloudsMain, rooftop]) => ({ sky, cloudsFar, cloudsMain, rooftop }))
+      .catch((err) => {
+        skyPromise = null;
+        throw err;
+      });
   }
   return skyPromise;
 }
@@ -255,7 +260,7 @@ export function HalftoneSkyCoverPlate({ paused }: { paused: boolean }) {
         }
       };
       rafId = requestAnimationFrame(start);
-    });
+    }).catch(() => undefined);
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);

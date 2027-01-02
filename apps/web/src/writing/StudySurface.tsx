@@ -169,7 +169,6 @@ export function StudyDialog({
   topActions,
   overlaySlot,
   navigation,
-  extraActions,
   frameRef,
   scrollRef,
   children,
@@ -193,7 +192,6 @@ export function StudyDialog({
   topActions?: ReactNode;
   overlaySlot?: ReactNode;
   navigation: { label: string; controls: ReactNode };
-  extraActions?: ReactNode;
   frameRef?: RefObject<HTMLDivElement | null>;
   scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
@@ -303,7 +301,6 @@ export function StudyDialog({
               <MarkupSwatch color={colors[activeMarkupTool ?? "pen"]} />
             </Button>
             <Button aria-label="Undo" title="Undo last mark on this page" aria-disabled={!undo} className={studyPillIconClass} onClick={undo}><UndoIcon /></Button>
-            {extraActions}
             <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-line" />
             <Button ref={navigationButton} aria-label="Page and zoom" title="Page and zoom" aria-expanded={navigationOpen} aria-controls={navigationOpen ? navigationId : undefined} className={`${studyPillIconClass} text-xs tabular-nums`} onClick={() => { onStylePanelOpen(false); setNavigationOpen(open => !open); }}>{navigation.label}</Button>
           </div>

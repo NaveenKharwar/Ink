@@ -63,6 +63,7 @@ export function MenuRow({ icon, trailing, selected = false, tone = "ink", tall =
           e.preventDefault();
           onClick?.(e as unknown as MouseEvent<HTMLButtonElement>);
         }}
+        {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)}
         className={classes}
       >
         {content}

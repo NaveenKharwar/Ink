@@ -71,10 +71,6 @@ const toNote = ({ id, title, text, language, style, createdAt, updatedAt }: Cand
   id, title, lines: openingLines(text), language, style, createdAt, updatedAt
 });
 
-/**
- * Splits the writer's other pieces into what the panel shows. `others` must already leave out
- * the piece itself, dismissed pairs and pieces kept out of memory.
- */
 /** What ranking decides; whether the writer kept the piece out of memory is added by the route. */
 export type Ranked = Omit<RelatedResponse, "keptOut">;
 

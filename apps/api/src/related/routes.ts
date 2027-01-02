@@ -19,11 +19,12 @@ export function registerRelatedRoutes(app: FastifyInstance, repo: RelatedRepo, l
     const params = idParams.safeParse(request.params);
     if (!params.success) return notFound(reply);
     if (!(await limits.allow(request.userId, "looks"))) return tooMany(reply);
+    reply.header("Cache-Control", "no-store");
     if (memory) {
       const response = await memory.related(request.userId, params.data.id);
       if (!response) return notFound(reply);
       await repo.markShown(request.userId, params.data.id, response.forgotten.map((note) => note.id));
-      return reply.header("Cache-Control", "no-store").send(response);
+      return reply.send(response);
     }
     const found = await repo.candidates(request.userId, params.data.id);
     if (!found) return notFound(reply);
@@ -39,7 +40,8 @@ export function registerRelatedRoutes(app: FastifyInstance, repo: RelatedRepo, l
   // the writer's own pieces; nothing close is `null`, which shows nothing.
   app.get("/api/noticed", async (request, reply) => {
     if (!(await limits.allow(request.userId, "looks"))) return tooMany(reply);
-    if (memory) return reply.header("Cache-Control", "no-store").send({ noticed: await memory.noticed(request.userId) } satisfies NoticedResponse);
+    reply.header("Cache-Control", "no-store");
+    if (memory) return reply.send({ noticed: await memory.noticed(request.userId) } satisfies NoticedResponse);
     const latest = await repo.latest(request.userId);
     const found = latest ? await repo.candidates(request.userId, latest) : null;
     const response: NoticedResponse = { noticed: found ? noticeOne(found.current, found.others, new Date()) : null };

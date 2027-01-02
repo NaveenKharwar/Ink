@@ -1,4 +1,5 @@
 import { PDF_FILE_BYTES, pdfName, type DocumentItem } from "@ink/schemas";
+import { newId } from "./newId";
 
 export class PdfUploadError extends Error {}
 
@@ -18,5 +19,5 @@ export async function preparePdfUpload(file: File): Promise<{ file: Blob; item: 
     throw new PdfUploadError("This PDF is still over 25 MiB after compression. Split it into smaller PDFs and try again.");
   }
   const prepared = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
-  return { file: prepared, item: { id: crypto.randomUUID(), name: name.data, bytes: prepared.size } };
+  return { file: prepared, item: { id: newId(), name: name.data, bytes: prepared.size } };
 }

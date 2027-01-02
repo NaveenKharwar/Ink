@@ -50,6 +50,7 @@ assert {
 }
 
 tests {
+  test("private writing stays out of caches", () => expect(res.getHeader("cache-control")).to.equal("no-store"));
   test("both pieces had their meaning vectors, so the lists are ranked by meaning", () => expect(bru.getVar("vectorsReady")).to.equal(true));
   test("the second piece, with the same words, is listed", () => expect(JSON.stringify(res.body)).to.include(bru.interpolate("{{otherPieceId}}")));
 }

@@ -66,7 +66,7 @@ export function PdfPage({ document: pdf, number, overlay, selectable = true, act
   const canvas = useRef<HTMLCanvasElement>(null);
   const textHost = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const [renderedPage, setRenderedPage] = useState<number | null>(null);
+  const [renderedPage, setRenderedPage] = useState<{ pdf: PDFDocumentProxy; number: number } | null>(null);
   const [failedSize, setFailedSize] = useState<string | null>(null);
   const [layout, setLayout] = useState<{ page: PDFPageProxy; viewport: ReturnType<PDFPageProxy["getViewport"]> }>();
   const key = `${number}:${width}`;
@@ -132,7 +132,7 @@ export function PdfPage({ document: pdf, number, overlay, selectable = true, act
         target.height = buffer.height;
         context.drawImage(buffer, 0, 0);
         painted.current = { pdf, key };
-        setRenderedPage(number);
+        setRenderedPage({ pdf, number });
         setFailedSize(null);
         setLayout({ page, viewport });
       } catch {
@@ -142,7 +142,7 @@ export function PdfPage({ document: pdf, number, overlay, selectable = true, act
     return () => { live = false; cancelRender?.(); };
   }, [pdf, key, number, width, active, resizing]);
 
-  const ready = renderedPage === number;
+  const ready = renderedPage?.pdf === pdf && renderedPage.number === number;
   const failed = !ready && failedSize === key;
   return <div ref={frame} className="relative w-full">
     {!ready && !failed && <Loader label={`Loading page ${number}`} delayMs={200} className="absolute inset-0 z-10 items-center justify-center" />}

@@ -1421,9 +1421,7 @@ export function HistoryScreen({
                 </p>
               ) : versions.length === 0 || !selected || !paperDiff ? (
                 <p className="m-0 font-serif text-[16px] leading-[1.7] text-ink-muted">
-                  {rawVersions.length > 0
-                    ? "No earlier differences yet. Your current draft matches every saved version."
-                    : "No earlier versions yet. Ink saves drafts as you write over time."}
+                  No earlier versions yet. Ink saves drafts as you write over time.
                 </p>
               ) : (
                 <>

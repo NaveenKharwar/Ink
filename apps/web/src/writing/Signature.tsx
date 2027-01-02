@@ -38,6 +38,7 @@ export function Signature({
     const reduce = prefersReducedMotion();
     let svg: SVGSVGElement | null = null;
     let natural = { width: 0, height: 0 };
+    let cancelled = false;
 
     // Scale the drawing (never up) so the whole name fits the box's width.
     const fit = () => {
@@ -63,6 +64,7 @@ export function Signature({
       ]);
       // Once laid out: crop the drawing to the name itself, then fit it to the box.
       vara.ready(() => {
+        if (cancelled) return;
         svg = el.querySelector("svg");
         if (!svg) return;
         const b = svg.getBBox();
@@ -83,6 +85,7 @@ export function Signature({
     });
     observer.observe(el);
     return () => {
+      cancelled = true;
       observer.disconnect();
       el.replaceChildren();
     };

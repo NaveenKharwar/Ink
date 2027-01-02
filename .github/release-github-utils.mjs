@@ -194,3 +194,34 @@ export async function fetchAllPages(
 
   return items;
 }
+
+/** Parses common environment and CLI options shared by release CI and embedder evidence verifiers. */
+export function parseGateCliOptions(env = process.env, argv = process.argv) {
+  const noWait = argv.includes("--no-wait");
+  const pollIntervalSeconds = parseNumericEnv(env.POLL_INTERVAL_SECONDS, 15, "POLL_INTERVAL_SECONDS", { min: 0 });
+  const timeoutSeconds = parseNumericEnv(env.TIMEOUT_SECONDS, 1200, "TIMEOUT_SECONDS", { min: 0 });
+  const missingRunGraceSeconds = parseNumericEnv(env.MISSING_RUN_GRACE_SECONDS, 120, "MISSING_RUN_GRACE_SECONDS", {
+    min: 0,
+    allowZero: true,
+  });
+  const maxConsecutiveApiErrors = parseNumericEnv(env.MAX_CONSECUTIVE_API_ERRORS, 5, "MAX_CONSECUTIVE_API_ERRORS", {
+    min: 1,
+    allowZero: true,
+    integer: true,
+  });
+  const branch = env.BRANCH ?? "main";
+  return {
+    repo: env.GH_REPO ?? "",
+    token: env.GH_TOKEN ?? "",
+    sha: env.SHA ?? "",
+    branch,
+    branchRef: env.MAIN_BRANCH_REF ?? `refs/remotes/origin/${branch}`,
+    apiUrl: env.GITHUB_API_URL ?? "https://api.github.com",
+    serverUrl: env.GITHUB_SERVER_URL ?? "https://github.com",
+    noWait,
+    pollIntervalMs: pollIntervalSeconds * 1000,
+    timeoutMs: timeoutSeconds * 1000,
+    missingRunGraceMs: missingRunGraceSeconds * 1000,
+    maxConsecutiveApiErrors,
+  };
+}

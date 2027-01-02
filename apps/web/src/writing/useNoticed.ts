@@ -40,7 +40,6 @@ export function clearNoticedCache(userId: string) {
 export function useNoticed(userId: string): Noticed | null {
   const [noticed, setNoticed] = useState<Noticed | null>(() => readCache(userId));
   useEffect(() => {
-    setNoticed(readCache(userId));
     const controller = new AbortController();
     pieces.noticed(controller.signal).then(
       (res) => {

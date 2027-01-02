@@ -6,6 +6,7 @@ import {
   assertValidNumber,
   fetchAllPages,
   githubGetJson,
+  parseGateCliOptions,
   parseNumericEnv,
 } from "./release-github-utils.mjs";
 
@@ -64,16 +65,6 @@ export const REQUIRED_EMBEDDER_STEPS = [
   "Build the embedder test image",
   "Run the tests in the image",
 ];
-
-const FAIL_CONCLUSIONS = new Set([
-  "failure",
-  "cancelled",
-  "timed_out",
-  "action_required",
-  "stale",
-  "neutral",
-  "skipped",
-]);
 
 /** Signals a valid Git tree that does not conform to current embedder input requirements (tree boundary). */
 export class EmbedderInputTreeError extends Error {
@@ -595,7 +586,7 @@ export function evaluateEmbedderAttemptJobs(
         reason: `Embedder job '${job.name}' ran on branch '${job.head_branch}', expected '${branch}'.`,
       };
     }
-    if (FAIL_CONCLUSIONS.has(job.conclusion) || job.conclusion !== "success") {
+    if (job.conclusion !== "success") {
       return {
         state: "failed",
         reason: `Embedder job '${job.name}' in run ${run.id} (attempt ${run.run_attempt}) concluded '${job.conclusion ?? "unknown"}'.`,
@@ -1243,41 +1234,11 @@ export async function verifyEmbedderEvidence({
 }
 
 async function main() {
-  const noWait = process.argv.includes("--no-wait");
-
   try {
-    const pollIntervalSeconds = parseNumericEnv(process.env.POLL_INTERVAL_SECONDS, 15, "POLL_INTERVAL_SECONDS", {
-      min: 0,
-    });
-    const timeoutSeconds = parseNumericEnv(process.env.TIMEOUT_SECONDS, 1200, "TIMEOUT_SECONDS", { min: 0 });
-    const missingRunGraceSeconds = parseNumericEnv(
-      process.env.MISSING_RUN_GRACE_SECONDS,
-      120,
-      "MISSING_RUN_GRACE_SECONDS",
-      { min: 0, allowZero: true }
-    );
-    const maxConsecutiveApiErrors = parseNumericEnv(
-      process.env.MAX_CONSECUTIVE_API_ERRORS,
-      5,
-      "MAX_CONSECUTIVE_API_ERRORS",
-      { min: 1, allowZero: true, integer: true }
-    );
-    const branch = process.env.BRANCH ?? "main";
-
+    const common = parseGateCliOptions();
     await verifyEmbedderEvidence({
-      repo: process.env.GH_REPO ?? "",
-      token: process.env.GH_TOKEN ?? "",
-      sha: process.env.SHA ?? "",
+      ...common,
       workflowFile: process.env.EMBEDDER_WORKFLOW_FILE ?? EMBEDDER_WORKFLOW_FILE,
-      branch,
-      branchRef: process.env.MAIN_BRANCH_REF ?? `refs/remotes/origin/${branch}`,
-      apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
-      serverUrl: process.env.GITHUB_SERVER_URL ?? "https://github.com",
-      noWait,
-      pollIntervalMs: pollIntervalSeconds * 1000,
-      timeoutMs: timeoutSeconds * 1000,
-      missingRunGraceMs: missingRunGraceSeconds * 1000,
-      maxConsecutiveApiErrors,
     });
   } catch (err) {
     console.error(`::error::${err.message}`);

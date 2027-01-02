@@ -150,13 +150,25 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
     queueSize(resource.id, size);
     flushSize(resource.id);
   };
-  const [revision, setRevision] = useState(0);
+  const [, setRevision] = useState(0);
+  const hasResources = resources.length > 0;
   useEffect(() => {
-    const update = () => requestAnimationFrame(() => setRevision((value) => value + 1));
+    if (!hasResources) return;
+    let frame: number | undefined;
+    const update = () => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        setRevision((value) => value + 1);
+      });
+    };
     editor.on("transaction", update);
     update();
-    return () => { editor.off("transaction", update); };
-  }, [editor]);
+    return () => {
+      editor.off("transaction", update);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [editor, hasResources]);
   const contacts = useRef(new PointerStrokes<Omit<Stroke, "points">>());
   const pendingLayer = useRef<ShowPending>(null);
   const pendingFrame = useRef(0);
@@ -294,9 +306,8 @@ export function StudyPreview({ editor, userId, pieceId, wide, resources, setReso
   );
   const sceneRevision = item?.scenes?.at(-1);
   // Portal hosts are ProseMirror decorations: they are never written into the Yjs document.
-  void revision;
   const resourceHosts = new Map<string, HTMLElement>();
-  editor.view.dom.querySelectorAll<HTMLElement>("[data-study-widget]").forEach((host) => { if (host.dataset.studyWidget) resourceHosts.set(host.dataset.studyWidget, host); });
+  if (hasResources) editor.view.dom.querySelectorAll<HTMLElement>("[data-study-widget]").forEach((host) => { if (host.dataset.studyWidget) resourceHosts.set(host.dataset.studyWidget, host); });
   return <>
     {resources.map((resource) => {
       const host = resourceHosts.get(resource.id);

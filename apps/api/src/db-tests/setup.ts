@@ -3,7 +3,6 @@
 // a database that only lives for the test run: these tests create and delete writers.
 import { randomUUID } from "node:crypto";
 import { after } from "node:test";
-import { toBase64 } from "@ink/schemas";
 import pg from "pg";
 import * as Y from "yjs";
 import { pgPiecesRepo } from "../pieces/repo.js";
@@ -68,5 +67,3 @@ export function vector(axis: number, lean = (axis + 1) % 1024, amount = 0.2): nu
   const norm = Math.hypot(1, amount);
   return v.map((x) => x / norm);
 }
-
-export { toBase64 };

@@ -18,11 +18,6 @@ export type ChangedBlock = {
   ops: DiffOp[];
 };
 
-export type VersionDiffResult = {
-  titleChange: { oldTitle: string | null; newTitle: string | null; ops: DiffOp[] } | null;
-  blocks: ChangedBlock[];
-};
-
 export type PaperBlockDiff =
   | {
       status: "same";
@@ -171,93 +166,6 @@ export function extractBlocks(doc: EditorDoc): DocBlock[] {
     out.push({ index, node, text });
   }
   return out;
-}
-
-/**
- * Compares two versions block-by-block using block-level LCS so inserted or deleted stanzas
- * do not shift every following block into a false diff.
- */
-export function diffVersionBlocks(
-  older: { title: string | null; content: EditorDoc },
-  newer: { title: string | null; content: EditorDoc }
-): VersionDiffResult {
-  const oldTitle = older.title?.trim() || null;
-  const newTitle = newer.title?.trim() || null;
-  const titleChange =
-    oldTitle !== newTitle
-      ? { oldTitle, newTitle, ops: diffWords(oldTitle ?? "", newTitle ?? "") }
-      : null;
-
-  const oldBlocks = extractBlocks(older.content);
-  const newBlocks = extractBlocks(newer.content);
-
-  // Trim unchanged leading and trailing blocks before running block LCS.
-  let prefix = 0;
-  const minBlocks = Math.min(oldBlocks.length, newBlocks.length);
-  while (prefix < minBlocks && oldBlocks[prefix]!.text === newBlocks[prefix]!.text) prefix++;
-
-  let suffix = 0;
-  while (
-    suffix < minBlocks - prefix &&
-    oldBlocks[oldBlocks.length - 1 - suffix]!.text === newBlocks[newBlocks.length - 1 - suffix]!.text
-  ) {
-    suffix++;
-  }
-
-  const midOld = oldBlocks.slice(prefix, oldBlocks.length - suffix);
-  const midNew = newBlocks.slice(prefix, newBlocks.length - suffix);
-  const blocks: ChangedBlock[] = [];
-
-  const pushPair = (o: DocBlock | null, nw: DocBlock | null) => {
-    const oldText = o?.text ?? "";
-    const newText = nw?.text ?? "";
-    if (oldText === newText) return;
-    blocks.push({
-      key: `${o ? o.index : "x"}-${nw ? nw.index : "x"}-${blocks.length}`,
-      olderIndex: o ? o.index : (nw?.index ?? 0),
-      oldNode: o?.node ?? null,
-      oldText,
-      newText,
-      ops: diffWords(oldText, newText)
-    });
-  };
-
-  const m = midOld.length;
-  const n = midNew.length;
-  if (m > MAX_BLOCK_DIFF || n > MAX_BLOCK_DIFF) {
-    const pairs = Math.max(m, n);
-    for (let k = 0; k < pairs; k++) pushPair(midOld[k] ?? null, midNew[k] ?? null);
-    return { titleChange, blocks };
-  }
-
-  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i]![j] = midOld[i]!.text === midNew[j]!.text ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-    }
-  }
-
-  // Pair up unmatched runs between LCS anchors as side-by-side edited blocks.
-  let i = 0;
-  let j = 0;
-  while (i < m || j < n) {
-    if (i < m && j < n && midOld[i]!.text === midNew[j]!.text) {
-      i++;
-      j++;
-      continue;
-    }
-    const oldRun: DocBlock[] = [];
-    const newRun: DocBlock[] = [];
-    while (i < m || j < n) {
-      if (i < m && j < n && midOld[i]!.text === midNew[j]!.text) break;
-      if (i < m && (j >= n || dp[i + 1]![j]! >= dp[i]![j + 1]!)) oldRun.push(midOld[i++]!);
-      else if (j < n) newRun.push(midNew[j++]!);
-    }
-    const pairs = Math.max(oldRun.length, newRun.length);
-    for (let k = 0; k < pairs; k++) pushPair(oldRun[k] ?? null, newRun[k] ?? null);
-  }
-
-  return { titleChange, blocks };
 }
 
 function blockHeadingLevel(node: EditorNode | undefined): number | undefined {
@@ -527,7 +435,8 @@ export function diffStudyBlocks(
   const out: StudyBlockDiff[] = [];
 
   for (const oldBlock of older) {
-    let next = newById.get(oldBlock.id);
+    const exact = newById.get(oldBlock.id);
+    let next = exact && !matchedNewIds.has(exact.id) ? exact : undefined;
     // If a PDF was removed and re-attached with a new attachment id, match by documentId.
     if (!next && oldBlock.kind === "pdf" && oldBlock.documentId) {
       next = newer.find(

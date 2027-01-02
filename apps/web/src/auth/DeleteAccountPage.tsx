@@ -76,14 +76,18 @@ export function DeleteAccountPage() {
       if (answer.problem === "link-expired") return setStep({ kind: "expired" });
       return setMessage(PROBLEMS[answer.problem]);
     }
-    // The account is gone on the server; this device forgets it too: its saved copy and its sign-in.
-    const { data } = await supabase.auth.getSession();
-    const userId = data.session?.user.id;
-    if (userId) {
-      const left = await buffer.unsynced(userId).catch(() => []);
-      await Promise.all(left.map((piece) => buffer.remove(piece.key).catch(() => undefined)));
+    if (pending) {
+      const { data } = await supabase.auth.getSession();
+      const user = data.session?.user;
+      if (user?.email && user.email.toLowerCase() === pending.email.toLowerCase()) {
+        const left = await buffer.unsynced(user.id).catch(() => []);
+        await Promise.all(left.map((piece) => buffer.remove(piece.key).catch(() => undefined)));
+        const current = await supabase.auth.getSession();
+        if (current.data.session?.user.id === user.id) {
+          await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+        }
+      }
     }
-    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
     setBusy(false);
     setStep({ kind: "done" });
   }

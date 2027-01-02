@@ -8,13 +8,6 @@ import { admitEmbedding, boundedAdmissions, embeddingJobDatabase, withEmbeddingW
 // A piece is embedded once it has been quiet this long, so a burst of saves makes one job.
 const QUIET_SECONDS = 30;
 
-/** A pending job can predate later saves; check the latest revision before starting inference. */
-export function isStillBeingEdited(updatedAt: string | undefined, quietSeconds: number, now = Date.now()): boolean {
-  if (!updatedAt) return true;
-  const updated = Date.parse(updatedAt);
-  return !Number.isFinite(updated) || now - updated < quietSeconds * 1000;
-}
-
 /** Asks for a piece to be embedded in the background. Never throws: a save must not fail because of this. */
 export interface EmbeddingQueue {
   enqueue(pieceId: string): Promise<void>;

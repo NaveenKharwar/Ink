@@ -14,6 +14,18 @@ import { EchoesSkeleton } from "../ui/Skeleton";
 
 const RELATED_SHOWN = 3;
 
+function UndoDismissButton({ onClick, className }: { onClick: () => void; className: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <button ref={ref} type="button" onClick={onClick} className={className}>
+      Undo
+    </button>
+  );
+}
+
 type Props = {
   phone?: boolean;
   /** Flush full-height right sheet in Focus mode on desktop (no top/bottom inset or rounded corners). */
@@ -149,14 +161,7 @@ export function EchoesPanel({ phone = false, fullHeight = false, shown = true, t
           className="m-0 py-2 text-[13px] leading-5 text-ink-muted"
         >
           Won’t show this here again.{" "}
-          <button
-            type="button"
-            ref={(el) => el?.focus({ preventScroll: true })}
-            onClick={() => dismissals.restore(n)}
-            className={linkClass}
-          >
-            Undo
-          </button>
+          <UndoDismissButton onClick={() => dismissals.restore(n)} className={linkClass} />
         </p>
       )}
     </div>

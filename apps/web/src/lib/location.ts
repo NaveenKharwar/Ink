@@ -66,10 +66,11 @@ export function pushLocation(url: string, state: unknown = null): void {
   notify();
 }
 
-export function replaceLocation(url: string, state: unknown = window.history.state): void {
+export function replaceLocation(url: string, state?: unknown): void {
   if (typeof window === "undefined") return;
-  if (currentUrl() === url && state === window.history.state) return;
-  window.history.replaceState(state, "", url);
+  const nextState = state === undefined ? window.history.state : state;
+  if (currentUrl() === url && nextState === window.history.state) return;
+  window.history.replaceState(nextState, "", url);
   notify();
 }
 

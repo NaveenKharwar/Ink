@@ -4,28 +4,17 @@ import test from "node:test";
 import {
   collectMissedReleases,
   compareSemver,
-  consumeReloadHandoff,
   createVersionMonitor,
-  fetchReleaseNotes,
+  fetchAllReleaseNotes,
   flushAndReload,
-  parseConfigVersion,
   parseSemver,
+  peekReloadHandoff,
+  clearReloadHandoff,
   readLastSeenVersion,
   saveReloadHandoff,
   writeLastSeenVersion
 } from "./appVersion";
 import type { BufferedPiece } from "./buffer";
-
-test("parseConfigVersion extracts the version from both dev and container config.js", () => {
-  assert.equal(parseConfigVersion('window.__INK_CONFIG__ = { version: "development" };'), "development");
-  assert.equal(
-    parseConfigVersion(
-      'window.__INK_CONFIG__ = Object.freeze({\n  supabaseUrl: "https://x.supabase.co",\n  supabaseAnonKey: "abc",\n  version: "0.3.0"\n});'
-    ),
-    "0.3.0"
-  );
-  assert.equal(parseConfigVersion("window.__INK_CONFIG__ = {};"), null);
-});
 
 test("version monitor skips offline checks, backs off on failures, and keeps an update available", async () => {
   let online = false;
@@ -124,16 +113,17 @@ test("flushAndReload waits until locally buffered writing is saved before reload
   assert.equal(second, "reloaded");
   assert.equal(reloaded, true);
 
-  // Handoff is consumed once on the new version.
-  assert.deepEqual(consumeReloadHandoff("0.3.0", storage), { from: "0.2.0", to: "0.3.0" });
-  assert.equal(consumeReloadHandoff("0.3.0", storage), null);
+  // Handoff is peeked and cleared on the new version.
+  assert.deepEqual(peekReloadHandoff("0.3.0", storage), { from: "0.2.0", to: "0.3.0" });
+  clearReloadHandoff(storage);
+  assert.equal(peekReloadHandoff("0.3.0", storage), null);
 
   // Same-version reload does not show "What's new".
   saveReloadHandoff({ from: "0.3.0", to: "0.3.0" }, storage);
-  assert.equal(consumeReloadHandoff("0.3.0", storage), null);
+  assert.equal(peekReloadHandoff("0.3.0", storage), null);
 });
 
-test("fetchReleaseNotes consumes the repo release-notes.json for the current version.txt and handles errors", async () => {
+test("fetchAllReleaseNotes consumes the repo release-notes.json for the current version.txt and handles errors", async () => {
   const version = readFileSync(new URL("../../../../version.txt", import.meta.url), "utf8").trim();
   const rawNotes = readFileSync(new URL("../../public/release-notes.json", import.meta.url), "utf8");
   const expected = JSON.parse(rawNotes)[version] as string[];
@@ -143,19 +133,18 @@ test("fetchReleaseNotes consumes the repo release-notes.json for the current ver
     json: async () => JSON.parse(rawNotes)
   })) as unknown as typeof fetch;
 
-  const loaded = await fetchReleaseNotes(version, okFetch);
-  assert.ok(loaded.length > 0, `Expected release notes for ${version}`);
-  assert.deepEqual(loaded, expected);
+  const loaded = await fetchAllReleaseNotes(okFetch);
+  assert.ok((loaded[version] ?? []).length > 0, `Expected release notes for ${version}`);
+  assert.deepEqual(loaded[version], expected);
 
-  // Unknown version, HTTP error, and invalid JSON return an empty list safely.
-  assert.deepEqual(await fetchReleaseNotes("9.9.9", okFetch), []);
+  // Unknown version, HTTP error, and invalid JSON return an empty object safely.
+  assert.equal(loaded["9.9.9"], undefined);
   assert.deepEqual(
-    await fetchReleaseNotes(version, (async () => ({ ok: false })) as unknown as typeof fetch),
-    []
+    await fetchAllReleaseNotes((async () => ({ ok: false })) as unknown as typeof fetch),
+    {}
   );
   assert.deepEqual(
-    await fetchReleaseNotes(
-      version,
+    await fetchAllReleaseNotes(
       (async () => ({
         ok: true,
         json: async () => {
@@ -163,7 +152,7 @@ test("fetchReleaseNotes consumes the repo release-notes.json for the current ver
         }
       })) as unknown as typeof fetch
     ),
-    []
+    {}
   );
 });
 
